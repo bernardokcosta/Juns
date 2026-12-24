@@ -44,6 +44,8 @@ export type MinigameId = 'eletroima' | 'linha';
 
 export interface Minigame<S extends MinigameState, E extends MinigameEvent, M> {
   id: MinigameId;
+  /** Quantas rodadas equilibram a duração com a dos outros minijogos. */
+  rounds: number;
   create(playerIds: readonly string[], seed: string | number): S;
   /** Avança um passo fixo de SIM_DT e devolve o que aconteceu nele. */
   step(state: S, inputs: InputMap): E[];

@@ -1,14 +1,17 @@
 import {
   dread,
-  drawRounds,
+  closedGame,
+  gameStandings,
   IDLE_INPUT,
   isMatchOver,
   MINIGAME_IDS,
+  pointsForPlace,
   rifleAim,
   shooterOf,
+  spotOf,
   standings,
+  totalRounds,
   trace,
-  xpForPlace,
   type AnyEvent,
   type EletroimaEvent,
   type EletroimaState,
@@ -16,40 +19,33 @@ import {
   type LinhaState,
   type MinigameId,
 } from '@juns/engine';
+import { floorFont, t, useLanguage, type TextKey } from '../i18n';
 import { useHud, type HudPlayer, type HudState } from '../store';
 import { GuestRoom, type GuestEnd } from '../net/guest';
 import type { GuestSession } from '../net/guestSession';
 import { HostRoom, type RoomListener } from '../net/host';
 import { NetError } from '../net/link';
 import { peerNetwork } from '../net/peer';
-import type { Quality } from '../three/arena';
+import type { Graphics } from '../three/quality';
 import { GameView } from '../three/view';
 import { Sfx } from './audio';
 import { InputHub } from './input';
-import type { MatchPlan } from './plan';
+import { drawGames, type MatchPlan } from './plan';
 import { buildRoster } from './roster';
 import { REEL_SECONDS, Session, type PlaySession } from './session';
-import { tabToken } from './storage';
+import { remember, tabToken } from './storage';
 import { startTicker } from './ticker';
 
-const END_NOTICES: Record<GuestEnd, string> = {
-  full: 'A sala está cheia: cabem 6 pessoas.',
-  version: 'Vocês estão em versões diferentes do jogo. Recarreguem a página e tentem de novo.',
-  'host-left': 'Quem criou a sala saiu, então ela foi fechada.',
-  lost: 'A conexão com a sala caiu e não voltou.',
+const END_NOTICES: Record<GuestEnd, TextKey> = {
+  full: 'full',
+  version: 'version',
+  'host-left': 'hostLeft',
+  lost: 'lost',
 };
 
-function netNotice(error: unknown): string {
+function netNotice(error: unknown): TextKey {
   const reason = error instanceof NetError ? error.reason : 'offline';
-  if (reason === 'no-room') return 'Não existe sala com esse código. Confira as letras e tente de novo.';
-  if (reason === 'unsupported') return 'Este navegador não permite conexão direta entre jogadores. Tente no Chrome, Edge ou Firefox.';
-  return 'Não foi possível conectar. Confira a internet; redes de empresa ou escola podem bloquear a conexão.';
-}
-
-function guessQuality(): Quality {
-  const cores = navigator.hardwareConcurrency ?? 4;
-  const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
-  return cores <= 4 || memory <= 4 ? 'low' : 'high';
+  return reason === 'no-room' ? 'noRoom' : reason === 'unsupported' ? 'unsupported' : 'offline';
 }
 
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
@@ -63,13 +59,12 @@ export class Game {
   readonly input: InputHub;
   readonly view: GameView;
   readonly sfx = new Sfx();
-  /** Computador fraco: o fundo do menu fica em um cenário só. */
-  private readonly light: boolean;
   session: PlaySession;
   private room: HostRoom | GuestRoom | null = null;
   private stopTicker: (() => void) | null = null;
   /** Chamados a cada quadro, para o que muda rápido demais para o React. */
   readonly onFrame = new Set<(game: Game) => void>();
+  private readonly stopLanguage: () => void;
   private raf = 0;
   private last = 0;
   private hudIn = 0;
@@ -82,8 +77,12 @@ export class Game {
   private lastBeep = 0;
 
   constructor(host: HTMLElement) {
-    this.light = guessQuality() === 'low';
-    this.view = new GameView(host, guessQuality(), 'eletroima');
+    const { graphics, volume, muted } = useHud.getState();
+    this.view = new GameView(host, graphics, 'eletroima');
+    this.sfx.setVolume(muted ? 0 : volume);
+    this.stopLanguage = useLanguage.subscribe((now, before) => {
+      if (now.code !== before.code) void floorFont().finally(() => this.view.repaint());
+    });
     this.input = new InputHub(this.view.canvas);
     this.input.aimAt = (x, y) => {
       const index = this.youIndex;
@@ -117,10 +116,11 @@ export class Game {
 
   /** Fundo do menu: bots jogando sozinhos. */
   private demo(): Session {
-    if (!this.light || this.demoOf !== 'eletroima') {
+    // Computador fraco: o fundo fica em um cenário só.
+    if (this.view.quality !== 'low' || this.demoOf !== 'eletroima') {
       this.demoOf = MINIGAME_IDS[(MINIGAME_IDS.indexOf(this.demoOf) + 1) % MINIGAME_IDS.length]!;
     }
-    const session = new Session(buildRoster(null, 5), [this.demoOf], newSeed());
+    const session = new Session(buildRoster(null, 5), [{ id: this.demoOf, rounds: 1 }], newSeed());
     this.view.reset(session, true);
     this.input.setAiming(false);
     this.view.canvas.style.cursor = '';
@@ -133,7 +133,7 @@ export class Game {
     this.sfx.click();
     this.plan = plan;
     const seed = newSeed();
-    this.session = new Session(buildRoster(name, count), drawRounds(plan.pool, plan.rounds, seed), seed, { poster: true });
+    this.session = new Session(buildRoster(name, count), drawGames(plan, seed), seed, { poster: true });
     useHud.setState({ notice: null });
     this.beginRound();
   }
@@ -168,7 +168,7 @@ export class Game {
       return;
     }
     const you = this.session.roster.find((c) => c.you);
-    if (this.plan) this.start(you?.name ?? 'Você', this.session.roster.length, this.plan);
+    if (this.plan) this.start(you?.name ?? t('player'), this.session.roster.length, this.plan);
   }
 
   // Sala
@@ -271,13 +271,15 @@ export class Game {
 
   private beginRound(): void {
     const { session } = this;
-    const { rounds, finished } = session.match;
     this.view.reset(session, false);
     this.input.clear();
     this.sfx.quiet();
     this.news = null;
     this.wasArmed = false;
-    const drawn = [...new Set(rounds)];
+    const { games, finished } = session.match;
+    // Quem chega depois da última rodada ainda recebe a partida inteira.
+    const at = spotOf(session.match, Math.min(finished, totalRounds(session.match) - 1));
+    const drawn = games.slice(at.game).map((g) => g.id);
     if (session.hold > 0) {
       const spins = drawn.length > 1;
       if (spins) this.sfx.reel(REEL_SECONDS);
@@ -293,14 +295,13 @@ export class Game {
       minigame: session.minigame,
       drawn,
       poster: session.hold > 0 ? session.hold : null,
-      round: Math.min(rounds.length, finished + 1),
-      totalRounds: rounds.length,
     });
     this.publish();
     (document.activeElement as HTMLElement | null)?.blur();
   }
 
   toMenu(): void {
+    useHud.setState({ settings: false });
     this.leaveRoom();
     this.sfx.click();
     this.sfx.quiet();
@@ -316,10 +317,33 @@ export class Game {
     useHud.setState({ paused: !paused });
   }
 
+  /** Sozinho, abrir os ajustes no meio do jogo também pausa. */
+  openSettings(open: boolean): void {
+    const { screen, paused } = useHud.getState();
+    if (open && screen === 'play' && !paused) this.togglePause();
+    useHud.setState({ settings: open });
+  }
+
+  setGraphics(graphics: Graphics): void {
+    remember('graphics', graphics);
+    useHud.setState({ graphics });
+    this.view.setGraphics(graphics);
+  }
+
+  setVolume(volume: number): void {
+    this.sfx.unlock();
+    this.sfx.setVolume(volume);
+    remember('volume', String(volume));
+    remember('muted', '0');
+    useHud.setState({ volume, muted: false });
+  }
+
   toggleMute(): void {
     this.sfx.unlock();
-    const muted = !useHud.getState().muted;
-    this.sfx.setMuted(muted);
+    const { muted: was, volume } = useHud.getState();
+    const muted = !was;
+    this.sfx.setVolume(muted ? 0 : volume);
+    remember('muted', muted ? '1' : '0');
     useHud.setState({ muted });
     // Sem isto, o próximo Espaço apertaria este botão de novo.
     (document.activeElement as HTMLElement | null)?.blur();
@@ -392,7 +416,7 @@ export class Game {
     if (this.session.minigame !== 'linha') return;
     const name = (i: number) => this.session.roster[i]?.name ?? '';
     for (const e of events as readonly LinhaEvent[]) {
-      if (e.type === 'hit') this.news = { text: `${name(e.player)} levou um tiro`, left: NEWS_SECONDS };
+      if (e.type === 'hit') this.news = { text: t('wasShot', { name: name(e.player) }), left: NEWS_SECONDS };
       else if (e.type === 'phase' && e.phase === 'ready') this.news = null;
     }
   }
@@ -488,7 +512,10 @@ export class Game {
   private publish(): void {
     const { session } = this;
     const { state, match } = session;
-    const table = standings(match);
+    const closed = session.settled && closedGame(match);
+    const inGame = gameStandings(match);
+    const table = closed ? standings(match) : inGame;
+    const at = spotOf(match, Math.min(session.settled ? Math.max(0, match.finished - 1) : match.finished, totalRounds(match) - 1));
     const players: HudPlayer[] = session.roster.map((c, i) => {
       const p = state.players[i]!;
       const m = match.players.find((q) => q.id === c.id)!;
@@ -500,14 +527,23 @@ export class Game {
         you: c.you,
         alive: p.alive || (session.minigame === 'linha' && state.phase === 'over'),
         xp: m.xp,
-        gained: roundPlace > 0 ? xpForPlace(roundPlace, state.players.length) : 0,
+        gained: closed ? m.gained : 0,
+        // Os pontos do minijogo anterior ficam guardados até a próxima rodada terminar.
+        points: at.round === 0 && !session.settled ? 0 : m.points,
+        roundPoints: roundPlace > 0 ? pointsForPlace(roundPlace, state.players.length) : 0,
         place: table.indexOf(m) + 1,
         roundPlace,
+        gamePlace: closed ? inGame.indexOf(m) + 1 : 0,
         score: 'points' in p ? p.points : null,
       };
     });
     useHud.setState({
       players,
+      closed,
+      game: at.game + 1,
+      games: match.games.length,
+      round: at.round + 1,
+      rounds: at.rounds,
       phase: state.phase,
       ...this.extras(),
       poster: session.hold > 0 ? (useHud.getState().poster ?? session.hold) : null,
@@ -519,6 +555,7 @@ export class Game {
 
   dispose(): void {
     cancelAnimationFrame(this.raf);
+    this.stopLanguage();
     this.leaveRoom();
     document.removeEventListener('visibilitychange', this.onHidden);
     this.input.dispose();

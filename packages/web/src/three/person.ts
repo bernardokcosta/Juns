@@ -39,8 +39,8 @@ export class Person {
   /** Cada corpo cai de um jeito. */
   private readonly limp = Array.from({ length: 6 }, () => Math.random() - 0.5);
 
-  constructor(kit: Kit, color: THREE.ColorRepresentation, seat: number) {
-    const parts = bodyParts();
+  constructor(kit: Kit, color: THREE.ColorRepresentation, seat: number, coarse = false) {
+    const parts = bodyParts(coarse);
     this.rig = buildRig();
     this.hipsY = this.rig.root.position.y;
     const cloth = new THREE.Color(color).lerp(new THREE.Color(0x4b463c), 0.34);

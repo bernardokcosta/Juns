@@ -6,6 +6,8 @@ interface Options {
   jitter: number;
   /** Fração dos pacotes rápidos que some. */
   loss: number;
+  /** Bytes por segundo em cada sentido. Sem isto, a rede não tem limite. */
+  bandwidth?: number;
 }
 
 class FakeLink implements Link {
@@ -15,20 +17,37 @@ class FakeLink implements Link {
   peer!: FakeLink;
   open = true;
   private lastArrival = 0;
+  /** Quando o último byte já aceito termina de sair. */
+  private busyUntil = 0;
 
   constructor(private readonly net: FakeNetwork) {}
+
+  /** Ocupa a rede com este tanto de bytes e devolve a espera até tudo sair. */
+  private occupy(bytes: number): number {
+    const { bandwidth } = this.net.options;
+    if (!bandwidth) return 0;
+    this.busyUntil = Math.max(this.busyUntil, this.net.now) + bytes / bandwidth;
+    return this.busyUntil - this.net.now;
+  }
 
   send(message: unknown): void {
     if (!this.open) return;
     const text = JSON.stringify(message);
+    const wait = this.occupy(text.length);
     // Garantido e em ordem: nunca chega antes do anterior.
-    this.lastArrival = Math.max(this.lastArrival, this.net.arrival());
+    this.lastArrival = Math.max(this.lastArrival, this.net.arrival() + wait);
     this.net.at(this.lastArrival, () => this.peer.open && this.peer.onMessage(JSON.parse(text)));
   }
-  sendFast(text: string): void {
+  sendFast(text: string): boolean {
+    const { bandwidth = Infinity, loss } = this.net.options;
     this.net.fastBytes = Math.max(this.net.fastBytes, text.length);
-    if (!this.open || this.net.random() < this.net.options.loss) return;
-    this.net.at(this.net.arrival(), () => this.peer.open && this.peer.onFast(text));
+    // O mesmo limite de fila do WebRTC.
+    if (!this.open || (this.busyUntil - this.net.now) * bandwidth > 700) return false;
+    this.net.totalFast += text.length;
+    const wait = this.occupy(text.length);
+    if (this.net.random() < loss) return true;
+    this.net.at(this.net.arrival() + wait, () => this.peer.open && this.peer.onFast(text));
+    return true;
   }
   close(): void {
     if (!this.open) return;
@@ -45,6 +64,7 @@ class FakeLink implements Link {
 export class FakeNetwork implements Network {
   now = 0;
   fastBytes = 0;
+  totalFast = 0;
   readonly links: FakeLink[] = [];
   private readonly rooms = new Map<string, (link: Link) => void>();
   private queue: { time: number; order: number; run: () => void }[] = [];

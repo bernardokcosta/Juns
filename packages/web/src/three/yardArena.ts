@@ -3,7 +3,9 @@ import { bodyHeight, crosses, LINHA, rifleAim, shooterOf, trace, type AnyEvent, 
 import type { PlaySession } from '../game/session';
 import { Arena, ease, SPARK, type Shared } from './arena';
 import type { PersonPose } from './person';
-import { buildRifle, buildYard, DOOR_Z, NEST_Y, type Tall } from './yard';
+import type { Quality } from './quality';
+import { repaintFloor } from './textures';
+import { buildRifle, buildYard, DOOR_Z, NEST_Y, paintedYard, type Tall } from './yard';
 
 const { EYE } = LINHA;
 const FIRE = new THREE.Color(1, 0.7, 0.35);
@@ -28,6 +30,8 @@ interface Fall {
 
 /** O pátio da Linha de Tiro. O atirador vê pela luneta; os outros, por trás de quem corre. */
 export class YardArena extends Arena {
+  private readonly pixelsPerMeter: number;
+  private readonly floor: THREE.MeshStandardMaterial;
   private readonly nest: THREE.Group;
   private readonly rifle: THREE.Group;
   private readonly tall: Tall[];
@@ -59,6 +63,8 @@ export class YardArena extends Arena {
     this.scene.background = new THREE.Color(0x0a0f16);
     this.scene.fog = new THREE.FogExp2(0x0c121a, 0.011);
     const yard = buildYard(this.kit, shared.pixelsPerMeter);
+    this.pixelsPerMeter = shared.pixelsPerMeter;
+    this.floor = yard.floor;
     this.nest = yard.nest;
     this.tall = yard.tall;
     this.rifle = buildRifle(this.kit);
@@ -104,7 +110,15 @@ export class YardArena extends Arena {
     this.scene.add(this.laser, this.tracer, this.dot);
   }
 
-  setQuality(high: boolean): void {
+  repaint(): void {
+    repaintFloor(this.floor, paintedYard(this.pixelsPerMeter));
+    this.trim();
+  }
+
+  override setQuality(quality: Quality): void {
+    super.setQuality(quality);
+    this.muzzle.visible = quality !== 'low';
+    const high = quality === 'high';
     for (const [light, size] of [[this.moon, high ? 2048 : 1024], [this.beam, high ? 1024 : 512]] as const) {
       light.shadow.mapSize.setScalar(size);
       light.shadow.map?.dispose();

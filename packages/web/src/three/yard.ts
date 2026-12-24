@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { LINHA } from '@juns/engine';
+import { t } from '../i18n';
 import { box, merge, strut, type Kit } from './kit';
-import { planks, seeded, YARD, yardFloor } from './textures';
+import { planks, seeded, YARD, yardFloor, type SurfaceMaps } from './textures';
 
 const { COVERS, EYE, GOAL_Z } = LINHA;
 type Cover = (typeof COVERS)[number];
@@ -20,8 +21,11 @@ export interface Tall {
   opacity: number;
 }
 
+export const paintedYard = (pixelsPerMeter: number): SurfaceMaps => yardFloor(Math.round(pixelsPerMeter * 0.72), GOAL_Z, t('oRun'));
+
 export interface Yard {
   root: THREE.Group;
+  floor: THREE.MeshStandardMaterial;
   /** Partes da torre que ficariam na frente dos olhos do atirador. */
   nest: THREE.Group;
   tall: Tall[];
@@ -42,12 +46,8 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
 
   // ── Chão e muros ────────────────────────────────────────────────────────
   const { width, depth, z: middle } = YARD;
-  add(
-    new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(0, 0, middle),
-    new THREE.MeshStandardMaterial({ ...yardFloor(Math.round(pixelsPerMeter * 0.72), GOAL_Z), color: 0xb9b8b2, roughness: 0.95, metalness: 0.05, bumpScale: 1.6 }),
-    root,
-    false,
-  );
+  const floor = new THREE.MeshStandardMaterial({ ...paintedYard(pixelsPerMeter), color: 0xb9b8b2, roughness: 0.95, metalness: 0.05, bumpScale: 1.6 });
+  add(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(0, 0, middle), floor, root, false);
   add(new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2).translate(0, -0.03, 0), kit.black, root, false);
   const wall = (w: number, turn: number, x: number, z: number) => {
     const g = new THREE.PlaneGeometry(w, WALL_H);
@@ -205,7 +205,7 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
     mesh.castShadow = mesh.receiveShadow = true;
     root.add(mesh);
   });
-  return { root, nest, tall };
+  return { root, floor, nest, tall };
 }
 
 /** Caixa de chapa ondulada. */

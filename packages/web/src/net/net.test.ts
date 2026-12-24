@@ -2,6 +2,8 @@ import {
   createMatch,
   IDLE_INPUT,
   MINIGAME_IDS,
+  packInput,
+  unpackInput,
   type AnyEvent,
   type EletroimaState,
   type MinigameId,
@@ -14,7 +16,7 @@ import { GuestRoom } from './guest';
 import { GuestSession } from './guestSession';
 import { HostRoom } from './host';
 import { InputQueue } from './inputQueue';
-import { cleanCode, cleanName, readInputs, readSnapshot, readToHost } from './protocol';
+import { cleanCode, cleanName, readInputs, readSnapshot, readToHost, writeInputs } from './protocol';
 
 const DT = 1 / 60;
 const GOOD = { delay: 0.05, jitter: 0.03, loss: 0.05 };
@@ -41,7 +43,7 @@ class Table {
 
   constructor(options: ConstructorParameters<typeof FakeNetwork>[0], count: number, pool: MinigameId[] = ['eletroima']) {
     this.net = new FakeNetwork(options);
-    this.host = new HostRoom(this.net, 'Ana', count, { pool, rounds: 3 }, this.watch());
+    this.host = new HostRoom(this.net, 'Ana', count, { pool, rounds: { eletroima: 3, linha: 3 } }, this.watch());
   }
   private watch() {
     return { changed: () => {}, round: (_: PlaySession) => {} };
@@ -72,6 +74,13 @@ class Table {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // Partidas iguais em toda execução. SEED=n experimenta outras.
+  let seed = Number(process.env.SEED ?? 1);
+  vi.spyOn(crypto, 'getRandomValues').mockImplementation((out) => {
+    const list = out as Uint8Array;
+    for (let i = 0; i < list.length; i++) list[i] = seed = (seed * 48271) % 2147483647;
+    return out;
+  });
 });
 
 describe('sala', () => {
@@ -122,11 +131,15 @@ describe('sala', () => {
 
 describe('partida pela rede', () => {
   const BAD = { delay: 0.12, jitter: 0.08, loss: 0.2 };
+  // 56 kbps, menos de metade do que a partida usa numa rede boa.
+  const SLOW = { delay: 0.1, jitter: 0.05, loss: 0.02, bandwidth: 7000 };
   it.each([
     ['eletroima', 'boa', GOOD],
     ['eletroima', 'ruim', BAD],
+    ['eletroima', 'lenta', SLOW],
     ['linha', 'boa', GOOD],
     ['linha', 'ruim', BAD],
+    ['linha', 'lenta', SLOW],
   ] as const)('%s em rede %s: o convidado vê a mesma partida até o placar final', async (minigame, _, options) => {
     const t = new Table(options, 4, [minigame]);
     await t.host.open();
@@ -143,6 +156,7 @@ describe('partida pela rede', () => {
     let pendingChecks: { round: number; tick: number; x: number; z: number }[] = [];
     let early = 0;
     let round = 0;
+    let behind = 0;
     const history: { x: number; z: number }[][] = [];
     await t.run(
       600,
@@ -155,6 +169,7 @@ describe('partida pela rede', () => {
           round = s.round;
           history.length = 0;
         }
+        if (s.round === t.host.round && !s.settled && h.state.tick > 120) behind = Math.max(behind, h.state.tick - s.state.tick);
         history[h.state.tick] = h.state.players.map((p) => ({ x: p.x, z: p.z }));
         // Compara o previsto com o que o anfitrião de fato teve naquele mesmo passo.
         const seen = pendingChecks.filter((c) => c.round === round && history[c.tick]);
@@ -175,12 +190,14 @@ describe('partida pela rede', () => {
         });
       },
     );
-    if (process.env.REPORT) console.log(`${minigame}: erro médio ${(sum / samples).toFixed(3)} m, ${samples} amostras, pacote ${t.net.fastBytes} B`);
+    if (process.env.REPORT) console.log(`${minigame}: erro médio ${(sum / samples).toFixed(3)} m, ${samples} amostras, pacote ${t.net.fastBytes} B, ${(t.net.totalFast / t.net.now / 1000).toFixed(1)} kB/s nos dois sentidos, atraso máximo ${behind} passos`);
     expect(bia.phase).toBe('final');
     expect(bia.session!.match).toEqual(t.host.session!.match);
     expect(samples).toBeGreaterThan(500);
+    // Rede lenta perde retratos, mas não acumula atraso.
+    expect(behind).toBeLessThan(30);
     // Média de poucos centímetros: o próprio boneco quase nunca é corrigido.
-    expect(sum / samples).toBeLessThan(options === GOOD ? 0.12 : 0.35);
+    expect(sum / samples).toBeLessThan(options === GOOD ? 0.12 : options === BAD ? 0.35 : 0.5);
     // O canal rápido precisa caber no limite de um pacote de rede comum, com folga.
     expect(t.net.fastBytes).toBeLessThan(1200);
     // Mortes e vitória chegam ao convidado exatamente uma vez.
@@ -197,14 +214,15 @@ describe('partida pela rede', () => {
     await t.host.open();
     const bia = await t.addGuest('Bia');
     await t.run(1);
-    t.host.setPlan({ pool: [...MINIGAME_IDS], rounds: 5 });
+    const plan = { pool: [...MINIGAME_IDS], rounds: { eletroima: 1, linha: 4 } };
+    t.host.setPlan(plan);
     await t.run(0.5);
-    expect(bia.room!.plan).toEqual({ pool: [...MINIGAME_IDS], rounds: 5 });
+    expect(bia.room!.plan).toEqual(plan);
     t.host.start();
     await t.run(1);
-    const { rounds } = bia.session!.match;
-    expect(rounds).toHaveLength(5);
-    expect(new Set(rounds.slice(0, MINIGAME_IDS.length)).size).toBe(MINIGAME_IDS.length);
+    const { games } = bia.session!.match;
+    expect(games.map((g) => g.id).sort()).toEqual([...MINIGAME_IDS].sort());
+    for (const g of games) expect(g.rounds).toBe(plan.rounds[g.id]);
     // O cartaz segura a partida nos dois lados pelo mesmo tempo.
     expect(t.host.session!.state.tick).toBe(0);
     expect(Math.abs(bia.session!.hold - t.host.session!.hold)).toBeLessThan(0.2);
@@ -298,11 +316,22 @@ describe('dados que chegam de fora', () => {
     expect(readInputs('[1,1,[[0,0,null,1,0]]]')?.inputs).toEqual([{ ...IDLE_INPUT, action: true }]);
     expect(readSnapshot('[1,2]')).toBeNull();
   });
+
+  it('entradas repetidas viajam encolhidas e voltam iguais', () => {
+    const go = packInput({ ...IDLE_INPUT, moveX: 1 });
+    const hit = packInput({ ...IDLE_INPUT, moveX: 1, action: true });
+    const sent = [go, go, go, hit, go, go];
+    const text = writeInputs(2, 7, sent);
+    expect(text).toBe(`[2,7,[${JSON.stringify(go)},2,${JSON.stringify(hit)},${JSON.stringify(go)},1]]`);
+    expect(readInputs(text)).toEqual({ round: 2, first: 7, inputs: sent.map(unpackInput) });
+    expect(readInputs('[1,1,[[0,0,null,0,0],30]]')).toBeNull();
+    expect(readInputs('[1,1,[5]]')?.inputs).toEqual([]);
+  });
 });
 
 it('prever o sorteio com alguém encostado não deixa o peso sem dono', () => {
   const roster = ['a', 'b'].map((id, i) => ({ id, name: id, color: '#fff', hat: i, bot: false, you: i === 0 }));
-  const s = new GuestSession(1, 'eletroima', roster, createMatch(['a', 'b'], ['eletroima']), 'x', false, 0, () => {});
+  const s = new GuestSession(1, 'eletroima', roster, createMatch(['a', 'b'], [{ id: 'eletroima', rounds: 1 }]), 'x', false, 0, () => true);
   Object.assign(s.state, { phase: 'pick', picked: 1, t: 1, duration: 1.05 });
   s.state.players.forEach((p, i) => Object.assign(p, { x: i * 0.85, z: 0 }));
   for (let i = 0; i < 20; i++) s.advance(DT, () => IDLE_INPUT);

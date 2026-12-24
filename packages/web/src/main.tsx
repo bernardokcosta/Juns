@@ -1,8 +1,10 @@
 import { createRoot } from 'react-dom/client';
-import '@fontsource/saira-stencil-one/latin-400.css';
-import '@fontsource/barlow-semi-condensed/latin-500.css';
-import '@fontsource/barlow-semi-condensed/latin-700.css';
+// Cada arquivo traz latino, latino estendido e vietnamita; o navegador só baixa o que o texto usa.
+import '@fontsource/saira-stencil-one/400.css';
+import '@fontsource/barlow-semi-condensed/500.css';
+import '@fontsource/barlow-semi-condensed/700.css';
 import './styles.css';
 import { App } from './App';
+import { chooseLanguage, savedLanguage } from './i18n';
 
-createRoot(document.getElementById('root')!).render(<App />);
+void chooseLanguage(savedLanguage()).then(() => createRoot(document.getElementById('root')!).render(<App />));

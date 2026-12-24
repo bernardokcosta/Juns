@@ -1,12 +1,11 @@
 import {
-  drawRounds,
   MAX_PLAYERS,
   MINIGAMES,
   packInput,
   type AnyEvent,
   type PlayerInput,
 } from '@juns/engine';
-import type { MatchPlan } from '../game/plan';
+import { drawGames, type MatchPlan } from '../game/plan';
 import { botNames, contestant, type Contestant } from '../game/roster';
 import { Session, type PlaySession } from '../game/session';
 import { InputQueue } from './inputQueue';
@@ -30,7 +29,7 @@ export interface RoomListener {
   round(session: PlaySession): void;
 }
 
-/** Passos entre um retrato da partida e o próximo: 20 por segundo. */
+/** Passos entre um retrato da partida e o próximo: 20 por segundo, se a rede de quem recebe aguentar. */
 const SNAPSHOT_EVERY = 3;
 export const PING_EVERY = 2;
 /** Sem nenhum sinal por este tempo, a conexão é dada como perdida. */
@@ -46,6 +45,8 @@ interface Member {
   link: Link | null;
   queue: InputQueue;
   silence: number;
+  /** Passos desde o último retrato que saiu para esta pessoa. */
+  waited: number;
 }
 
 /** O computador de quem criou a sala: roda a partida e manda o resultado para os outros. */
@@ -60,8 +61,7 @@ export class HostRoom {
   private server: { close(): void } | null = null;
   private wanted: number;
   private nextId = 1;
-  private round = 0;
-  private steps = 0;
+  round = 0;
   private pingIn = PING_EVERY;
   private closed = false;
 
@@ -74,7 +74,7 @@ export class HostRoom {
   ) {
     this.wanted = count;
     this.members = [
-      { id: this.youId, name, seat: 0, token: '', link: null, queue: new InputQueue(), silence: 0 },
+      { id: this.youId, name, seat: 0, token: '', link: null, queue: new InputQueue(), silence: 0, waited: 0 },
     ];
   }
 
@@ -181,6 +181,7 @@ export class HostRoom {
       link: null,
       queue: new InputQueue(),
       silence: 0,
+      waited: 0,
     };
     this.members.push(fresh);
     this.admit(fresh, link);
@@ -235,7 +236,7 @@ export class HostRoom {
     }
     roster.sort((a, b) => a.hat - b.hat);
     const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
-    this.session = new Session(roster, drawRounds(this.plan.pool, this.plan.rounds, seed), seed, {
+    this.session = new Session(roster, drawGames(this.plan, seed), seed, {
       poster: true,
       remote: (id) => this.members.find((m) => m.id === id)!.queue.take(),
       onStep: (inputs, events) => this.afterStep(inputs, events),
@@ -251,7 +252,6 @@ export class HostRoom {
 
   private beginRound(): void {
     this.round++;
-    this.steps = 0;
     this.phase = 'play';
     for (const m of this.members) m.queue = new InputQueue();
     this.announce();
@@ -288,10 +288,12 @@ export class HostRoom {
     // As fases o convidado calcula sozinho.
     const news = events.filter((e) => e.type !== 'phase');
     if (news.length > 0) this.broadcast({ type: 'events', round: this.round, events: news });
-    if (++this.steps % SNAPSHOT_EVERY !== 0 && !session.state.done) return;
+    const due = this.members.filter((m) => ++m.waited >= SNAPSHOT_EVERY || session.state.done);
+    if (!due.some((m) => m.link)) return;
     const state = MINIGAMES[session.minigame].pack(session.state);
     const packed = session.roster.map((c) => packInput(inputs[c.id]!));
-    for (const m of this.members) m.link?.sendFast(writeSnapshot(this.round, m.queue.ack, packed, state));
+    // Quem tem a rede lenta recebe menos retratos, sempre o mais novo, sem atrasar os outros.
+    for (const m of due) if (m.link?.sendFast(writeSnapshot(this.round, m.queue.ack, packed, state))) m.waited = 0;
   }
 
   /** Chamado a cada quadro, depois de a sessão avançar. */

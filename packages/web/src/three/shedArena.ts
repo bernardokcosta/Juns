@@ -5,7 +5,9 @@ import { Arena, ease, SPARK, type Beat, type Shared } from './arena';
 import { Arcs } from './fx';
 import { MAGNET_REST_Y, MagnetView, type MagnetMode } from './magnet';
 import { PERSON_SCALE, type Person } from './person';
-import { buildShed, Crusher, HOPPER_TOP, Lamps } from './shed';
+import type { Quality } from './quality';
+import { buildShed, Crusher, HOPPER_TOP, Lamps, shedFloor } from './shed';
+import { repaintFloor } from './textures';
 import { BALL_RADIUS, Weight } from './weight';
 
 const { ARENA, CRUSHER } = IMA;
@@ -59,6 +61,8 @@ function release(object: THREE.Object3D): void {
 
 /** O galpão do Eletroímã. */
 export class ShedArena extends Arena {
+  private readonly pixelsPerMeter: number;
+  private readonly floor: THREE.MeshStandardMaterial;
   private readonly crusher: Crusher;
   private readonly lamps: Lamps;
   private readonly magnet: MagnetView;
@@ -78,7 +82,10 @@ export class ShedArena extends Arena {
     this.scene.environmentIntensity = 0.13;
     this.scene.background = new THREE.Color(0x060706);
     this.scene.fog = new THREE.FogExp2(0x0c0e0d, 0.012);
-    this.scene.add(buildShed(this.kit, shared.pixelsPerMeter));
+    this.pixelsPerMeter = shared.pixelsPerMeter;
+    const shed = buildShed(this.kit, shared.pixelsPerMeter);
+    this.floor = shed.floor;
+    this.scene.add(shed.root);
     this.lamps = new Lamps(this.scene);
     this.crusher = new Crusher(this.kit);
     this.magnet = new MagnetView(this.kit, this.scene);
@@ -91,9 +98,16 @@ export class ShedArena extends Arena {
     return this.wearer >= 0 && !this.weight.stuckTo ? Math.min(1, this.weight.dragSpeed / 6) : 0;
   }
 
-  setQuality(high: boolean): void {
+  repaint(): void {
+    repaintFloor(this.floor, shedFloor(this.pixelsPerMeter));
+    this.trim();
+  }
+
+  override setQuality(quality: Quality): void {
+    super.setQuality(quality);
+    this.magnet.flash.visible = quality !== 'low';
     const { shadow } = this.lamps.key;
-    shadow.mapSize.setScalar(high ? 2048 : 1024);
+    shadow.mapSize.setScalar(quality === 'high' ? 2048 : 1024);
     shadow.map?.dispose();
     shadow.map = null;
   }

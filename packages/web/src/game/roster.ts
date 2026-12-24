@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export interface Contestant {
   id: string;
   name: string;
@@ -10,7 +12,6 @@ export interface Contestant {
 
 export const COLORS = ['#a8402c', '#3f6f96', '#b98a2e', '#4f7d4a', '#77558f', '#a39a86'];
 export const NAME_LENGTH = 14;
-const BOT_NAMES = ['Açougue', 'Caveira', 'Ferrugem', 'Navalha', 'Prego', 'Bigorna', 'Fuligem', 'Marreta'];
 
 /** Cada lugar tem cor e chapéu próprios. */
 export function contestant(id: string, name: string, seat: number, bot: boolean, you: boolean): Contestant {
@@ -19,7 +20,7 @@ export function contestant(id: string, name: string, seat: number, bot: boolean,
 
 export function botNames(taken: readonly string[] = []): string[] {
   const used = new Set(taken.map((n) => n.toLowerCase()));
-  return BOT_NAMES.filter((n) => !used.has(n.toLowerCase())).sort(() => Math.random() - 0.5);
+  return t('botNames').split(',').filter((n) => !used.has(n.toLowerCase())).sort(() => Math.random() - 0.5);
 }
 
 export function buildRoster(yourName: string | null, count: number): Contestant[] {

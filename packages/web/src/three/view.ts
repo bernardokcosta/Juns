@@ -7,9 +7,10 @@ import type { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { AnyEvent, MinigameId } from '@juns/engine';
 import type { PlaySession } from '../game/session';
-import type { Arena, Beat, Quality, Shared } from './arena';
+import type { Arena, Beat, Shared } from './arena';
 import { gradePass } from './grade';
 import { Kit } from './kit';
+import { guessQuality, LADDER, Pacer, rungOf, type Graphics, type Quality } from './quality';
 import { ShedArena } from './shedArena';
 import { softDot } from './textures';
 import { YardArena } from './yardArena';
@@ -35,22 +36,28 @@ export class GameView {
   private time = 0;
   private width = 1;
   private height = 1;
-  private quality: Quality;
-  private slowFrames = 0;
-  private measured = -90;
+  private rung: number;
+  private readonly guess: Quality;
+  /** Só no automático. */
+  private pacer: Pacer | null = null;
+  private frames = 0;
 
   constructor(
     private readonly host: HTMLElement,
-    quality: Quality,
+    graphics: Graphics,
     first: MinigameId,
   ) {
-    this.quality = quality;
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(this.renderer.domElement);
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    this.guess = guessQuality(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+    this.rung = rungOf(graphics === 'auto' ? this.guess : graphics);
+    if (graphics === 'auto') this.pacer = new Pacer(this.rung);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -61,7 +68,7 @@ export class GameView {
       environment,
       soft: softDot(),
       calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1,
-      pixelsPerMeter: quality === 'high' ? 100 : 56,
+      pixelsPerMeter: { high: 100, medium: 76, low: 56 }[this.quality],
     };
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, target);
@@ -80,11 +87,26 @@ export class GameView {
     let arena = this.built.get(minigame);
     if (!arena) {
       arena = new ARENAS[minigame](this.shared);
-      arena.setQuality(this.quality === 'high');
+      arena.setQuality(this.quality);
       arena.onBeat = (beat) => this.onBeat(beat);
       this.built.set(minigame, arena);
     }
     return arena;
+  }
+
+  get quality(): Quality {
+    return LADDER[this.rung]!.quality;
+  }
+
+  setGraphics(graphics: Graphics): void {
+    this.rung = rungOf(graphics === 'auto' ? this.guess : graphics);
+    this.pacer = graphics === 'auto' ? new Pacer(this.rung) : null;
+    this.applyQuality();
+  }
+
+  /** Repinta os avisos do chão no idioma atual. */
+  repaint(): void {
+    for (const arena of this.built.values()) arena.repaint();
   }
 
   get canvas(): HTMLCanvasElement {
@@ -107,17 +129,21 @@ export class GameView {
     this.arena.reset(session);
     this.arena.snapCamera();
     this.resize(true);
+    this.pacer?.rest();
   }
 
   private applyQuality(): void {
-    const high = this.quality === 'high';
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, high ? 1.75 : 1));
-    for (const arena of this.built.values()) arena.setQuality(high);
-    this.bloom.enabled = high;
+    const { quality, ratio, samples } = LADDER[this.rung]!;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, ratio));
+    for (const arena of this.built.values()) arena.setQuality(quality);
+    this.bloom.enabled = quality !== 'low';
     for (const target of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      target.samples = high ? 4 : 2;
+      if (target.samples === samples) continue;
+      target.samples = samples;
       target.dispose();
     }
+    // No mais leve, as sombras são refeitas um quadro sim, outro não.
+    this.renderer.shadowMap.autoUpdate = quality !== 'low';
     this.resize(true);
   }
 
@@ -148,22 +174,12 @@ export class GameView {
     u.time!.value = this.time % 10;
     u.flash!.value = this.arena.flash * this.shared.calm;
     u.danger!.value = this.arena.danger;
+    if (this.quality === 'low') this.renderer.shadowMap.needsUpdate = ++this.frames % 2 === 0;
     this.composer.render(dt);
-    this.watchSpeed(dt);
-  }
-
-  /** Baixa a qualidade uma vez se a máquina não der conta. */
-  private watchSpeed(dt: number): void {
-    if (this.quality === 'low' || document.hidden || dt > 0.25) return;
-    if (++this.measured <= 0) return;
-    if (dt > 0.028) this.slowFrames++;
-    if (this.measured < 150) return;
-    if (this.slowFrames > 100) {
-      this.quality = 'low';
+    if (!document.hidden && this.pacer?.frame(dt)) {
+      this.rung = this.pacer.rung;
       this.applyQuality();
     }
-    this.measured = 0;
-    this.slowFrames = 0;
   }
 
   /** Posição na tela, em pixels, logo acima da cabeça da pessoa. */

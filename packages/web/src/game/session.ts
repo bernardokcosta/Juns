@@ -4,8 +4,10 @@ import {
   MINIGAMES,
   settleRound,
   SIM_DT,
+  spotOf,
   type AnyEvent,
   type AnyState,
+  type MatchGame,
   type MatchState,
   type MinigameId,
   type PlayerInput,
@@ -45,15 +47,15 @@ export interface PlaySession {
 /** Tempo do sorteio na tela, antes de o cartaz mostrar a regra. */
 export const REEL_SECONDS = 2.2;
 
-/** O cartaz fica mais tempo na primeira vez de cada minijogo, para dar para ler a regra. */
-export function posterSeconds(rounds: readonly MinigameId[], index: number): number {
-  const drawn = new Set(rounds).size > 1;
-  const fresh = !rounds.slice(0, index).includes(rounds[index]!);
-  return (drawn ? REEL_SECONDS : 0) + (fresh ? 4.2 : drawn ? 1.8 : 0);
+/** O cartaz aparece uma vez por minijogo. Com um só por sair, não há o que sortear. */
+export function posterSeconds(match: MatchState): number {
+  const { game, round } = spotOf(match, match.finished);
+  if (round > 0) return 0;
+  return (match.games.length - game > 1 ? REEL_SECONDS : 0) + 4.2;
 }
 
 export interface SessionHooks {
-  /** Mostra o cartaz antes de cada rodada. */
+  /** Mostra o cartaz antes de cada minijogo. */
   poster?: boolean;
   /** Entrada de uma pessoa que joga de outro computador. */
   remote?: (id: string) => PlayerInput;
@@ -74,13 +76,13 @@ export class Session implements PlaySession {
 
   constructor(
     readonly roster: readonly Contestant[],
-    rounds: readonly MinigameId[],
+    games: readonly MatchGame[],
     private readonly seed: number,
     private readonly hooks: SessionHooks = {},
   ) {
     this.match = createMatch(
       roster.map((c) => c.id),
-      rounds,
+      games,
     );
     this.startRound();
   }
@@ -94,13 +96,12 @@ export class Session implements PlaySession {
   }
 
   startRound(): void {
-    const { rounds, finished } = this.match;
-    this.minigame = rounds[finished]!;
+    this.minigame = spotOf(this.match, this.match.finished).id;
     this.state = MINIGAMES[this.minigame].create(
       this.roster.map((c) => c.id),
       this.roundSeed,
     );
-    this.hold = this.hooks.poster ? posterSeconds(rounds, finished) : 0;
+    this.hold = this.hooks.poster ? posterSeconds(this.match) : 0;
     this.bots.clear();
     this.accumulator = 0;
     this.alpha = 0;

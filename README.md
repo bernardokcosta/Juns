@@ -12,9 +12,20 @@ Contém violência e sangue.
 
 ## A partida
 
-Jogue um minijogo só ou sorteie entre os que você marcar, em 3, 5 ou 10 rodadas. Nenhum se repete antes de
-todos terem saído. Cada rodada paga XP pela colocação, de 100 para o primeiro a 10 para o último, e quem somar
-mais no fim vence. O XP vale só para aquela partida.
+Jogue um minijogo só ou marque vários. **Cada um sai uma vez por partida**, em ordem sorteada, com o próprio
+número de rodadas: 3 no Eletroímã e 2 na Linha de Tiro, ou de 1 a 5, à sua escolha.
+
+As rodadas de um minijogo somam pontos entre si. Quando ele acaba, a colocação paga XP, de 100 para o primeiro
+a 10 para o último, e todos os minijogos valem o mesmo. Quem somar mais XP no fim vence. O XP vale só para
+aquela partida.
+
+## Ajustes
+
+No canto da tela, com o jogo aberto ou no menu:
+
+- **Idioma:** 25, os mesmos do Juno e do Jolf. No automático, segue o do navegador. Cada pessoa da sala vê no seu.
+- **Gráficos:** baixos, médios ou altos. No automático, o jogo reduz até rodar liso e desiste se reduzir não ajudar.
+- **Volume** e mudo.
 
 ## Rodar
 
@@ -68,6 +79,7 @@ Uma pessoa cria a sala e passa o código ou o convite; os lugares vazios viram b
 - **Quem chega no meio** assiste e entra na partida seguinte.
 - **A conexão é direta entre os navegadores** (WebRTC). O servidor público do PeerJS só apresenta os dois
   lados, então ele precisa estar no ar para alguém entrar. Redes de empresa ou escola podem bloquear.
+- **Internet fraca:** quem está atrasado recebe só o retrato mais novo da partida, em vez de uma fila de velhos.
 - Conexão direta quer dizer que os participantes da sala podem descobrir o IP uns dos outros.
 
 Para publicar: envie o repositório para o GitHub e, em Settings > Pages, escolha "GitHub Actions".
@@ -84,10 +96,11 @@ packages/engine/  regras puras e determinísticas, bots e pontuação (@juns/eng
   src/linha/        a mesma divisão, para a Linha de Tiro
   tools/            relatórios de equilíbrio, um por minijogo
 packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
-  src/game/         sessão, controles e sons
+  src/game/         sessão, plano da partida, ajustes, controles e sons
+  src/i18n/         idiomas: um JSON por língua, carregado só quando usado
   src/net/          salas, previsão de movimento e transporte WebRTC
-  src/three/        view.ts (renderização) e uma arena por minijogo: shedArena.ts, yardArena.ts
-  src/components/   menu, montagem da partida, sala, sorteio e telas
+  src/three/        view.ts (renderização), quality.ts (níveis gráficos) e uma arena por minijogo
+  src/components/   menu, escolha dos minijogos, sala, ajustes, sorteio e telas
 ```
 
 ## Licença

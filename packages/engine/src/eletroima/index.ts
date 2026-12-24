@@ -13,6 +13,7 @@ import { packEletroima, readImaEvent, unpackEletroima } from './wire';
 
 export const eletroima: Minigame<EletroimaState, EletroimaEvent, ImaBotMemory> = {
   id: 'eletroima',
+  rounds: 3,
   create: createEletroima,
   step: stepEletroima,
   predict: predictEletroima,

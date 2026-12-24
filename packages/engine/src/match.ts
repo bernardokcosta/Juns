@@ -1,46 +1,78 @@
-/** Partida: uma sequência de minijogos que somam XP por colocação. */
+/** Partida: cada minijogo sai uma vez só, com as próprias rodadas, e paga XP quando termina. */
 import { hashSeed, randInt } from './rng';
 import type { MinigameId } from './types';
 
 export interface MatchPlayer {
   id: string;
   xp: number;
+  /** Minijogos vencidos. */
   wins: number;
+  /** Pontos no minijogo atual, somados rodada a rodada. */
+  points: number;
+  /** Colocação na última rodada, ou 0 antes da primeira. */
   lastPlace: number;
+  /** XP recebido no último minijogo terminado. */
+  gained: number;
+}
+
+export interface MatchGame {
+  id: MinigameId;
+  rounds: number;
 }
 
 export interface MatchState {
-  /** O minijogo de cada rodada, já sorteado. */
-  rounds: MinigameId[];
-  /** Rodadas já terminadas. */
+  /** Os minijogos na ordem sorteada, sem repetir. */
+  games: MatchGame[];
+  /** Rodadas já terminadas, somando todos os minijogos. */
   finished: number;
   players: MatchPlayer[];
 }
 
-export const MAX_ROUNDS = 10;
+export const MAX_GAME_ROUNDS = 5;
 
-/** Sorteia a sequência: ninguém repete antes de todos saírem, nem na virada de um sorteio para o outro. */
-export function drawRounds(pool: readonly MinigameId[], count: number, seed: string | number): MinigameId[] {
+/** Sorteia a ordem dos minijogos. */
+export function drawOrder<T>(pool: readonly T[], seed: string | number): T[] {
   const holder = { rng: hashSeed(`sorteio:${seed}`) };
-  const rounds: MinigameId[] = [];
-  let bag: MinigameId[] = [];
-  while (rounds.length < count) {
-    if (bag.length === 0) bag = [...pool];
-    const last = rounds.at(-1);
-    const free = bag.length > 1 ? bag.filter((id) => id !== last) : bag;
-    const next = free[randInt(holder, 0, free.length - 1)]!;
-    bag.splice(bag.indexOf(next), 1);
-    rounds.push(next);
+  const order = [...pool];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = randInt(holder, 0, i);
+    [order[i], order[j]] = [order[j]!, order[i]!];
   }
-  return rounds;
+  return order;
 }
 
-export function createMatch(playerIds: readonly string[], rounds: readonly MinigameId[]): MatchState {
+export function createMatch(playerIds: readonly string[], games: readonly MatchGame[]): MatchState {
   return {
-    rounds: [...rounds],
+    games: games.map((g) => ({ ...g })),
     finished: 0,
-    players: playerIds.map((id) => ({ id, xp: 0, wins: 0, lastPlace: 0 })),
+    players: playerIds.map((id) => ({ id, xp: 0, wins: 0, points: 0, lastPlace: 0, gained: 0 })),
   };
+}
+
+export interface MatchSpot {
+  /** Posição do minijogo na partida e da rodada dentro dele, contando do zero. */
+  game: number;
+  round: number;
+  id: MinigameId;
+  rounds: number;
+}
+
+/** Onde cai a rodada de número `index` da partida. */
+export function spotOf(match: MatchState, index: number): MatchSpot {
+  let round = index;
+  for (let game = 0; game < match.games.length; game++) {
+    const { id, rounds } = match.games[game]!;
+    if (round < rounds) return { game, round, id, rounds };
+    round -= rounds;
+  }
+  throw new Error('a partida já acabou');
+}
+
+/** A última rodada terminada fechou um minijogo? */
+export function closedGame(match: MatchState): boolean {
+  if (match.finished === 0) return false;
+  const { round, rounds } = spotOf(match, match.finished - 1);
+  return round === rounds - 1;
 }
 
 /** Todo minijogo vale o mesmo: 100 para quem vence, 10 para o último e o resto dividido entre os dois. */
@@ -49,24 +81,43 @@ export function xpForPlace(place: number, playerCount: number): number {
   return Math.round((10 + (60 * (playerCount - place)) / (playerCount - 1)) / 5) * 5;
 }
 
+/** Cada rodada vale um ponto por pessoa que ficou atrás, e mais um para quem vence. */
+export function pointsForPlace(place: number, playerCount: number): number {
+  return playerCount - place + (place === 1 ? 1 : 0);
+}
+
+/** Classificação dentro do minijogo: no empate, vale a última rodada. */
+export function gameStandings(match: MatchState): MatchPlayer[] {
+  return [...match.players].sort((a, b) => b.points - a.points || a.lastPlace - b.lastPlace);
+}
+
 export function settleRound(match: MatchState, placements: readonly string[]): void {
   if (isMatchOver(match)) return;
-  placements.forEach((id, index) => {
-    const player = match.players.find((p) => p.id === id);
-    if (!player) return;
-    const place = index + 1;
-    player.xp += xpForPlace(place, placements.length);
-    player.lastPlace = place;
-    if (place === 1) player.wins++;
-  });
+  const { round } = spotOf(match, match.finished);
+  for (const p of match.players) {
+    if (round === 0) p.points = 0;
+    p.gained = 0;
+    p.lastPlace = placements.indexOf(p.id) + 1;
+    p.points += pointsForPlace(p.lastPlace, placements.length);
+  }
   match.finished++;
+  if (!closedGame(match)) return;
+  gameStandings(match).forEach((p, index) => {
+    p.gained = xpForPlace(index + 1, match.players.length);
+    p.xp += p.gained;
+    if (index === 0) p.wins++;
+  });
+}
+
+export function totalRounds(match: MatchState): number {
+  return match.games.reduce((sum, g) => sum + g.rounds, 0);
 }
 
 export function isMatchOver(match: MatchState): boolean {
-  return match.finished >= match.rounds.length;
+  return match.finished >= totalRounds(match);
 }
 
-/** Desempate: mais vitórias, depois quem foi melhor na última rodada. */
+/** Desempate: mais minijogos vencidos, depois quem foi melhor no último. */
 export function standings(match: MatchState): MatchPlayer[] {
-  return [...match.players].sort((a, b) => b.xp - a.xp || b.wins - a.wins || a.lastPlace - b.lastPlace);
+  return [...match.players].sort((a, b) => b.xp - a.xp || b.wins - a.wins || b.gained - a.gained || b.points - a.points || a.lastPlace - b.lastPlace);
 }

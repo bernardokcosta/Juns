@@ -1,17 +1,28 @@
 import { expect, it } from 'vitest';
-import { createMatch, drawRounds, isMatchOver, settleRound, standings, xpForPlace } from './match';
-import type { MinigameId } from './types';
+import { closedGame, createMatch, drawOrder, gameStandings, isMatchOver, settleRound, spotOf, standings, xpForPlace } from './match';
 
-it('soma XP por colocação e desempata por vitórias', () => {
-  const m = createMatch(['a', 'b', 'c'], ['eletroima', 'linha']);
+it('só paga XP quando o minijogo termina, pela soma das rodadas', () => {
+  const m = createMatch(['a', 'b', 'c'], [{ id: 'eletroima', rounds: 3 }, { id: 'linha', rounds: 1 }]);
   settleRound(m, ['a', 'b', 'c']);
-  expect(standings(m).map((p) => p.xp)).toEqual([100, 40, 10]);
   settleRound(m, ['c', 'b', 'a']);
+  expect(m.players.map((p) => p.points)).toEqual([3, 2, 3]);
+  expect(m.players.every((p) => p.xp === 0)).toBe(true);
+  expect(closedGame(m)).toBe(false);
+  // a e c empatam em pontos: vale a última rodada.
+  expect(gameStandings(m).map((p) => p.id)).toEqual(['c', 'a', 'b']);
+  settleRound(m, ['a', 'b', 'c']);
+  expect(closedGame(m)).toBe(true);
+  expect(m.players.map((p) => p.xp)).toEqual([100, 40, 10]);
+  expect(spotOf(m, m.finished)).toEqual({ game: 1, round: 0, id: 'linha', rounds: 1 });
+
+  // Os pontos recomeçam a cada minijogo; o XP continua.
+  settleRound(m, ['c', 'b', 'a']);
+  expect(m.players.map((p) => p.points)).toEqual([0, 1, 3]);
   expect(isMatchOver(m)).toBe(true);
-  // a e c empatam em XP e vitórias: vale a última rodada.
-  expect(standings(m).map((p) => p.id)).toEqual(['c', 'a', 'b']);
+  // a e c empatam em XP e vitórias: vale o último minijogo.
+  expect(standings(m).map((p) => [p.id, p.xp])).toEqual([['c', 110], ['a', 110], ['b', 80]]);
   settleRound(m, ['b', 'a', 'c']);
-  expect(m.finished).toBe(2);
+  expect(m.finished).toBe(4);
 });
 
 it('dá menos XP a cada colocação, com qualquer número de pessoas', () => {
@@ -23,16 +34,14 @@ it('dá menos XP a cada colocação, com qualquer número de pessoas', () => {
   }
 });
 
-it('sorteia sem repetir antes de todos saírem', () => {
-  // Nomes de mentira, para testar com mais minijogos do que existem hoje.
-  const pool = ['a', 'b', 'c', 'd'] as unknown as MinigameId[];
+it('sorteia a ordem sem repetir nem esquecer nenhum', () => {
+  const pool = ['a', 'b', 'c', 'd'];
+  const first = new Set<string>();
   for (let seed = 0; seed < 200; seed++) {
-    const rounds = drawRounds(pool, 10, seed);
-    expect(rounds).toHaveLength(10);
-    expect(new Set(rounds.slice(0, 4)).size).toBe(4);
-    expect(new Set(rounds.slice(4, 8)).size).toBe(4);
-    rounds.slice(1).forEach((id, i) => expect(id).not.toBe(rounds[i]));
+    const order = drawOrder(pool, seed);
+    expect([...order].sort()).toEqual(pool);
+    first.add(order[0]!);
   }
-  expect(drawRounds(['linha'], 3, 1)).toEqual(['linha', 'linha', 'linha']);
-  expect(drawRounds(pool, 5, 'x')).toEqual(drawRounds(pool, 5, 'x'));
+  expect(first.size).toBe(4);
+  expect(drawOrder(pool, 'x')).toEqual(drawOrder(pool, 'x'));
 });

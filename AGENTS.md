@@ -8,7 +8,15 @@ Comandos e estrutura: `README.md`.
 - **Minijogo novo** implementa `Minigame` (`src/types.ts`) em uma pasta própria da engine e entra em
   `src/minigames.ts`. No web, precisa de uma `Arena` (`three/arena.ts`), de nome, regra, imagem e controles em
   `game/minigames.ts` e das ordens da tela em `components/Hud.tsx`. A imagem é uma foto do próprio jogo.
-- **Todo minijogo vale o mesmo XP**, dado só pela colocação (`src/match.ts`). Pontos internos ficam no minijogo.
+  `rounds` é o número padrão de rodadas dele na partida.
+- **A meta são 10 minijogos.** Escolha, sala, sorteio e resultados têm de caber com 10, no computador e no celular.
+- **Cada minijogo sai uma vez por partida**, com as próprias rodadas. Elas somam pontos, e o XP só é pago quando
+  ele fecha, igual para todos os minijogos e só pela colocação (`src/match.ts`).
+- **Nenhum texto fica no código.** Tudo passa por `t()`/`useT()` e existe nos 25 arquivos de
+  `src/i18n/locales`, inclusive nomes de bots e avisos pintados no chão; o teste acusa chave faltando. Confira
+  alemão e russo (palavras longas), japonês e árabe (direita para a esquerda: use propriedades lógicas no CSS).
+- **PC fraco conta.** Efeito novo caro precisa sair ou encolher em `Arena.setQuality('low')`. Não troque o número
+  de luzes durante a rodada: recompila os materiais e trava a tela.
 - **Bots devolvem o mesmo `PlayerInput` de uma pessoa.** Nada de atalho nas regras.
 - **Mudou número de equilíbrio? Rode `balance`.** Medianas com 2, 3, 4 e 6 bots:
   - Eletroímã: 25, 40, 55 e 85 s. Ninguém deve morrer sem o peso ter trocado de mãos ao menos uma vez.

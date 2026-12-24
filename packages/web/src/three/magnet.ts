@@ -10,7 +10,7 @@ export class MagnetView {
   readonly root = new THREE.Group();
   readonly at = new THREE.Vector3(0, MAGNET_REST_Y, 0);
   readonly swing = new THREE.Quaternion();
-  private readonly flash = new THREE.PointLight(0x9fd0ff, 0, 16, 1.7);
+  readonly flash = new THREE.PointLight(0x9fd0ff, 0, 16, 1.7);
   private readonly spot = new THREE.SpotLight(0xff2a14, 0, 16, 0.2, 0.55, 1.2);
   private readonly beam: THREE.Mesh;
   private readonly beamMaterial: THREE.ShaderMaterial;

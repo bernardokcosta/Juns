@@ -3,15 +3,19 @@ import { Hud } from './components/Hud';
 import { Lobby } from './components/Lobby';
 import { Menu, Setup } from './components/Menu';
 import { PauseScreen, ResultScreen } from './components/Screens';
+import { CornerButtons, SettingsPanel } from './components/Settings';
 import { Game } from './game/game';
+import { floorFont, t, useT } from './i18n';
 import { useHud } from './store';
 
 export function App() {
+  useT();
   const stage = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
   const screen = useHud((s) => s.screen);
   const paused = useHud((s) => s.paused);
   const error = useHud((s) => s.error);
+  const settings = useHud((s) => s.settings);
 
   useEffect(() => {
     if (!stage.current) return;
@@ -25,12 +29,12 @@ export function App() {
       } catch (cause) {
         console.error(cause);
         useHud.setState({
-          error: 'O navegador não conseguiu abrir o 3D. Ative a aceleração de hardware nas configurações dele e recarregue a página.',
+          error: 'no3d',
         });
       }
     };
     // Os avisos no chão e os números das roupas são desenhados com esta fonte.
-    void document.fonts.load('40px "Saira Stencil One"', 'NÃO 0').then(open, open);
+    void floorFont().then(open, open);
     return () => {
       gone = true;
       created?.dispose();
@@ -45,13 +49,19 @@ export function App() {
   return (
     <main className="app">
       <div className="stage" ref={stage} />
-      {error && <p className="plate notice">{error}</p>}
+      {error && <p className="plate notice">{t(error)}</p>}
       {game && screen === 'menu' && <Menu game={game} />}
       {game && screen === 'setup' && <Setup game={game} />}
       {game && screen === 'lobby' && <Lobby game={game} />}
       {game && (screen === 'play' || screen === 'round' || screen === 'final') && <Hud game={game} />}
       {game && (screen === 'round' || screen === 'final') && <ResultScreen game={game} />}
-      {game && paused && <PauseScreen game={game} />}
+      {game && paused && (settings ? <div className="veil" /> : <PauseScreen game={game} />)}
+      {game && (screen === 'menu' || screen === 'setup' || screen === 'lobby') && (
+        <div className="corner">
+          <CornerButtons game={game} />
+        </div>
+      )}
+      {game && settings && <SettingsPanel game={game} />}
     </main>
   );
 }

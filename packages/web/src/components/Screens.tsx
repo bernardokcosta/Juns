@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Game } from '../game/game';
 import { INFO } from '../game/minigames';
+import { useT } from '../i18n';
 import { useHud, type HudPlayer } from '../store';
 import { Controls } from './Controls';
 
@@ -17,7 +18,7 @@ function Podium({ table }: { table: HudPlayer[] }) {
             <li key={p.id} className={`step step-${p.place}${p.you ? ' you' : ''}`} style={byColor(p)}>
               <span className="step-name">{p.name}</span>
               <div className="step-block">
-                <strong>{p.place}º</strong>
+                <strong>{p.place}</strong>
                 <span>{p.xp} XP</span>
               </div>
             </li>
@@ -27,18 +28,25 @@ function Podium({ table }: { table: HudPlayer[] }) {
   );
 }
 
-function Ranking({ table, most }: { table: HudPlayer[]; most: number }) {
+interface Score {
+  total: (p: HudPlayer) => number;
+  gained: (p: HudPlayer) => number;
+}
+const XP: Score = { total: (p) => p.xp, gained: (p) => p.gained };
+const POINTS: Score = { total: (p) => p.points, gained: (p) => p.roundPoints };
+
+function Ranking({ table, score, most }: { table: HudPlayer[]; score: Score; most: number }) {
   return (
     <ol className="table">
       {table.map((p) => (
         <li key={p.id} className={p.you ? 'you' : ''} style={byColor(p)}>
-          <span className="table-place">{p.place}º</span>
+          <span className="table-place">{p.place}</span>
           <span className="table-name">{p.name}</span>
-          <span className="gained">{p.gained > 0 ? `+${p.gained}` : ''}</span>
-          <strong>{p.xp}</strong>
+          <span className="gained">{score.gained(p) > 0 ? `+${score.gained(p)}` : ''}</span>
+          <strong>{score.total(p)}</strong>
           <span className="bar" aria-hidden="true">
-            <i style={{ width: `${(100 * (p.xp - p.gained)) / most}%` }} />
-            <b style={{ width: `${(100 * p.gained) / most}%` }} />
+            <i style={{ width: `${(100 * (score.total(p) - score.gained(p))) / most}%` }} />
+            <b style={{ width: `${(100 * score.gained(p)) / most}%` }} />
           </span>
         </li>
       ))}
@@ -46,11 +54,26 @@ function Ranking({ table, most }: { table: HudPlayer[]; most: number }) {
   );
 }
 
+/** Um traço por minijogo da partida: os que já foram, o atual e os que faltam. */
+function Track({ at, total }: { at: number; total: number }) {
+  return (
+    <div className="track" aria-hidden="true">
+      {Array.from({ length: total }, (_, i) => (
+        <i key={i} className={i < at ? 'past' : i === at ? 'now' : ''} />
+      ))}
+    </div>
+  );
+}
+
 export function ResultScreen({ game }: { game: Game }) {
+  const t = useT();
   const players = useHud((s) => s.players);
   const final = useHud((s) => s.screen === 'final');
+  const closed = useHud((s) => s.closed);
+  const spot = useHud((s) => s.game);
+  const games = useHud((s) => s.games);
   const round = useHud((s) => s.round);
-  const total = useHud((s) => s.totalRounds);
+  const rounds = useHud((s) => s.rounds);
   const minigame = useHud((s) => s.minigame);
   const room = useHud((s) => s.room);
   const waiting = room !== null && !room.host;
@@ -59,38 +82,48 @@ export function ResultScreen({ game }: { game: Game }) {
   const table = [...players].sort((a, b) => a.place - b.place);
   const champion = table[0];
   if (!champion) return null;
-  const winner = players.find((p) => p.roundPlace === 1);
-  const most = Math.max(1, champion.xp);
-  const title = final
-    ? champion.you
-      ? 'Você venceu a partida!'
-      : `${champion.name} venceu a partida`
-    : winner?.you
-      ? `Você venceu ${INFO[minigame].name}`
-      : `${winner?.name ?? 'Ninguém'} venceu ${INFO[minigame].name}`;
+  const winner = final ? champion : players.find((p) => (closed ? p.gamePlace : p.roundPlace) === 1);
+  const score = closed ? XP : POINTS;
+  const most = Math.max(1, ...players.map(score.total));
+  const [yours, theirs] = final ? (['youWonMatch', 'wonMatch'] as const) : closed ? (['youWonGame', 'wonGame'] as const) : (['youWonRound', 'wonRound'] as const);
+  const names = { name: winner?.name ?? '', game: t(INFO[minigame].name) };
   return (
     <div className="veil side">
       <section className="plate result" aria-labelledby="result-title">
-        <h2 id="result-title">{title}</h2>
+        <h2 id="result-title">{t(winner?.you ? yours : theirs, names)}</h2>
+        {!final && (
+          <div className="progress">
+            {games > 1 && <Track at={spot - 1} total={games} />}
+            <p>
+              {games > 1 && <span>{t('gameOf', { n: spot, total: games })}</span>}
+              {!closed && <span>{t('roundOf', { n: round, total: rounds })}</span>}
+            </p>
+          </div>
+        )}
         {final && <Podium table={table} />}
-        {final ? table.length > 3 && <Ranking table={table.slice(3)} most={most} /> : <Ranking table={table} most={most} />}
+        {(!final || table.length > 3) && (
+          <div>
+            <p className="table-title">{closed ? 'XP' : t('points')}</p>
+            <Ranking table={final ? table.slice(3) : table} score={score} most={most} />
+          </div>
+        )}
         <div className="actions">
           {waiting ? (
             <p className="waiting" role="status">
-              {room.reconnecting ? 'Reconectando…' : 'Esperando o anfitrião continuar'}
+              {t(room.reconnecting ? 'reconnecting' : 'waitingHost')}
             </p>
           ) : (
             <button ref={primary} className="push" onClick={() => (final ? game.rematch() : game.nextRound())}>
-              {final ? 'Jogar de novo' : `Ir para a rodada ${round + 1} de ${total}`}
+              {t(final ? 'playAgain' : closed ? 'nextGame' : 'nextRound')}
             </button>
           )}
           {room?.host ? (
             <button className="plain" onClick={() => game.backToLobby()}>
-              Voltar à sala
+              {t('toRoom')}
             </button>
           ) : (
             <button className="plain" onClick={() => game.toMenu()}>
-              {room ? 'Sair da sala' : 'Voltar ao menu'}
+              {t(room ? 'leaveRoom' : 'toMenu')}
             </button>
           )}
         </div>
@@ -100,6 +133,7 @@ export function ResultScreen({ game }: { game: Game }) {
 }
 
 export function PauseScreen({ game }: { game: Game }) {
+  const t = useT();
   const touch = useHud((s) => s.touch);
   const room = useHud((s) => s.room);
   const minigame = useHud((s) => s.minigame);
@@ -108,16 +142,16 @@ export function PauseScreen({ game }: { game: Game }) {
   return (
     <div className="veil">
       <section className="plate result" aria-labelledby="pause-title">
-        <h2 id="pause-title">{room ? `Sala ${room.code}` : 'Pausado'}</h2>
-        {room && <p className="small">A partida continua enquanto este aviso está aberto.</p>}
-        <p>{INFO[minigame].rule}</p>
+        <h2 id="pause-title">{room ? `${t('room')} ${room.code}` : t('paused')}</h2>
+        {room && <p className="small">{t('stillRunning')}</p>}
+        <p>{t(INFO[minigame].rule)}</p>
         <Controls minigame={minigame} touch={touch} />
         <div className="actions">
           <button ref={primary} className="push" onClick={() => game.togglePause()}>
-            Continuar
+            {t('resume')}
           </button>
           <button className="plain" onClick={() => game.toMenu()}>
-            {room ? (room.host ? 'Fechar sala' : 'Sair da sala') : 'Voltar ao menu'}
+            {t(room ? (room.host ? 'closeRoom' : 'leaveRoom') : 'toMenu')}
           </button>
         </div>
       </section>

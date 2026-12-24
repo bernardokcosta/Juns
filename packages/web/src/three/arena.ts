@@ -3,9 +3,9 @@ import type { AnyEvent } from '@juns/engine';
 import type { PlaySession } from '../game/session';
 import { Particles, Stains } from './fx';
 import type { Kit } from './kit';
+import type { Quality } from './quality';
 import { Person } from './person';
 
-export type Quality = 'high' | 'low';
 /** Momentos do desenho que têm som próprio. */
 export type Beat = 'slam' | 'yank' | 'drop' | 'grind' | 'shove' | 'splat';
 
@@ -63,6 +63,7 @@ export abstract class Arena {
   private readonly shadowMaterial: THREE.MeshBasicMaterial;
   private readonly shadowPlane = new THREE.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2);
   private freshMatch = '';
+  protected quality: Quality = 'high';
 
   constructor(shared: Shared) {
     this.kit = shared.kit;
@@ -93,7 +94,33 @@ export abstract class Arena {
 
   abstract handle(events: readonly AnyEvent[], session: PlaySession): void;
   abstract update(session: PlaySession, dt: number): void;
-  abstract setQuality(high: boolean): void;
+
+  setQuality(quality: Quality): void {
+    this.quality = quality;
+    this.trim();
+  }
+
+  /** No mais leve, tira o relevo fino dos materiais: some de longe e custa em cada pixel. */
+  protected trim(): void {
+    const seen = new Set<THREE.Material>();
+    this.scene.traverse((o) => {
+      const material = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (!(material instanceof THREE.MeshStandardMaterial) || seen.has(material)) return;
+      seen.add(material);
+      const kept = material.userData as { bump?: THREE.Texture };
+      if (this.quality === 'low' && material.bumpMap) {
+        kept.bump = material.bumpMap;
+        material.bumpMap = null;
+        material.needsUpdate = true;
+      } else if (this.quality !== 'low' && kept.bump) {
+        material.bumpMap = kept.bump;
+        kept.bump = undefined;
+        material.needsUpdate = true;
+      }
+    });
+  }
+  /** O idioma mudou: refaz o que está escrito no cenário. */
+  abstract repaint(): void;
   /** Volta a câmera para o enquadramento normal sem deslizar. */
   abstract snapCamera(): void;
   /** A tela mudou de tamanho. */
@@ -120,19 +147,20 @@ export abstract class Arena {
       p.person.dispose();
       p.shadow.removeFromParent();
     }
-    const match = session.roster.map((c) => c.id).join() + session.match.rounds.join();
+    const match = session.roster.map((c) => c.id).join() + session.match.games.map((g) => g.id + g.rounds).join();
     if (session.match.finished === 0 || match !== this.freshMatch) {
       this.clean();
       this.freshMatch = match;
     }
     this.people = session.roster.map((c) => {
-      const person = new Person(this.kit, c.color, c.hat);
+      const person = new Person(this.kit, c.color, c.hat, this.quality === 'low');
       this.scene.add(person.root);
       const shadow = new THREE.Mesh(this.shadowPlane, this.shadowMaterial);
       shadow.position.y = 0.012;
       this.scene.add(shadow);
       return { person, shadow, mode: 'alive', missing: 0 };
     });
+    this.trim();
   }
 
   protected clean(): void {

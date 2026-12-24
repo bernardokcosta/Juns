@@ -5,6 +5,7 @@ import { packLinha, readLinhaEvent, unpackLinha } from './wire';
 
 export const linha: Minigame<LinhaState, LinhaEvent, LinhaBotMemory> = {
   id: 'linha',
+  rounds: 2,
   create: createLinha,
   step: stepLinha,
   predict: predictLinha,

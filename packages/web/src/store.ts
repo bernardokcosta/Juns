@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import type { MinigameId } from '@juns/engine';
+import type { TextKey } from './i18n';
 import type { RoomInfo } from './net/protocol';
+import { savedGraphics, savedVolume, savedMuted } from './game/settings';
+import type { Graphics } from './three/quality';
 
 export type Screen = 'loading' | 'menu' | 'setup' | 'lobby' | 'play' | 'round' | 'final';
 
@@ -10,13 +13,18 @@ export interface HudPlayer {
   color: string;
   you: boolean;
   alive: boolean;
-  /** XP somado na partida e o que veio desta rodada. */
+  /** XP somado na partida e o que veio do minijogo que acabou de fechar. */
   xp: number;
   gained: number;
+  /** Pontos no minijogo, rodada a rodada, e o que veio desta. */
+  points: number;
+  roundPoints: number;
+  /** Na tela de resultado: do minijogo enquanto ele não fecha, da partida depois. */
   place: number;
-  /** Colocação só nesta rodada, ou 0 enquanto ela não acaba. */
+  /** Colocação só nesta rodada e só neste minijogo, ou 0 enquanto não acabam. */
   roundPlace: number;
-  /** Pontos dentro do minijogo, quando ele conta pontos. */
+  gamePlace: number;
+  /** Pontos dentro da rodada, quando o minijogo conta pontos. */
   score: number | null;
 }
 
@@ -30,10 +38,10 @@ export interface RoomView extends RoomInfo {
 export interface HudState {
   screen: Screen;
   paused: boolean;
-  error: string | null;
+  error: TextKey | null;
   players: HudPlayer[];
   minigame: MinigameId;
-  /** Minijogos desta partida, para o sorteio na tela. */
+  /** Minijogos que ainda podem sair, para o sorteio na tela. */
   drawn: MinigameId[];
   /** Cartaz do próximo minijogo à vista, e por quanto tempo ele começou. */
   poster: number | null;
@@ -52,15 +60,24 @@ export interface HudState {
   scoped: boolean;
   /** Última notícia da rodada: quem caiu. */
   news: string | null;
+  /** Minijogo atual e total deles na partida; rodada atual e total dela no minijogo. */
+  game: number;
+  games: number;
   round: number;
-  totalRounds: number;
+  rounds: number;
+  /** A última rodada fechou o minijogo e pagou XP. */
+  closed: boolean;
   touch: boolean;
   muted: boolean;
+  volume: number;
+  graphics: Graphics;
+  /** Painel de ajustes aberto. */
+  settings: boolean;
   room: RoomView | null;
   /** Abrindo ou entrando em uma sala. */
   joining: boolean;
   /** Aviso no menu: por que a sala não abriu ou acabou. */
-  notice: string | null;
+  notice: TextKey | null;
   /** Sem notícias do anfitrião no meio da rodada. */
   unstable: boolean;
 }
@@ -84,10 +101,16 @@ export const useHud = create<HudState>(() => ({
   arrivedId: null,
   scoped: false,
   news: null,
+  game: 1,
+  games: 1,
   round: 1,
-  totalRounds: 3,
+  rounds: 1,
+  closed: false,
   touch: false,
-  muted: false,
+  muted: savedMuted(),
+  volume: savedVolume(),
+  graphics: savedGraphics(),
+  settings: false,
   room: null,
   joining: false,
   notice: null,

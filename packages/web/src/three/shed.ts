@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { IMA } from '@juns/engine';
+import { t } from '../i18n';
 import { box, merge, strut, type Kit } from './kit';
-import { concreteFloor, FLOOR, seeded } from './textures';
+import { concreteFloor, FLOOR, seeded, type SurfaceMaps } from './textures';
 
 const { ARENA, BLOCKS, CRUSHER } = IMA;
 const WALL_X = 10.4;
@@ -9,8 +10,15 @@ const WALL_Z = -10.6;
 const WALL_H = 9;
 export const HOPPER_TOP = 1.75;
 
+export const shedFloor = (pixelsPerMeter: number): SurfaceMaps => concreteFloor(pixelsPerMeter, ARENA.halfX, ARENA.halfZ, t('floor').split('|'));
+
+export interface Shed {
+  root: THREE.Group;
+  floor: THREE.MeshStandardMaterial;
+}
+
 /** O galpão: tudo parado, em poucas chamadas de desenho. */
-export function buildShed(kit: Kit, pixelsPerMeter: number): THREE.Group {
+export function buildShed(kit: Kit, pixelsPerMeter: number): Shed {
   const shed = new THREE.Group();
   const random = seeded(41);
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, cast = true) => {
@@ -22,12 +30,8 @@ export function buildShed(kit: Kit, pixelsPerMeter: number): THREE.Group {
   };
 
   // ── Chão ────────────────────────────────────────────────────────────────
-  const floor = add(
-    new THREE.PlaneGeometry(FLOOR.width, FLOOR.depth).rotateX(-Math.PI / 2).translate(0, 0, FLOOR.z),
-    new THREE.MeshStandardMaterial({ ...concreteFloor(pixelsPerMeter, ARENA.halfX, ARENA.halfZ), color: 0xb5ad9d, roughness: 1, metalness: 0.05, bumpScale: 1.4 }),
-    false,
-  );
-  floor.name = 'floor';
+  const floor = new THREE.MeshStandardMaterial({ ...shedFloor(pixelsPerMeter), color: 0xb5ad9d, roughness: 1, metalness: 0.05, bumpScale: 1.4 });
+  add(new THREE.PlaneGeometry(FLOOR.width, FLOOR.depth).rotateX(-Math.PI / 2).translate(0, 0, FLOOR.z), floor, false);
   add(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2).translate(0, -0.02, 0), new THREE.MeshStandardMaterial({ color: 0x2b2a27, roughness: 1 }), false);
 
   // ── Paredes, pilares e canos ────────────────────────────────────────────
@@ -138,7 +142,7 @@ export function buildShed(kit: Kit, pixelsPerMeter: number): THREE.Group {
     chains.push(new THREE.TorusGeometry(0.14, 0.035, 7, 14, 4.4).translate(x, low - 0.2, z));
   }
   add(merge(chains), kit.darkSteel);
-  return shed;
+  return { root: shed, floor };
 }
 
 /** Fardo de carros prensados: chapas amassadas em camadas, cada uma de uma cor. */

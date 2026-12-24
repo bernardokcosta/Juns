@@ -53,7 +53,7 @@ export class GuestSession implements PlaySession {
     /** Entrou com a rodada andando: espera o primeiro retrato para mostrar algo. */
     late: boolean,
     public hold: number,
-    private readonly sendFast: (text: string) => void,
+    private readonly sendFast: (text: string) => boolean,
   ) {
     this.ids = roster.map((c) => c.id);
     this.you = roster.find((c) => c.you);

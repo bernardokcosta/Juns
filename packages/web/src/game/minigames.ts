@@ -1,44 +1,48 @@
 import type { MinigameId } from '@juns/engine';
 import eletroima from '../assets/eletroima.webp';
 import linha from '../assets/linha.webp';
+import type { TextKey } from '../i18n';
+
+/** Uma letra do teclado ou um texto a traduzir. */
+export type Key = 'W' | 'A' | 'S' | 'D' | TextKey;
 
 export interface Control {
   /** Quando o minijogo tem papéis diferentes. */
-  role?: string;
-  keys: string[];
-  touch: string;
-  does: string;
+  role?: TextKey;
+  keys: readonly Key[];
+  touch: TextKey;
+  does: TextKey;
 }
 
 export interface MinigameInfo {
-  name: string;
+  name: TextKey;
   /** A regra inteira. Se não couber aqui, o minijogo está complicado demais. */
-  rule: string;
+  rule: TextKey;
   image: string;
   controls: Control[];
 }
 
-const WASD = ['W', 'A', 'S', 'D'];
+const WASD = ['W', 'A', 'S', 'D'] as const;
 
 export const INFO: Readonly<Record<MinigameId, MinigameInfo>> = {
   eletroima: {
-    name: 'Eletroímã',
-    rule: 'Quem estiver com o peso quando o ímã ligar, morre. Encoste em alguém para passar.',
+    name: 'imaName',
+    rule: 'imaRule',
     image: eletroima,
     controls: [
-      { keys: WASD, touch: 'Lado esquerdo', does: 'Correr' },
-      { keys: ['Espaço'], touch: 'Botão vermelho', does: 'Dar o bote: agarra com o peso, empurra sem ele' },
+      { keys: WASD, touch: 'touchLeft', does: 'run' },
+      { keys: ['space'], touch: 'touchButton', does: 'lunge' },
     ],
   },
   linha: {
-    name: 'Linha de Tiro',
-    rule: 'Um tem o fuzil. Os outros precisam chegar até ele. Quem levar tiro, morre.',
+    name: 'linhaName',
+    rule: 'linhaRule',
     image: linha,
     controls: [
-      { role: 'Correndo', keys: WASD, touch: 'Lado esquerdo', does: 'Correr. Parado, você se abaixa' },
-      { role: 'Correndo', keys: ['Espaço'], touch: 'Botão vermelho', does: 'Mergulhar' },
-      { role: 'Com o fuzil', keys: ['Mouse'], touch: 'Arrastar o dedo', does: 'Mirar' },
-      { role: 'Com o fuzil', keys: ['Clique'], touch: 'Botão vermelho', does: 'Atirar' },
+      { role: 'roleRun', keys: WASD, touch: 'touchLeft', does: 'runDuck' },
+      { role: 'roleRun', keys: ['space'], touch: 'touchButton', does: 'dive' },
+      { role: 'roleGun', keys: ['mouse'], touch: 'touchDrag', does: 'aim' },
+      { role: 'roleGun', keys: ['click'], touch: 'touchButton', does: 'shoot' },
     ],
   },
 };

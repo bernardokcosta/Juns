@@ -46,7 +46,7 @@ export class Sfx {
   private humPitch: OscillatorNode[] = [];
   private noise: AudioBuffer | null = null;
   private heartIn = 0;
-  muted = false;
+  private volume = 1;
   /** Volume do som que está sendo montado agora. */
   private level = 1;
 
@@ -64,7 +64,7 @@ export class Sfx {
     limiter.threshold.value = -14;
     limiter.connect(ctx.destination);
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.7;
+    this.master.gain.value = 0.7 * this.volume;
     this.master.connect(limiter);
 
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -115,9 +115,10 @@ export class Sfx {
     air.start();
   }
 
-  setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.7, this.ctx.currentTime, 0.03);
+  /** De 0 a 1. */
+  setVolume(volume: number): void {
+    this.volume = volume;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(0.7 * volume, this.ctx.currentTime, 0.03);
   }
 
   /** Chamado a cada quadro durante a partida. */

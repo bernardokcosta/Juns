@@ -363,21 +363,23 @@ export interface BodyParts {
   number: THREE.BufferGeometry;
 }
 
-let cached: BodyParts | null = null;
+const cached = new Map<boolean, BodyParts>();
 
-/** Todos usam o mesmo corpo: a conta é feita uma vez só. */
-export function bodyParts(): BodyParts {
-  if (cached) return cached;
+/** Todos usam o mesmo corpo: a conta é feita uma vez só. `coarse` tem menos da metade dos triângulos. */
+export function bodyParts(coarse: boolean): BodyParts {
+  const ready = cached.get(coarse);
+  if (ready) return ready;
   const make = (field: Field, min: V, max: V, size: number, dirt: number) => {
-    const { points, index } = polygonize(field, min, max, size);
+    const { points, index } = polygonize(field, min, max, coarse ? size * 1.5 : size);
     return skinned(field, points, index, dirt);
   };
-  cached = {
+  const parts = {
     coverall: make(coverall, [-0.62, 0.07, -0.2], [0.62, 1.58, 0.2], 0.019, 0.85),
     boots: make(boots, [-0.25, -0.03, -0.14], [0.25, 0.28, 0.24], 0.017, 0.6),
     hands: make(hands, [-0.7, 0.8, -0.1], [0.7, 1.1, 0.1], 0.0115, 0.5),
     skin: make(skin, [-0.12, 1.4, -0.14], [0.12, 1.84, 0.14], 0.017, 0.35),
     number: backPatch(),
   };
-  return cached;
+  cached.set(coarse, parts);
+  return parts;
 }

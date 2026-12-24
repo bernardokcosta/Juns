@@ -4,9 +4,10 @@ import { NAME_LENGTH } from '../game/roster';
 import { saveCount, savedCount, savedName, savedPlan, savePlan } from '../game/settings';
 import { recall, remember } from '../game/storage';
 import { cleanCode, cleanName, CODE_LENGTH } from '../net/protocol';
+import { useT } from '../i18n';
 import { useHud } from '../store';
 import { CountPicker } from './CountPicker';
-import { planText, PoolPicker, RoundsPicker } from './PlanPicker';
+import { GamePicker } from './GamePicker';
 
 /** Código que veio no convite. Fica depois do #, que o navegador não manda para o servidor. */
 function invitedCode(): string {
@@ -14,6 +15,7 @@ function invitedCode(): string {
 }
 
 export function Menu({ game }: { game: Game }) {
+  const t = useT();
   const [name, setName] = useState(() => recall('name') ?? '');
   const [code, setCode] = useState(invitedCode);
   const joining = useHud((s) => s.joining);
@@ -25,45 +27,46 @@ export function Menu({ game }: { game: Game }) {
   };
   const join = (e: FormEvent) => {
     e.preventDefault();
-    if (code.length === CODE_LENGTH) void game.joinRoom(savedName('Visita'), code);
+    if (code.length === CODE_LENGTH) void game.joinRoom(savedName(t('player')), code);
   };
 
   return (
     <section className="menu">
       <h1 className="logo">JUNS</h1>
-      <p className="pitch">Minijogos para matar os amigos. Quem somar mais XP vence.</p>
+      <p className="pitch">{t('pitch')}</p>
       <div className="plate menu-plate">
         <label className="field">
-          <span>Seu nome</span>
+          <span>{t('yourName')}</span>
           <input
             value={name}
             maxLength={NAME_LENGTH}
-            placeholder="Como os outros vão ver você"
+            placeholder={t('nameHint')}
             autoComplete="off"
             onChange={(e) => rename(e.target.value)}
           />
         </label>
         {notice && (
           <p className="warning" role="alert">
-            {notice}
+            {t(notice)}
           </p>
         )}
         <div className="ways">
           <form className="way" onSubmit={join}>
-            <h2>Com amigos</h2>
+            <h2>{t('withFriends')}</h2>
             <button
               className="push"
               type="button"
               disabled={joining}
-              onClick={() => void game.createRoom(savedName('Anfitrião'), savedCount(), savedPlan())}
+              onClick={() => void game.createRoom(savedName(t('player')), savedCount(), savedPlan())}
             >
-              {joining ? 'Conectando…' : 'Criar sala'}
+              {t(joining ? 'connecting' : 'createRoom')}
             </button>
             <div className="join">
               <label className="field">
-                <span>Código da sala</span>
+                <span>{t('roomCode')}</span>
                 <input
                   className="code-input"
+                  dir="ltr"
                   value={code}
                   autoComplete="off"
                   autoCapitalize="characters"
@@ -72,19 +75,19 @@ export function Menu({ game }: { game: Game }) {
                 />
               </label>
               <button className="push steel small-push" type="submit" disabled={joining || code.length !== CODE_LENGTH}>
-                Entrar
+                {t('join')}
               </button>
             </div>
           </form>
           <div className="way">
-            <h2>Sozinho</h2>
-            <p>Monte uma partida contra bots e aprenda os minijogos.</p>
+            <h2>{t('alone')}</h2>
+            <p>{t('aloneHint')}</p>
             <button className="push steel" type="button" disabled={joining} onClick={() => game.openSetup(true)}>
-              Montar partida
+              {t('buildMatch')}
             </button>
           </div>
         </div>
-        <p className="small">Contém violência e sangue.</p>
+        <p className="small">{t('blood')}</p>
       </div>
     </section>
   );
@@ -92,6 +95,7 @@ export function Menu({ game }: { game: Game }) {
 
 /** Montar uma partida contra bots. */
 export function Setup({ game }: { game: Game }) {
+  const t = useT();
   const [plan, setPlan] = useState(savedPlan);
   const [count, setCount] = useState(savedCount);
   const change = (next: typeof plan) => {
@@ -102,11 +106,10 @@ export function Setup({ game }: { game: Game }) {
     <div className="board">
       <section className="plate board-plate" aria-labelledby="setup-title">
         <div className="board-main">
-          <h2 id="setup-title">Monte a partida</h2>
-          <PoolPicker plan={plan} onPlan={change} />
+          <h2 id="setup-title">{t('setupTitle')}</h2>
+          <GamePicker plan={plan} onPlan={change} />
         </div>
         <div className="board-side">
-          <RoundsPicker plan={plan} onPlan={change} />
           <CountPicker
             count={count}
             onPick={(n) => {
@@ -114,13 +117,13 @@ export function Setup({ game }: { game: Game }) {
               saveCount(n);
             }}
           />
-          <p className="small">{planText(plan)}. A colocação em cada uma vale XP.</p>
+          {plan.pool.length > 1 && <p className="small">{t('onceHint')}</p>}
           <div className="actions stack">
-            <button className="push" onClick={() => game.start(savedName('Você'), count, plan)}>
-              Começar partida
+            <button className="push" onClick={() => game.start(savedName(t('player')), count, plan)}>
+              {t('start')}
             </button>
             <button className="plain" onClick={() => game.openSetup(false)}>
-              Voltar ao menu
+              {t('toMenu')}
             </button>
           </div>
         </div>

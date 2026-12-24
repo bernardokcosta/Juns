@@ -204,7 +204,7 @@ export function softDot(): THREE.CanvasTexture {
 export const FLOOR = { width: 20, depth: 18, z: -1 } as const;
 
 /** Piso de concreto do galpão: manchas, trincas, poças e o aviso pintado no chão. */
-export function concreteFloor(pixelsPerMeter: number, halfX: number, halfZ: number): SurfaceMaps {
+export function concreteFloor(pixelsPerMeter: number, halfX: number, halfZ: number, words: readonly string[]): SurfaceMaps {
   const random = seeded(77);
   const w = FLOOR.width * pixelsPerMeter;
   const h = FLOOR.depth * pixelsPerMeter;
@@ -281,9 +281,7 @@ export function concreteFloor(pixelsPerMeter: number, halfX: number, halfZ: numb
   ig.fillStyle = '#b9b3a0';
   ig.textAlign = 'center';
   ig.textBaseline = 'middle';
-  ig.font = `${m * 1.35}px "Saira Stencil One", "Arial Black", sans-serif`;
-  ig.fillText('NÃO', px(0), pz(-0.72));
-  ig.fillText('ENCOSTE', px(0), pz(0.72));
+  words.forEach((word, i) => stencil(ig, word, px(0), pz(i === 0 ? -0.72 : 0.72), m * 1.35, m * 6.6));
   ig.globalCompositeOperation = 'destination-out';
   blotches(ig, w, h, 260, 'rgba(0,0,0,0.85)', m * 0.05, m * 0.55, random);
   scratches(ig, w, h, 500, '#000', m * 0.5, random);
@@ -314,6 +312,22 @@ export function concreteFloor(pixelsPerMeter: number, halfX: number, halfZ: numb
     }
   }
   return { map: toTexture(c, true), roughnessMap: toTexture(rc, false), bumpMap: toTexture(bc, false) };
+}
+
+/** Palavra pintada no chão, encolhida se for comprida. Nos outros alfabetos vale a fonte do sistema. */
+function stencil(g: CanvasRenderingContext2D, word: string, x: number, y: number, size: number, widest: number): void {
+  const font = (px: number) => `${/[^\u0000-\u024f\u1e00-\u1eff]/.test(word) ? 900 : 400} ${px}px "Saira Stencil One", "Arial Black", sans-serif`;
+  const text = word.toLocaleUpperCase(document.documentElement.lang);
+  g.font = font(size);
+  g.font = font(size * Math.min(1, widest / g.measureText(text).width));
+  g.fillText(text, x, y);
+}
+
+/** Troca as texturas de um piso já montado. */
+export function repaintFloor(floor: THREE.MeshStandardMaterial, maps: SurfaceMaps): void {
+  const kept = floor.userData.bump as THREE.Texture | undefined;
+  for (const map of [floor.map, floor.roughnessMap, floor.bumpMap, kept]) map?.dispose();
+  Object.assign(floor, maps);
 }
 
 /** Parede de concreto encardida, com escorridos de ferrugem. */
@@ -431,7 +445,7 @@ export function backNumber(n: number): THREE.CanvasTexture {
 export const YARD = { width: 16, depth: 46, z: -1 } as const;
 
 /** Asfalto molhado do pátio, com a ordem pintada no chão e sangue velho perto da torre. */
-export function yardFloor(pixelsPerMeter: number, goalZ: number): SurfaceMaps {
+export function yardFloor(pixelsPerMeter: number, goalZ: number, word: string): SurfaceMaps {
   const random = seeded(131);
   const m = pixelsPerMeter;
   const w = YARD.width * m;
@@ -501,8 +515,7 @@ export function yardFloor(pixelsPerMeter: number, goalZ: number): SurfaceMaps {
   ig.fillStyle = '#b9b3a0';
   ig.textAlign = 'center';
   ig.textBaseline = 'middle';
-  ig.font = `${m * 2.1}px "Saira Stencil One", "Arial Black", sans-serif`;
-  ig.fillText('CORRA', px(0), pz(14.1));
+  stencil(ig, word, px(0), pz(14.1), m * 2.1, m * 10);
   for (const z of [10.2, 1.9, -7.2]) {
     ig.beginPath();
     for (const [x, dz] of [[0, -0.8], [0.75, 0.1], [0.28, 0.1], [0.28, 0.8], [-0.28, 0.8], [-0.28, 0.1], [-0.75, 0.1]] as const) {

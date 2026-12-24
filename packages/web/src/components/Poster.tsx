@@ -3,8 +3,10 @@ import type { MinigameId } from '@juns/engine';
 import type { Game } from '../game/game';
 import { INFO } from '../game/minigames';
 import { REEL_SECONDS } from '../game/session';
+import { useT } from '../i18n';
 import { useHud } from '../store';
 import { Controls } from './Controls';
+import { fit } from './fit';
 
 const FACES = 13;
 
@@ -33,12 +35,14 @@ function Reel({ drawn, last }: { drawn: readonly MinigameId[]; last: MinigameId 
   );
 }
 
-/** Antes de cada rodada: o que vai ser jogado, a regra em uma frase e os controles. */
+/** Antes de cada minijogo: o que vai ser jogado, a regra em uma frase e os controles. */
 export function Poster({ game, seconds }: { game: Game; seconds: number }) {
+  const t = useT();
   const minigame = useHud((s) => s.minigame);
   const drawn = useHud((s) => s.drawn);
-  const round = useHud((s) => s.round);
-  const total = useHud((s) => s.totalRounds);
+  const spot = useHud((s) => s.game);
+  const games = useHud((s) => s.games);
+  const rounds = useHud((s) => s.rounds);
   const touch = useHud((s) => s.touch);
   const alone = useHud((s) => s.room === null);
   const spins = drawn.length > 1 && seconds > REEL_SECONDS && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -61,22 +65,23 @@ export function Poster({ game, seconds }: { game: Game; seconds: number }) {
     <section className={`poster${landed ? ' landed' : ''}`} aria-live="polite">
       {spins ? <Reel drawn={drawn} last={minigame} /> : <img className="poster-image" src={info.image} alt="" />}
       <div className="poster-text">
-        <p className="poster-round">
-          Rodada {round} de {total}
-        </p>
+        {games > 1 && <p className="poster-round">{t('gameOf', { n: spot, total: games })}</p>}
         {landed ? (
           <>
-            <h2>{info.name}</h2>
-            <p className="poster-rule">{info.rule}</p>
+            <h2 style={fit(t(info.name))}>{t(info.name)}</h2>
+            <p className="poster-rule">{t(info.rule)}</p>
+            <p className="poster-round">
+              {t('rounds')}: {rounds}
+            </p>
             <Controls minigame={minigame} touch={touch} />
             {alone && (
               <button className="plain" onClick={() => game.skipPoster()}>
-                Pular
+                {t('skip')}
               </button>
             )}
           </>
         ) : (
-          <h2>Sorteando…</h2>
+          <h2 style={fit(t('drawing'))}>{t('drawing')}</h2>
         )}
       </div>
     </section>

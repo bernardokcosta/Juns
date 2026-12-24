@@ -1,11 +1,13 @@
 import {
   isMinigameId,
-  MAX_ROUNDS,
+  MAX_GAME_ROUNDS,
+  MINIGAME_IDS,
   MINIGAMES,
   readInt,
   readList,
   unpackInput,
   type AnyEvent,
+  type MatchGame,
   type MatchState,
   type MinigameId,
   type PackedInput,
@@ -15,7 +17,7 @@ import { readPlan, type MatchPlan } from '../game/plan';
 import { NAME_LENGTH } from '../game/roster';
 
 /** Muda quando versões diferentes do jogo deixam de se entender. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 export type RoomPhase = 'lobby' | 'play' | 'round' | 'final';
 
@@ -100,11 +102,33 @@ export function readToHost(raw: unknown): ToHost | null {
   if (m.type === 'ping' || m.type === 'bye') return { type: m.type };
   if (m.type !== 'hello' || typeof m.version !== 'number') return null;
   if (typeof m.token !== 'string' || m.token.length < 8 || m.token.length > 64) return null;
-  return { type: 'hello', version: m.version, token: m.token, name: cleanName(m.name, 'Visita') };
+  return { type: 'hello', version: m.version, token: m.token, name: cleanName(m.name, '?') };
 }
 
+/** Quase sempre a pessoa segura a mesma direção: repetições vão como um número só. */
 export function writeInputs(round: number, first: number, inputs: readonly PackedInput[]): string {
-  return JSON.stringify([round, first, inputs]);
+  const list: (PackedInput | number)[] = [];
+  let before = '';
+  for (const input of inputs) {
+    const text = input.join();
+    const end = list.length - 1;
+    if (text !== before) list.push(input);
+    else if (typeof list[end] === 'number') list[end]++;
+    else list.push(1);
+    before = text;
+  }
+  return JSON.stringify([round, first, list]);
+}
+
+function readRuns(raw: unknown): PlayerInput[] {
+  const inputs: PlayerInput[] = [];
+  for (const item of readList(raw, 0, MAX_INPUTS_PER_PACKET)) {
+    const last = inputs.at(-1);
+    if (typeof item !== 'number') inputs.push(unpackInput(item));
+    else if (last) for (let i = readInt(item, 1, MAX_INPUTS_PER_PACKET); i > 0; i--) inputs.push(last);
+    if (inputs.length > MAX_INPUTS_PER_PACKET) throw new Error('entradas demais');
+  }
+  return inputs;
 }
 
 export function readInputs(raw: unknown): InputPacket | null {
@@ -114,7 +138,7 @@ export function readInputs(raw: unknown): InputPacket | null {
     return {
       round: readInt(round, 0, 1e9),
       first: readInt(first, 1, 1e9),
-      inputs: readList(list, 0, MAX_INPUTS_PER_PACKET).map(unpackInput),
+      inputs: readRuns(list),
     };
   } catch {
     return null;
@@ -172,14 +196,18 @@ export function readMatch(raw: unknown, ids: readonly string[]): MatchState | nu
         id: p.id,
         xp: readInt(p.xp, 0, 10_000),
         wins: readInt(p.wins, 0, 100),
+        points: readInt(p.points, 0, 1000),
         lastPlace: readInt(p.lastPlace, 0, ids.length),
+        gained: readInt(p.gained, 0, 100),
       };
     });
-    const rounds = readList(m.rounds, 1, MAX_ROUNDS).map((id) => {
+    const games = readList(m.games, 1, MINIGAME_IDS.length).map((v) => {
+      const { id, rounds } = v as MatchGame;
       if (!isMinigameId(id)) throw new Error('minijogo');
-      return id;
+      return { id, rounds: readInt(rounds, 1, MAX_GAME_ROUNDS) };
     });
-    return { rounds, finished: readInt(m.finished, 0, rounds.length), players };
+    const total = games.reduce((sum, g) => sum + g.rounds, 0);
+    return { games, finished: readInt(m.finished, 0, total), players };
   } catch {
     return null;
   }
@@ -194,7 +222,7 @@ export function readSeats(raw: unknown): SeatInfo[] | null {
   try {
     return readList(raw, 2, 6).map((v) => {
       const s = v as SeatInfo;
-      return { id: readText(s.id, 40), name: cleanName(s.name, 'Visita'), seat: readInt(s.seat, 0, 5), bot: s.bot === true };
+      return { id: readText(s.id, 40), name: cleanName(s.name, '?'), seat: readInt(s.seat, 0, 5), bot: s.bot === true };
     });
   } catch {
     return null;
@@ -216,7 +244,7 @@ export function readRoom(raw: unknown): RoomInfo | null {
       hostId: readText(r.hostId, 40),
       members: readList(r.members, 1, 6).map((v) => {
         const m = v as MemberInfo;
-        return { id: readText(m.id, 40), name: cleanName(m.name, 'Visita'), seat: readInt(m.seat, 0, 5), online: m.online === true };
+        return { id: readText(m.id, 40), name: cleanName(m.name, '?'), seat: readInt(m.seat, 0, 5), online: m.online === true };
       }),
     };
   } catch {

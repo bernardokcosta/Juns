@@ -121,7 +121,7 @@ export class GuestRoom {
         const hold = typeof message.hold === 'number' ? Math.max(0, Math.min(10, message.hold)) : 0;
         const roster = seats.map((s) => contestant(s.id, s.name, s.seat, s.bot, s.id === this.youId));
         this.session = new GuestSession(message.round, message.minigame, roster, match, message.seed, message.tick > 30, hold, (text) =>
-          this.link?.sendFast(text),
+          this.link?.sendFast(text) ?? false,
         );
         this.listener.round(this.session);
         break;

@@ -1,4 +1,5 @@
 import { cleanName } from '../net/protocol';
+import { GRAPHICS, type Graphics } from '../three/quality';
 import { DEFAULT_PLAN, readPlan, type MatchPlan } from './plan';
 import { recall, remember } from './storage';
 
@@ -16,6 +17,16 @@ export function savedPlan(): MatchPlan {
 }
 export function savedName(fallback: string): string {
   return cleanName(recall('name'), '') || fallback;
+}
+export function savedGraphics(): Graphics {
+  return GRAPHICS.find((g) => g === recall('graphics')) ?? 'auto';
+}
+export function savedVolume(): number {
+  const n = Number(recall('volume') ?? 1);
+  return n >= 0 && n <= 1 ? n : 1;
+}
+export function savedMuted(): boolean {
+  return recall('muted') === '1';
 }
 export function savePlan(plan: MatchPlan): void {
   remember('plan', JSON.stringify(plan));
