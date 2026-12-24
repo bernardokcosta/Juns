@@ -1,0 +1,341 @@
+import {
+  eletroima,
+  MAX_PLAYERS,
+  packInput,
+  roundsFor,
+  type EletroimaEvent,
+  type PlayerInput,
+} from '@juns/engine';
+import { botNames, contestant, type Contestant } from '../game/roster';
+import { Session, type PlaySession } from '../game/session';
+import { InputQueue } from './inputQueue';
+import { NetError, type Link, type Network } from './link';
+import {
+  newCode,
+  PROTOCOL,
+  readInputs,
+  readToHost,
+  writeSnapshot,
+  type RoomInfo,
+  type RoomPhase,
+  type SeatInfo,
+  type ToGuest,
+} from './protocol';
+
+export interface RoomListener {
+  /** Mudou a sala, a fase ou a conexão. */
+  changed(): void;
+  /** Começou uma rodada: troque o que está na tela por esta sessão. */
+  round(session: PlaySession): void;
+}
+
+/** Passos entre um retrato da partida e o próximo: 20 por segundo. */
+const SNAPSHOT_EVERY = 3;
+export const PING_EVERY = 2;
+/** Sem nenhum sinal por este tempo, a conexão é dada como perdida. */
+export const SILENCE_LIMIT = 8;
+/** Quem conecta tem este tempo para se apresentar. */
+const HELLO_LIMIT = 8;
+
+interface Member {
+  id: string;
+  name: string;
+  seat: number;
+  token: string;
+  link: Link | null;
+  queue: InputQueue;
+  silence: number;
+}
+
+/** O computador de quem criou a sala: roda a partida e manda o resultado para os outros. */
+export class HostRoom {
+  readonly role = 'host' as const;
+  code = '';
+  phase: RoomPhase = 'lobby';
+  session: Session | null = null;
+  readonly youId = 'p0';
+  private members: Member[];
+  private readonly strangers = new Map<Link, number>();
+  private server: { close(): void } | null = null;
+  private wanted: number;
+  private nextId = 1;
+  private round = 0;
+  private steps = 0;
+  private pingIn = PING_EVERY;
+  private closed = false;
+
+  constructor(
+    private readonly network: Network,
+    name: string,
+    count: number,
+    private readonly listener: RoomListener,
+  ) {
+    this.wanted = count;
+    this.members = [
+      { id: this.youId, name, seat: 0, token: '', link: null, queue: new InputQueue(), silence: 0 },
+    ];
+  }
+
+  async open(): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      const code = newCode();
+      try {
+        const server = await this.network.host(code, (link) => this.accept(link));
+        if (this.closed) {
+          server.close();
+          return;
+        }
+        this.server = server;
+        this.code = code;
+        this.listener.changed();
+        return;
+      } catch (error) {
+        if (!(error instanceof NetError) || error.reason !== 'code-taken' || attempt >= 3) throw error;
+      }
+    }
+  }
+
+  get info(): RoomInfo {
+    return {
+      code: this.code,
+      phase: this.phase,
+      count: this.count,
+      hostId: this.youId,
+      members: this.members
+        .map((m) => ({ id: m.id, name: m.name, seat: m.seat, online: m.id === this.youId || m.link !== null }))
+        .sort((a, b) => a.seat - b.seat),
+    };
+  }
+
+  /** Nunca menos lugares do que pessoas. */
+  get count(): number {
+    return Math.max(2, this.wanted, this.members.length);
+  }
+
+  setCount(count: number): void {
+    this.wanted = Math.min(MAX_PLAYERS, count);
+    this.announce();
+  }
+
+  // Entrada e saída de pessoas
+
+  private accept(link: Link): void {
+    if (this.closed) {
+      link.close();
+      return;
+    }
+    this.strangers.set(link, 0);
+    link.onMessage = (raw) => this.receive(link, raw);
+    link.onFast = (raw) => {
+      const member = this.members.find((m) => m.link === link);
+      const packet = member && readInputs(raw);
+      if (!packet) return;
+      member.silence = 0;
+      if (packet.round === this.round) member.queue.push(packet.first, packet.inputs);
+    };
+    link.onClose = () => this.drop(link);
+  }
+
+  private receive(link: Link, raw: unknown): void {
+    const message = readToHost(raw);
+    if (!message) return;
+    const member = this.members.find((m) => m.link === link);
+    if (member) {
+      member.silence = 0;
+      if (message.type === 'bye') {
+        this.drop(link);
+        link.close();
+      }
+      return;
+    }
+    if (message.type !== 'hello' || !this.strangers.has(link)) return;
+    this.strangers.delete(link);
+    if (message.version !== PROTOCOL) return this.refuse(link, 'version');
+
+    const known = this.members.find((m) => m.token === message.token && m.id !== this.youId);
+    if (known) {
+      // Voltou depois de cair, ou abriu de novo antes de a queda ser notada.
+      const old = known.link;
+      known.link = null;
+      old?.close();
+      known.name = message.name;
+      this.admit(known, link);
+      return;
+    }
+    if (this.members.length >= MAX_PLAYERS) return this.refuse(link, 'full');
+    const used = new Set(this.members.map((m) => m.seat));
+    const seat = Array.from({ length: MAX_PLAYERS }, (_, i) => i).find((i) => !used.has(i))!;
+    const fresh: Member = {
+      id: `p${this.nextId++}`,
+      name: message.name,
+      seat,
+      token: message.token,
+      link: null,
+      queue: new InputQueue(),
+      silence: 0,
+    };
+    this.members.push(fresh);
+    this.admit(fresh, link);
+  }
+
+  private refuse(link: Link, reason: 'full' | 'version'): void {
+    link.send({ type: 'reject', reason } satisfies ToGuest);
+    // Quem foi recusado fecha a conexão; se não fechar, o limite de silêncio fecha.
+    this.strangers.set(link, 0);
+  }
+
+  private admit(member: Member, link: Link): void {
+    member.link = link;
+    member.silence = 0;
+    member.queue = new InputQueue();
+    this.takeOver(member.id, false);
+    this.tell(member, { type: 'welcome', you: member.id });
+    this.announce();
+    if (this.session && this.phase !== 'lobby') {
+      this.tell(member, this.roundMessage());
+      if (this.phase !== 'play') this.tell(member, { type: 'result', round: this.round, match: this.session.match });
+    }
+  }
+
+  private drop(link: Link): void {
+    this.strangers.delete(link);
+    const member = this.members.find((m) => m.link === link);
+    if (!member) return;
+    member.link = null;
+    const playing = this.session?.roster.some((c) => c.id === member.id) && this.phase !== 'lobby';
+    // No meio da partida o lugar fica guardado e um bot assume.
+    if (playing) this.takeOver(member.id, true);
+    else this.members = this.members.filter((m) => m !== member);
+    this.announce();
+  }
+
+  private takeOver(id: string, bot: boolean): void {
+    const seat = this.session?.roster.find((c) => c.id === id);
+    if (seat) seat.bot = bot;
+  }
+
+  // Partida
+
+  start(): void {
+    this.members = this.members.filter((m) => m.id === this.youId || m.link);
+    const bots = botNames(this.members.map((m) => m.name));
+    const used = new Set(this.members.map((m) => m.seat));
+    const free = Array.from({ length: MAX_PLAYERS }, (_, i) => i).filter((i) => !used.has(i));
+    const roster: Contestant[] = this.members.map((m) => contestant(m.id, m.name, m.seat, false, m.id === this.youId));
+    for (let i = 0; roster.length < this.count; i++) {
+      roster.push(contestant(`bot-${free[i]!}`, bots[i]!, free[i]!, true, false));
+    }
+    roster.sort((a, b) => a.hat - b.hat);
+    this.session = new Session(roster, roundsFor(roster.length), crypto.getRandomValues(new Uint32Array(1))[0]!, {
+      remote: (id) => this.members.find((m) => m.id === id)!.queue.take(),
+      onStep: (inputs, events) => this.afterStep(inputs, events),
+    });
+    this.beginRound();
+  }
+
+  nextRound(): void {
+    if (!this.session || this.phase !== 'round') return;
+    this.session.startRound();
+    this.beginRound();
+  }
+
+  private beginRound(): void {
+    this.round++;
+    this.steps = 0;
+    this.phase = 'play';
+    for (const m of this.members) m.queue = new InputQueue();
+    this.announce();
+    this.broadcast(this.roundMessage());
+    this.listener.round(this.session!);
+  }
+
+  toLobby(): void {
+    this.phase = 'lobby';
+    this.session = null;
+    this.members = this.members.filter((m) => m.id === this.youId || m.link);
+    this.announce();
+  }
+
+  private roundMessage(): ToGuest {
+    const session = this.session!;
+    const seats: SeatInfo[] = session.roster.map((c) => ({ id: c.id, name: c.name, seat: c.hat, bot: c.bot }));
+    return {
+      type: 'round',
+      round: this.round,
+      seed: session.roundSeed,
+      seats,
+      match: session.match,
+      tick: session.state.tick,
+    };
+  }
+
+  private afterStep(inputs: Readonly<Record<string, PlayerInput>>, events: readonly EletroimaEvent[]): void {
+    const session = this.session!;
+    // Quem só assiste também manda entradas: consumir mantém a conta de atraso dele certa.
+    for (const m of this.members) if (m.link && !(m.id in inputs)) m.queue.take();
+    // Fases e mira o convidado calcula sozinho.
+    const news = events.filter((e) => e.type !== 'phase' && e.type !== 'target' && e.type !== 'lock');
+    if (news.length > 0) this.broadcast({ type: 'events', round: this.round, events: news });
+    if (++this.steps % SNAPSHOT_EVERY !== 0 && !session.state.done) return;
+    const state = eletroima.pack(session.state);
+    const packed = session.roster.map((c) => packInput(inputs[c.id]!));
+    for (const m of this.members) m.link?.sendFast(writeSnapshot(this.round, m.queue.ack, packed, state));
+  }
+
+  /** Chamado a cada quadro, depois de a sessão avançar. */
+  update(dt: number): void {
+    if (this.closed) return;
+    if (this.phase === 'play' && this.session?.settled) {
+      this.phase = this.session.matchOver ? 'final' : 'round';
+      this.broadcast({ type: 'result', round: this.round, match: this.session.match });
+      this.announce();
+    }
+    this.pingIn -= dt;
+    if (this.pingIn <= 0) {
+      this.pingIn = PING_EVERY;
+      this.broadcast({ type: 'ping' });
+    }
+    for (const m of [...this.members]) {
+      if (!m.link) continue;
+      m.silence += dt;
+      if (m.silence > SILENCE_LIMIT) {
+        const { link } = m;
+        this.drop(link);
+        link.close();
+      }
+    }
+    for (const [link, waited] of [...this.strangers]) {
+      if (waited + dt < HELLO_LIMIT) this.strangers.set(link, waited + dt);
+      else {
+        this.strangers.delete(link);
+        link.close();
+      }
+    }
+  }
+
+  private tell(member: Member, message: ToGuest): void {
+    member.link?.send(message);
+  }
+
+  private broadcast(message: ToGuest): void {
+    for (const m of this.members) this.tell(m, message);
+  }
+
+  private announce(): void {
+    this.broadcast({ type: 'room', room: this.info });
+    this.listener.changed();
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.broadcast({ type: 'bye' });
+    this.closed = true;
+    const links = [...this.members.flatMap((m) => m.link ?? []), ...this.strangers.keys()];
+    const server = this.server;
+    // Dá tempo de o "bye" sair antes de derrubar a conexão.
+    setTimeout(() => {
+      for (const link of links) link.close();
+      server?.close();
+    }, 300);
+  }
+}
