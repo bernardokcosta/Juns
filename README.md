@@ -5,8 +5,16 @@ Jogo de festa 3D com minijogos curtos, para os canais de voz do
 
 **Jogar agora:** https://bernardokcosta.github.io/Juns/
 
-**Estado:** protótipo. Dá para jogar o primeiro minijogo contra bots ou com até 6 pessoas
-por código de sala. O plugin do Veyvox ainda não existe.
+**Estado:** protótipo. Dá para jogar dois minijogos contra bots ou com até 6 pessoas por código de sala.
+O plugin do Veyvox ainda não existe.
+
+Contém violência e sangue.
+
+## A partida
+
+Jogue um minijogo só ou sorteie entre os que você marcar, em 3, 5 ou 10 rodadas. Nenhum se repete antes de
+todos terem saído. Cada rodada paga XP pela colocação, de 100 para o primeiro a 10 para o último, e quem somar
+mais no fim vence. O XP vale só para aquela partida.
 
 ## Rodar
 
@@ -19,27 +27,41 @@ pnpm build       # gera packages/web/dist
 pnpm --filter @juns/engine balance   # simula centenas de rodadas só com bots
 ```
 
-## Eletroímã (2 a 6 jogadores)
+## Eletroímã
 
 Uma pessoa está acorrentada a um peso de ferro. **Quando o ímã ligar, ela morre. Encoste em outra para passar
-o peso.** O último vivo vence a rodada. A partida tem 3 rodadas, ou 5 quando são só dois jogadores.
+o peso.** O último vivo vence.
 
 - **Ninguém sabe a hora certa.** A luz falha, o zumbido sobe e o coração acelera conforme ela chega perto.
 - **Com o peso:** você corre mais que os outros. O bote alcança quem está um pouco além do braço.
 - **Sem o peso:** o bote empurra. Serve para se livrar de quem persegue ou jogar alguém em cima dele.
 - **Quem acabou de passar** não pode receber de volta na hora.
 
-Contém violência e sangue.
+## Linha de Tiro
+
+Uma pessoa tem o fuzil no alto da torre. **As outras precisam chegar até ela. Quem levar tiro, morre.** Cada
+um atira uma vez, e quem somar mais pontos vence.
+
+- **O laser aceso** avisa que o fuzil está carregado. Depois de cada tiro há uma recarga: é a hora de correr.
+- **Parado, você se abaixa** e cabe atrás das coberturas baixas. O mergulho cruza um vão mais depressa.
+- **Em 40 segundos** as coleiras de quem ficou no pátio explodem.
+- **Pontos:** 3 para quem chegar primeiro e 1 para quem ainda estiver vivo. Para o atirador, 2 por pessoa
+  baleada e mais 2 se ninguém chegar.
+
+## Controles
 
 | | Teclado e mouse | Controle | Toque |
 |---|---|---|---|
 | Correr | WASD ou setas | Alavanca esquerda | Lado esquerdo da tela |
-| Dar o bote | Espaço ou clique (mira no cursor) | A ou X | Botão vermelho |
+| Dar o bote, mergulhar | Espaço ou clique | A ou X | Botão vermelho |
+| Mirar o fuzil | Mouse | Alavanca | Arrastar o dedo |
+| Atirar | Clique ou Espaço | A ou X | Botão vermelho |
 
 ## Jogar com amigos
 
 Uma pessoa cria a sala e passa o código ou o convite; os lugares vazios viram bots.
 
+- **Quem criou a sala** escolhe os minijogos, as rodadas e o número de jogadores.
 - **O computador de quem criou a sala roda a partida.** Se essa pessoa sair, a sala fecha. Trocar de aba
   não atrapalha.
 - **Quem cai** é substituído por um bot e retoma o lugar se voltar na mesma aba antes do fim da partida.
@@ -56,12 +78,16 @@ O fluxo está em `.github/workflows/pages.yml`.
 ```text
 packages/engine/  regras puras e determinísticas, bots e pontuação (@juns/engine)
   src/types.ts      contrato Minigame, comum a todos os minijogos
-  src/eletroima/    constants.ts (números de equilíbrio), sim.ts, bot.ts
+  src/minigames.ts  lista dos minijogos
+  src/match.ts      sorteio das rodadas, XP e classificação
+  src/eletroima/    constants.ts (números de equilíbrio), sim.ts, bot.ts, wire.ts
+  src/linha/        a mesma divisão, para a Linha de Tiro
+  tools/            relatórios de equilíbrio, um por minijogo
 packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
   src/game/         sessão, controles e sons
   src/net/          salas, previsão de movimento e transporte WebRTC
-  src/three/        cenário, pessoas, corrente, ímã, efeitos e câmera
-  src/components/   menu, sala e telas
+  src/three/        view.ts (renderização) e uma arena por minijogo: shedArena.ts, yardArena.ts
+  src/components/   menu, montagem da partida, sala, sorteio e telas
 ```
 
 ## Licença

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { Game } from '../game/game';
-import { useHud, type HudPlayer } from '../store';
+import { INFO } from '../game/minigames';
+import { useHud, type HudPlayer, type HudState } from '../store';
+import { Poster } from './Poster';
 import { TouchControls } from './TouchControls';
 
 interface Placed {
@@ -82,34 +84,71 @@ interface Order {
   word: string;
   detail: string;
   tone: 'calm' | 'run' | 'danger';
+  /** Troca no meio da ação: aparece no lugar, sem passar pelo meio da tela. */
+  quick?: boolean;
 }
 
-function useOrder(): Order {
-  const phase = useHud((s) => s.phase);
-  const holderId = useHud((s) => s.holderId);
-  const winnerId = useHud((s) => s.winnerId);
-  const players = useHud((s) => s.players);
-  const reconnecting = useHud((s) => s.room?.reconnecting ?? false);
-  const unstable = useHud((s) => s.unstable);
-  const you = players.find((p) => p.you);
-  const holder = players.find((p) => p.id === holderId);
-  const winner = players.find((p) => p.id === winnerId);
-  if (reconnecting) return { word: '', detail: 'Reconectando…', tone: 'calm' };
-  if (unstable) return { word: '', detail: 'Conexão instável', tone: 'calm' };
+const QUIET: Order = { word: '', detail: '', tone: 'calm' };
+
+function imaOrder(s: HudState, you: HudPlayer | undefined): Order {
+  const holder = s.players.find((p) => p.id === s.holderId);
+  const winner = s.players.find((p) => p.id === s.winnerId);
   if (winner) return { word: winner.you ? 'Sobreviveu' : '', detail: winner.you ? 'Desta vez.' : `${winner.name} sobreviveu`, tone: 'calm' };
-  if (phase === 'intro') return { word: '', detail: 'Quem estiver com o peso quando o ímã ligar, morre.', tone: 'calm' };
-  if (phase === 'pick') return { word: you?.alive ? 'Quem?' : '', detail: 'Sorteando quem fica com o peso', tone: 'calm' };
-  if (phase === 'strike') {
+  if (s.phase === 'intro') return { word: '', detail: 'Quem estiver com o peso quando o ímã ligar, morre.', tone: 'calm' };
+  if (s.phase === 'pick') return { word: you?.alive ? 'Quem?' : '', detail: 'Sorteando quem fica com o peso', tone: 'calm' };
+  if (s.phase === 'strike') {
     if (holder?.you) return { word: 'Tarde demais', detail: '', tone: 'danger' };
     return { word: '', detail: holder ? `${holder.name} já era` : '', tone: 'calm' };
   }
-  if (phase === 'chase' && holder) {
+  if (s.phase === 'chase' && holder) {
     if (holder.you) return { word: 'Passe', detail: 'Encoste em alguém para se livrar do peso', tone: 'danger' };
     const who = `${holder.name} está com o peso`;
     if (you?.alive) return { word: 'Fuja', detail: who, tone: 'run' };
     return { word: '', detail: you ? who : `${who}. Você entra na próxima partida`, tone: 'calm' };
   }
-  return { word: '', detail: '', tone: 'calm' };
+  return QUIET;
+}
+
+function linhaOrder(s: HudState, you: HudPlayer | undefined): Order {
+  const shooter = s.players.find((p) => p.id === s.holderId);
+  const winner = s.players.find((p) => p.id === s.winnerId);
+  const arrived = s.players.find((p) => p.id === s.arrivedId);
+  if (winner) return { word: winner.you ? 'Venceu' : '', detail: `${winner.name} venceu com ${winner.score ?? 0} pontos`, tone: 'calm' };
+  if (!shooter) return QUIET;
+  if (s.phase === 'end') {
+    if (arrived) {
+      const word = arrived.you ? 'Chegou' : shooter.you ? 'Já era' : '';
+      return { word, detail: arrived.you ? '' : `${arrived.name} chegou à torre`, tone: shooter.you ? 'danger' : 'calm' };
+    }
+    return { word: shooter.you ? 'Boa mira' : '', detail: 'Ninguém chegou à torre', tone: 'calm' };
+  }
+  if (shooter.you) {
+    if (s.phase === 'ready') return { word: 'Atire', detail: 'Não deixe ninguém chegar à torre', tone: 'danger' };
+    const detail = s.news ?? '';
+    return s.armed ? { word: 'Atire', detail, tone: 'danger', quick: true } : { word: 'Carregando', detail, tone: 'calm', quick: true };
+  }
+  const who = `${shooter.name} está com o fuzil`;
+  if (!you) return { word: '', detail: `${s.news ?? who}. Você entra na próxima partida`, tone: 'calm' };
+  if (s.phase === 'ready') return { word: 'Corra', detail: `Chegue à torre. ${who}`, tone: 'run' };
+  if (!you.alive) return { word: '', detail: s.news ?? (s.turn < s.turns ? 'Você volta na próxima vez' : who), tone: 'calm' };
+  if (s.aimedAt) return { word: 'Abaixe', detail: 'O laser está em você. Pare atrás de algo', tone: 'danger', quick: true };
+  return { word: 'Corra', detail: s.news ?? (s.armed ? 'Laser aceso: ele pode atirar' : 'Ele está recarregando'), tone: 'run', quick: true };
+}
+
+function orderOf(s: HudState): Order {
+  if (s.room?.reconnecting) return { ...QUIET, detail: 'Reconectando…' };
+  if (s.unstable) return { ...QUIET, detail: 'Conexão instável' };
+  const you = s.players.find((p) => p.you);
+  return s.minigame === 'linha' ? linhaOrder(s, you) : imaOrder(s, you);
+}
+
+/** O que o botão faz agora, ou null quando não faz nada. */
+function verbOf(s: HudState): string | null {
+  const you = s.players.find((p) => p.you);
+  if (!you?.alive) return null;
+  if (s.minigame === 'eletroima') return s.phase !== 'chase' ? null : s.holderId === you.id ? 'Agarrar' : 'Empurrar';
+  if (s.phase !== 'run' && s.phase !== 'ready') return null;
+  return s.scoped ? 'Atirar' : 'Mergulhar';
 }
 
 export function Hud({ game }: { game: Game }) {
@@ -117,43 +156,58 @@ export function Hud({ game }: { game: Game }) {
   const round = useHud((s) => s.round);
   const totalRounds = useHud((s) => s.totalRounds);
   const holderId = useHud((s) => s.holderId);
-  const phase = useHud((s) => s.phase);
   const touch = useHud((s) => s.touch);
   const muted = useHud((s) => s.muted);
   const screen = useHud((s) => s.screen);
   const inRoom = useHud((s) => s.room !== null);
-  const order = useOrder();
-  const you = players.find((p) => p.you);
-  const verb = you && holderId === you.id ? 'Agarrar' : 'Empurrar';
+  const poster = useHud((s) => s.poster);
+  const scoped = useHud((s) => s.scoped);
+  const armed = useHud((s) => s.armed);
+  const clock = useHud((s) => s.clock);
+  const turn = useHud((s) => s.turn);
+  const turns = useHud((s) => s.turns);
+  const minigame = useHud((s) => s.minigame);
+  // Texto junto em uma linha: a tela só redesenha quando ele muda.
+  const [word, detail, tone, quick] = useHud((s) => {
+    const o = orderOf(s);
+    return [o.word, o.detail, o.tone, o.quick ? 'quick' : ''].join('|');
+  }).split('|');
+  const verb = useHud(verbOf);
+  const playing = screen === 'play' && poster === null;
 
   return (
     <div className="hud">
-      {screen === 'play' && <Tags game={game} players={players} holderId={holderId} />}
-      <ul className="roster" hidden={screen !== 'play'}>
+      {playing && scoped && <div className={`scope${armed ? ' armed' : ''}`} aria-hidden="true" />}
+      {playing && !scoped && <Tags game={game} players={players} holderId={holderId} />}
+      <ul className="roster" hidden={!playing}>
+        <li className="roster-title">{minigame === 'linha' ? 'Pontos' : 'XP'}</li>
         {players.map((p) => (
           <li
             key={p.id}
             className={`entry${p.alive ? '' : ' out'}${p.id === holderId ? ' holder' : ''}${p.you ? ' you' : ''}`}
             style={{ '--c': p.color } as React.CSSProperties}
           >
-            <span className="entry-points">{p.points}</span>
+            <span className="entry-points">{p.score ?? p.xp}</span>
             <span className="entry-name">{p.name}</span>
           </li>
         ))}
       </ul>
-      {screen === 'play' && (
-        <div className={`order ${order.tone}`} role="status">
-          {order.word && (
-            <strong key={order.word} className="order-word">
-              {order.word}
+      {playing && (
+        <div className={`order ${tone} ${quick}`} role="status">
+          {word && (
+            <strong key={word} className="order-word">
+              {word}
             </strong>
           )}
-          {order.detail && <span className="order-detail">{order.detail}</span>}
+          {clock > 0 && <span className={`clock${clock <= 10 ? ' late' : ''}`}>{clock}</span>}
+          {detail && <span className="order-detail">{detail}</span>}
         </div>
       )}
+      {screen === 'play' && poster !== null && <Poster key={round} game={game} seconds={poster} />}
       <div className="corner">
         <span className="round">
           Rodada {round} de {totalRounds}
+          {turns > 1 && <small>{`${INFO[minigame].name}, vez ${turn} de ${turns}`}</small>}
         </span>
         <button
           className="icon"
@@ -172,12 +226,12 @@ export function Hud({ game }: { game: Game }) {
           </svg>
         </button>
       </div>
-      {!touch && screen === 'play' && phase === 'chase' && you?.alive && (
+      {!touch && playing && verb && (
         <p className="prompt">
-          <kbd>Espaço</kbd> {verb}
+          <kbd>{scoped ? 'Clique' : 'Espaço'}</kbd> {verb}
         </p>
       )}
-      {touch && screen === 'play' && you?.alive && <TouchControls game={game} label={verb} />}
+      {touch && playing && verb && <TouchControls key={String(scoped)} game={game} label={verb} aim={scoped} />}
     </div>
   );
 }

@@ -1,11 +1,12 @@
 import {
-  eletroima,
+  MINIGAMES,
   packInput,
   SIM_DT,
   unpackInput,
-  type EletroimaEvent,
-  type EletroimaState,
+  type AnyEvent,
+  type AnyState,
   type MatchState,
+  type MinigameId,
   type PackedInput,
   type PlayerInput,
 } from '@juns/engine';
@@ -18,15 +19,6 @@ const MAX_AHEAD = 45;
 const SEND_EVERY = 2;
 /** Acima disto (em metros) a correção vai direto, sem deslizar. */
 const SNAP_DISTANCE = 3;
-const PHASE_ORDER = ['intro', 'pick', 'chase', 'strike', 'over'] as const;
-/** O próprio bote aparece na hora, sem esperar a resposta do anfitrião. */
-const isOwnNow = (e: EletroimaEvent, you: number) => e.type === 'lunge' && e.player === you;
-
-interface Truth {
-  alive: boolean[];
-  winner: number;
-  done: boolean;
-}
 
 /**
  * A partida vista por um convidado. Roda a mesma engine alguns passos à frente do
@@ -34,7 +26,7 @@ interface Truth {
  * estado oficial, refaz as próprias entradas pendentes e desliza até a posição corrigida.
  */
 export class GuestSession implements PlaySession {
-  state: EletroimaState;
+  state: AnyState;
   previous: Pose[];
   alpha = 0;
   settled = false;
@@ -47,26 +39,26 @@ export class GuestSession implements PlaySession {
   private accumulator = 0;
   private lastTick = -1;
   private live: boolean;
-  private truth: Truth;
   private others: Record<string, PlayerInput> = {};
-  private inbox: EletroimaEvent[] = [];
+  private inbox: AnyEvent[] = [];
   private shift: Pose[];
   private phaseMark = 0;
 
   constructor(
     readonly round: number,
+    readonly minigame: MinigameId,
     readonly roster: readonly Contestant[],
     public match: MatchState,
     seed: string,
     /** Entrou com a rodada andando: espera o primeiro retrato para mostrar algo. */
     late: boolean,
+    public hold: number,
     private readonly sendFast: (text: string) => void,
   ) {
     this.ids = roster.map((c) => c.id);
     this.you = roster.find((c) => c.you);
-    this.state = eletroima.create(this.ids, seed);
+    this.state = MINIGAMES[this.minigame].create(this.ids, seed);
     this.previous = posesOf(this.state);
-    this.truth = this.truthOf(this.state);
     this.live = !late;
     this.shift = this.noShift();
   }
@@ -75,41 +67,25 @@ export class GuestSession implements PlaySession {
     return this.ids.map(() => ({ x: 0, z: 0 }));
   }
 
-  private truthOf(state: EletroimaState): Truth {
-    return { alive: state.players.map((p) => p.alive), winner: state.winner, done: state.done };
-  }
-
-  /** Um passo previsto. Troca de dono, mortes e vitória só valem quando o anfitrião confirma. */
-  private predict(input: PlayerInput): EletroimaEvent[] {
-    const { state, truth } = this;
+  /** Um passo previsto: o que decide a partida só vale quando o anfitrião confirma. */
+  private predict(input: PlayerInput): AnyEvent[] {
     const inputs = this.you ? { ...this.others, [this.you.id]: input } : this.others;
-    const events = eletroima.step(state, inputs);
-    // Volta para quem passou, e não para o dono de antes do passo: na hora do sorteio ainda não havia dono.
-    const pass = events.find((e) => e.type === 'pass');
-    if (pass) state.holder = pass.player;
-    state.players.forEach((p, i) => {
-      if (!truth.alive[i] || p.alive) return;
-      p.alive = true;
-      p.place = 0;
-    });
-    if (truth.winner < 0 && state.winner >= 0) {
-      state.players[state.winner]!.place = 0;
-      state.winner = -1;
-    }
-    if (!truth.done) state.done = false;
-    return events;
+    return MINIGAMES[this.minigame].predict(this.state, inputs);
   }
 
-  receiveEvents(events: readonly EletroimaEvent[]): void {
-    const you = this.you ? this.roster.indexOf(this.you) : -1;
+  private isOwnNow(event: AnyEvent): boolean {
+    return this.you !== undefined && MINIGAMES[this.minigame].isOwnNow(event, this.roster.indexOf(this.you));
+  }
+
+  receiveEvents(events: readonly AnyEvent[]): void {
     for (const e of events) {
-      if (!isOwnNow(e, you)) this.inbox.push(e);
+      if (!this.isOwnNow(e)) this.inbox.push(e);
     }
   }
 
   receiveSnapshot(packet: SnapshotPacket): void {
     if (this.settled) return;
-    const state = eletroima.unpack(packet.state, this.ids);
+    const state = MINIGAMES[this.minigame].unpack(packet.state, this.ids);
     // O canal rápido pode entregar fora de ordem.
     if (state.tick <= this.lastTick) return;
     this.others = {};
@@ -118,10 +94,11 @@ export class GuestSession implements PlaySession {
       if (packed && !c.you) this.others[c.id] = { ...unpackInput(packed), action: false };
     });
     this.lastTick = state.tick;
+    // O anfitrião já começou.
+    this.hold = 0;
     this.quiet = 0;
     const shown = this.live ? this.shown() : null;
     this.live = true;
-    this.truth = this.truthOf(state);
     this.state = state;
     this.previous = posesOf(state);
     this.pending = this.pending.filter((p) => p.seq > packet.ack);
@@ -163,7 +140,7 @@ export class GuestSession implements PlaySession {
     this.state.done = true;
   }
 
-  advance(dt: number, read: () => PlayerInput): EletroimaEvent[] {
+  advance(dt: number, read: () => PlayerInput): AnyEvent[] {
     const out = this.inbox;
     this.inbox = [];
     this.quiet += dt;
@@ -174,6 +151,10 @@ export class GuestSession implements PlaySession {
     }
     if (this.settled) {
       this.alpha = 1;
+      return out;
+    }
+    if (this.hold > 0) {
+      this.hold = Math.max(0, this.hold - dt);
       return out;
     }
     this.accumulator += Math.min(dt, 0.1);
@@ -192,9 +173,8 @@ export class GuestSession implements PlaySession {
       if (this.seq % SEND_EVERY === 0) this.flush();
       if (!this.live) continue;
       this.previous = posesOf(this.state);
-      const you = this.you ? this.roster.indexOf(this.you) : -1;
       for (const e of this.predict(input)) {
-        if (isOwnNow(e, you)) out.push(e);
+        if (this.isOwnNow(e)) out.push(e);
       }
       this.markPhase(out);
     }
@@ -203,12 +183,11 @@ export class GuestSession implements PlaySession {
   }
 
   /** A correção pode pular ou repetir o passo da troca de fase; assim cada uma soa uma vez. */
-  private markPhase(out: EletroimaEvent[]): void {
-    const { phase, cycle } = this.state;
-    const mark = cycle * PHASE_ORDER.length + PHASE_ORDER.indexOf(phase);
+  private markPhase(out: AnyEvent[]): void {
+    const mark = MINIGAMES[this.minigame].mark(this.state);
     if (mark <= this.phaseMark) return;
     this.phaseMark = mark;
-    out.push({ type: 'phase', phase });
+    out.push({ type: 'phase', phase: this.state.phase } as AnyEvent);
   }
 
   private flush(): void {

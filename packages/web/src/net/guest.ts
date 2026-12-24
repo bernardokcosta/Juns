@@ -1,4 +1,4 @@
-import type { EletroimaEvent } from '@juns/engine';
+import { isMinigameId, type AnyEvent } from '@juns/engine';
 import { contestant } from '../game/roster';
 import { GuestSession } from './guestSession';
 import { PING_EVERY, SILENCE_LIMIT, type RoomListener } from './host';
@@ -117,9 +117,10 @@ export class GuestRoom {
       case 'round': {
         const seats = readSeats(message.seats);
         const match = seats && readMatch(message.match, seats.map((s) => s.id));
-        if (!seats || !match || typeof message.seed !== 'string') return;
+        if (!seats || !match || typeof message.seed !== 'string' || !isMinigameId(message.minigame)) return;
+        const hold = typeof message.hold === 'number' ? Math.max(0, Math.min(10, message.hold)) : 0;
         const roster = seats.map((s) => contestant(s.id, s.name, s.seat, s.bot, s.id === this.youId));
-        this.session = new GuestSession(message.round, roster, match, message.seed, message.tick > 30, (text) =>
+        this.session = new GuestSession(message.round, message.minigame, roster, match, message.seed, message.tick > 30, hold, (text) =>
           this.link?.sendFast(text),
         );
         this.listener.round(this.session);
@@ -128,8 +129,8 @@ export class GuestRoom {
       case 'events': {
         const { session } = this;
         if (!session || message.round !== session.round || !Array.isArray(message.events)) return;
-        const events = message.events.map((e) => readEvent(e, session.roster.length));
-        session.receiveEvents(events.filter((e): e is EletroimaEvent => e !== null));
+        const events = message.events.map((e) => readEvent(e, session.minigame, session.roster.length));
+        session.receiveEvents(events.filter((e): e is AnyEvent => e !== null));
         break;
       }
       case 'result': {

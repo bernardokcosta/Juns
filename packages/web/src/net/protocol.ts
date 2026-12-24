@@ -1,16 +1,21 @@
 import {
+  isMinigameId,
+  MAX_ROUNDS,
+  MINIGAMES,
   readInt,
   readList,
   unpackInput,
-  type EletroimaEvent,
+  type AnyEvent,
   type MatchState,
+  type MinigameId,
   type PackedInput,
   type PlayerInput,
 } from '@juns/engine';
+import { readPlan, type MatchPlan } from '../game/plan';
 import { NAME_LENGTH } from '../game/roster';
 
 /** Muda quando versões diferentes do jogo deixam de se entender. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export type RoomPhase = 'lobby' | 'play' | 'round' | 'final';
 
@@ -26,6 +31,7 @@ export interface RoomInfo {
   phase: RoomPhase;
   /** Lugares na partida; os que sobram viram bots. */
   count: number;
+  plan: MatchPlan;
   hostId: string;
   members: MemberInfo[];
 }
@@ -44,8 +50,17 @@ export type ToGuest =
   | { type: 'welcome'; you: string }
   | { type: 'reject'; reason: RejectReason }
   | { type: 'room'; room: RoomInfo }
-  | { type: 'round'; round: number; seed: string; seats: SeatInfo[]; match: MatchState; tick: number }
-  | { type: 'events'; round: number; events: EletroimaEvent[] }
+  | {
+      type: 'round';
+      round: number;
+      minigame: MinigameId;
+      seed: string;
+      seats: SeatInfo[];
+      match: MatchState;
+      tick: number;
+      hold: number;
+    }
+  | { type: 'events'; round: number; events: AnyEvent[] }
   | { type: 'result'; round: number; match: MatchState }
   | { type: 'ping' }
   | { type: 'bye' };
@@ -137,21 +152,14 @@ export function cleanCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 }
 
-const SOLO_EVENTS = ['chosen', 'lunge', 'caught', 'win'] as const;
-
 /** O desenho usa os índices direto, então um evento fora do esperado é descartado. */
-export function readEvent(raw: unknown, players: number): EletroimaEvent | null {
+export function readEvent(raw: unknown, minigame: MinigameId, players: number): AnyEvent | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const e = raw as Record<string, unknown>;
-  const who = (v: unknown) => readInt(v, 0, players - 1);
   try {
-    if (e.type === 'pass' || e.type === 'shove') return { type: e.type, player: who(e.player), target: who(e.target) };
-    const solo = SOLO_EVENTS.find((type) => type === e.type);
-    if (solo) return { type: solo, player: who(e.player) };
+    return MINIGAMES[minigame].readEvent(raw, players);
   } catch {
-    // Cai no null abaixo.
+    return null;
   }
-  return null;
 }
 
 export function readMatch(raw: unknown, ids: readonly string[]): MatchState | null {
@@ -162,12 +170,16 @@ export function readMatch(raw: unknown, ids: readonly string[]): MatchState | nu
       if (p.id !== ids[i]) throw new Error('ordem');
       return {
         id: p.id,
-        points: readInt(p.points, 0, 1000),
+        xp: readInt(p.xp, 0, 10_000),
         wins: readInt(p.wins, 0, 100),
         lastPlace: readInt(p.lastPlace, 0, ids.length),
       };
     });
-    return { totalRounds: readInt(m.totalRounds, 1, 99), finished: readInt(m.finished, 0, 99), players };
+    const rounds = readList(m.rounds, 1, MAX_ROUNDS).map((id) => {
+      if (!isMinigameId(id)) throw new Error('minijogo');
+      return id;
+    });
+    return { rounds, finished: readInt(m.finished, 0, rounds.length), players };
   } catch {
     return null;
   }
@@ -194,11 +206,13 @@ const PHASES: readonly RoomPhase[] = ['lobby', 'play', 'round', 'final'];
 export function readRoom(raw: unknown): RoomInfo | null {
   try {
     const r = raw as RoomInfo;
-    if (!PHASES.includes(r.phase)) return null;
+    const plan = readPlan(r.plan);
+    if (!PHASES.includes(r.phase) || !plan) return null;
     return {
       code: cleanCode(readText(r.code, 12)),
       phase: r.phase,
       count: readInt(r.count, 2, 6),
+      plan,
       hostId: readText(r.hostId, 40),
       members: readList(r.members, 1, 6).map((v) => {
         const m = v as MemberInfo;

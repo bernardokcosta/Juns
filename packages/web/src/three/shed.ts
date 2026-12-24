@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { ARENA, BLOCKS, CRUSHER } from '@juns/engine';
+import { IMA } from '@juns/engine';
 import { box, merge, strut, type Kit } from './kit';
 import { concreteFloor, FLOOR, seeded } from './textures';
 
+const { ARENA, BLOCKS, CRUSHER } = IMA;
 const WALL_X = 10.4;
 const WALL_Z = -10.6;
 const WALL_H = 9;

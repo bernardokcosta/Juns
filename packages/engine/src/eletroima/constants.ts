@@ -1,14 +1,9 @@
+import type { Block } from '../space';
+
 /** Medidas em metros e segundos. O desenho usa os mesmos números da simulação. */
 
 /** O galpão é um retângulo; x para os lados, z para o fundo (negativo) e para a câmera. */
 export const ARENA = { halfX: 8, halfZ: 5.6 } as const;
-
-export interface Block {
-  x: number;
-  z: number;
-  halfX: number;
-  halfZ: number;
-}
 
 /** Obstáculos baixos: dão para contornar e despistar, sem beco sem saída. */
 export const BLOCKS: readonly Block[] = [

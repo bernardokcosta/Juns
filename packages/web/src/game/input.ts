@@ -1,4 +1,4 @@
-import type { PlayerInput } from '@juns/engine';
+import { LINHA, SIM_DT, type PlayerInput } from '@juns/engine';
 
 const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1],
@@ -11,6 +11,24 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
 };
 const ACTION_KEYS = new Set(['Space', 'KeyJ', 'KeyE']);
+/** Radianos por segundo da mira no teclado e no controle, e por pixel no toque. */
+const KEY_LOOK = 0.42;
+const DRAG_LOOK = 0.0019;
+
+const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
+
+/**
+ * Mira pela posição do cursor: o meio da tela é fino e as bordas alcançam as laterais.
+ * Não prende o mouse, porque dentro do Veyvox o iframe pode não deixar.
+ */
+export function lookAtCursor(x: number, y: number): { yaw: number; tilt: number } {
+  const side = clamp(x * 2 - 1, -1, 1);
+  const down = clamp(y, 0, 1);
+  return {
+    yaw: -(0.36 * side + (LINHA.YAW_LIMIT - 0.36) * side ** 3),
+    tilt: LINHA.PITCH_MAX - 0.42 * down - (LINHA.PITCH_MAX - LINHA.PITCH_MIN - 0.42) * down ** 3,
+  };
+}
 
 /** Teclado, mouse, controle e toque, todos virando o mesmo PlayerInput. */
 export class InputHub {
@@ -21,6 +39,11 @@ export class InputHub {
   onPause: () => void = () => {};
   /** Converte o cursor em direção no chão a partir do jogador. */
   aimAt: (clientX: number, clientY: number) => number | null = () => null;
+
+  /** Com o fuzil na mão, os mesmos controles movem a mira. */
+  private aiming = false;
+  private readonly look = { yaw: 0, tilt: -0.2 };
+  private cursor: { x: number; y: number } | null = null;
 
   private readonly keys = new Set<string>();
   /** Toques de ação ainda não lidos pela simulação. */
@@ -33,8 +56,28 @@ export class InputHub {
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
     window.addEventListener('blur', this.clear);
+    window.addEventListener('pointermove', this.pointermove);
     surface.addEventListener('pointerdown', this.pointerdown);
     surface.addEventListener('contextmenu', this.block);
+  }
+
+  /** Liga ou desliga a mira em primeira pessoa, partindo de onde a arma já aponta. */
+  setAiming(on: boolean, yaw = 0, tilt = 0): void {
+    if (on === this.aiming) return;
+    this.aiming = on;
+    this.presses = [];
+    if (!on) return;
+    Object.assign(this.look, this.cursor ? lookAtCursor(this.cursor.x, this.cursor.y) : { yaw, tilt });
+  }
+
+  /** Arrastar o dedo na tela. */
+  drag(dx: number, dy: number): void {
+    this.turn(-dx * DRAG_LOOK, -dy * DRAG_LOOK);
+  }
+
+  private turn(yaw: number, tilt: number): void {
+    this.look.yaw = clamp(this.look.yaw + yaw, -LINHA.YAW_LIMIT, LINHA.YAW_LIMIT);
+    this.look.tilt = clamp(this.look.tilt + tilt, LINHA.PITCH_MIN, LINHA.PITCH_MAX);
   }
 
   press(aim: number | null = null): void {
@@ -65,8 +108,17 @@ export class InputHub {
     this.keys.delete(e.code);
   };
 
+  private readonly pointermove = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') return;
+    const rect = this.surface.getBoundingClientRect();
+    this.cursor = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+    if (this.aiming) Object.assign(this.look, lookAtCursor(this.cursor.x, this.cursor.y));
+  };
+
   private readonly pointerdown = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') {
+      // No toque a mira é arrastada, não segue um cursor antigo.
+      this.cursor = null;
       this.onTouch();
       return;
     }
@@ -106,18 +158,23 @@ export class InputHub {
       action = true;
     }
     this.released = !action;
+    if (this.aiming) {
+      this.turn(-x * KEY_LOOK * SIM_DT, -z * KEY_LOOK * SIM_DT);
+      return { moveX: 0, moveZ: 0, aim: this.look.yaw, tilt: this.look.tilt, action };
+    }
     const length = Math.hypot(x, z);
     if (length > 1) {
       x /= length;
       z /= length;
     }
-    return { moveX: x, moveZ: z, aim, action };
+    return { moveX: x, moveZ: z, aim, tilt: 0, action };
   }
 
   dispose(): void {
     window.removeEventListener('keydown', this.keydown);
     window.removeEventListener('keyup', this.keyup);
     window.removeEventListener('blur', this.clear);
+    window.removeEventListener('pointermove', this.pointermove);
     this.surface.removeEventListener('pointerdown', this.pointerdown);
     this.surface.removeEventListener('contextmenu', this.block);
   }

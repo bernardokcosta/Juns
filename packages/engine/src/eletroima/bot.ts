@@ -1,7 +1,8 @@
 import { hashSeed, rand, randRange } from '../rng';
 import { SIM_DT, type PlayerInput } from '../types';
+import { createPaths, crosses, distance, headingTo, wrapAngle, type Point } from '../space';
 import * as C from './constants';
-import { headingTo, wrapAngle, type EletroimaState, type ImaPlayer } from './sim';
+import { type EletroimaState, type ImaPlayer } from './sim';
 
 /**
  * O bot só enxerga o que uma pessoa vê na tela e decide com atraso de reação.
@@ -21,11 +22,6 @@ export interface ImaBotMemory {
   actIn: number;
 }
 
-interface Point {
-  x: number;
-  z: number;
-}
-
 export function createImaBot(seed: string | number): ImaBotMemory {
   const memory: ImaBotMemory = {
     rng: hashSeed(`bot:${seed}`),
@@ -41,68 +37,7 @@ export function createImaBot(seed: string | number): ImaBotMemory {
   return memory;
 }
 
-function distance(a: Point, b: Point): number {
-  return Math.hypot(a.x - b.x, a.z - b.z);
-}
-
-/** O caminho reto de `a` até `b` passa por dentro do bloco (com folga)? */
-function crosses(a: Point, b: Point, block: C.Block, margin: number): boolean {
-  let from = 0;
-  let to = 1;
-  for (const [start, delta, half] of [
-    [a.x - block.x, b.x - a.x, block.halfX + margin],
-    [a.z - block.z, b.z - a.z, block.halfZ + margin],
-  ] as const) {
-    if (Math.abs(delta) < 1e-6) {
-      if (Math.abs(start) >= half) return false;
-      continue;
-    }
-    const t1 = (-half - start) / delta;
-    const t2 = (half - start) / delta;
-    from = Math.max(from, Math.min(t1, t2));
-    to = Math.min(to, Math.max(t1, t2));
-  }
-  return from < to;
-}
-
-const MARGIN = C.PLAYER_RADIUS - 0.03;
-const CORNERS: readonly Point[] = C.BLOCKS.flatMap((b) =>
-  [-1, 1].flatMap((sx) =>
-    [-1, 1].map((sz) => ({ x: b.x + sx * (b.halfX + MARGIN + 0.12), z: b.z + sz * (b.halfZ + MARGIN + 0.12) })),
-  ),
-);
-
-function sees(a: Point, b: Point): boolean {
-  return !C.BLOCKS.some((block) => crosses(a, b, block, MARGIN));
-}
-
-/** Menor caminho entre cada par de quinas (Floyd-Warshall), calculado uma vez. */
-const BETWEEN: readonly (readonly number[])[] = (() => {
-  const d = CORNERS.map((a) => CORNERS.map((b) => (sees(a, b) ? distance(a, b) : Infinity)));
-  for (let k = 0; k < d.length; k++) {
-    for (let i = 0; i < d.length; i++) {
-      for (let j = 0; j < d.length; j++) d[i]![j] = Math.min(d[i]![j]!, d[i]![k]! + d[k]![j]!);
-    }
-  }
-  return d;
-})();
-
-/** Primeiro ponto do caminho mais curto até o destino, e o comprimento dele. */
-function route(me: Point, goal: Point): { next: Point; length: number } {
-  const straight = distance(me, goal);
-  if (sees(me, goal)) return { next: goal, length: straight };
-  let best = { next: goal, length: Infinity };
-  const last = CORNERS.map((c) => (sees(c, goal) ? distance(c, goal) : Infinity));
-  CORNERS.forEach((c, i) => {
-    const first = distance(me, c);
-    if (first < 0.15 || !sees(me, c)) return;
-    last.forEach((end, j) => {
-      const length = first + BETWEEN[i]![j]! + end;
-      if (length < best.length) best = { next: c, length };
-    });
-  });
-  return best.length < Infinity ? best : { next: goal, length: straight + 3 };
-}
+const { sees, route } = createPaths(C.BLOCKS, C.PLAYER_RADIUS);
 
 function planLunge(memory: ImaBotMemory, me: ImaPlayer, at: Point, noise: number): void {
   if (memory.actAim !== null) return;
@@ -196,7 +131,7 @@ function think(state: EletroimaState, index: number, memory: ImaBotMemory): void
 }
 
 export function imaBotInput(state: EletroimaState, playerId: string, memory: ImaBotMemory): PlayerInput {
-  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, action: false };
+  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false };
   const index = state.players.findIndex((p) => p.id === playerId);
   const me = state.players[index];
   if (!me?.alive || state.phase === 'intro' || state.phase === 'over') return input;

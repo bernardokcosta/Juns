@@ -5,7 +5,7 @@ import { eletroima } from './index';
 import { aliveCount, createEletroima, stepEletroima, type EletroimaEvent, type EletroimaState } from './sim';
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
-const input = (over: Partial<PlayerInput>): PlayerInput => ({ moveX: 0, moveZ: 0, aim: null, action: false, ...over });
+const input = (over: Partial<PlayerInput>): PlayerInput => ({ moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false, ...over });
 
 function playBots(n: number, seed: number, onStep?: (s: EletroimaState, e: EletroimaEvent[]) => void) {
   const state = createEletroima(ids(n), seed);

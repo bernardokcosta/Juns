@@ -1,27 +1,25 @@
-export function Controls({ touch }: { touch: boolean }) {
-  if (touch) {
-    return (
-      <dl className="controls">
-        <dt>Lado esquerdo</dt>
-        <dd>Correr</dd>
-        <dt>Botão vermelho</dt>
-        <dd>Dar o bote: agarra com o peso, empurra sem ele</dd>
-      </dl>
-    );
-  }
+import type { MinigameId } from '@juns/engine';
+import { INFO } from '../game/minigames';
+
+/** Os controles de um minijogo, separados por papel quando há mais de um. */
+export function Controls({ minigame, touch }: { minigame: MinigameId; touch: boolean }) {
+  const { controls } = INFO[minigame];
+  const roles = [...new Set(controls.map((c) => c.role))];
   return (
-    <dl className="controls">
-      <dt>
-        <kbd>W</kbd>
-        <kbd>A</kbd>
-        <kbd>S</kbd>
-        <kbd>D</kbd>
-      </dt>
-      <dd>Correr</dd>
-      <dt>
-        <kbd>Espaço</kbd> ou clique
-      </dt>
-      <dd>Dar o bote: agarra com o peso, empurra sem ele</dd>
-    </dl>
+    <div className="controls">
+      {roles.map((role) => (
+        <dl key={role ?? ''}>
+          {role && <dt className="role-name">{role}</dt>}
+          {controls
+            .filter((c) => c.role === role)
+            .map((c) => (
+              <div key={c.does}>
+                <dt>{touch ? c.touch : c.keys.map((k) => <kbd key={k}>{k}</kbd>)}</dt>
+                <dd>{c.does}</dd>
+              </div>
+            ))}
+        </dl>
+      ))}
+    </div>
   );
 }

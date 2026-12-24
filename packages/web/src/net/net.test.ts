@@ -1,4 +1,12 @@
-import { createMatch, IDLE_INPUT, type EletroimaEvent, type PlayerInput } from '@juns/engine';
+import {
+  createMatch,
+  IDLE_INPUT,
+  MINIGAME_IDS,
+  type AnyEvent,
+  type EletroimaState,
+  type MinigameId,
+  type PlayerInput,
+} from '@juns/engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaySession } from '../game/session';
 import { FakeNetwork } from './fakeNetwork';
@@ -20,7 +28,7 @@ const walker = (phase: number) => {
   return (): PlayerInput => {
     step++;
     const a = phase + Math.floor(step / 40) * 1.9;
-    return { moveX: Math.sin(a), moveZ: Math.cos(a), aim: null, action: step % 23 === 0 };
+    return { moveX: Math.sin(a), moveZ: Math.max(-1, Math.cos(a) - 0.25), aim: Math.sin(step / 50) * 0.3, tilt: -0.25, action: step % 23 === 0 };
   };
 };
 
@@ -28,12 +36,12 @@ class Table {
   readonly net: FakeNetwork;
   readonly host: HostRoom;
   readonly guests: GuestRoom[] = [];
-  readonly events = new Map<object, EletroimaEvent[]>();
+  readonly events = new Map<object, AnyEvent[]>();
   private readonly reads = new Map<object, () => PlayerInput>();
 
-  constructor(options: ConstructorParameters<typeof FakeNetwork>[0], count: number) {
+  constructor(options: ConstructorParameters<typeof FakeNetwork>[0], count: number, pool: MinigameId[] = ['eletroima']) {
     this.net = new FakeNetwork(options);
-    this.host = new HostRoom(this.net, 'Ana', count, this.watch());
+    this.host = new HostRoom(this.net, 'Ana', count, { pool, rounds: 3 }, this.watch());
   }
   private watch() {
     return { changed: () => {}, round: (_: PlaySession) => {} };
@@ -113,16 +121,20 @@ describe('sala', () => {
 });
 
 describe('partida pela rede', () => {
+  const BAD = { delay: 0.12, jitter: 0.08, loss: 0.2 };
   it.each([
-    ['boa', GOOD],
-    ['ruim', { delay: 0.12, jitter: 0.08, loss: 0.2 }],
-  ])('rede %s: o convidado vê a mesma partida até o placar final', async (_, options) => {
-    const t = new Table(options, 4);
+    ['eletroima', 'boa', GOOD],
+    ['eletroima', 'ruim', BAD],
+    ['linha', 'boa', GOOD],
+    ['linha', 'ruim', BAD],
+  ] as const)('%s em rede %s: o convidado vê a mesma partida até o placar final', async (minigame, _, options) => {
+    const t = new Table(options, 4, [minigame]);
     await t.host.open();
     const bia = await t.addGuest('Bia');
     await t.run(1);
     t.host.start();
     await t.run(1);
+    expect(bia.session!.minigame).toBe(minigame);
 
     const you = bia.session!.roster.findIndex((c) => c.you);
     expect(bia.session!.roster[you]!.name).toBe('Bia');
@@ -149,6 +161,8 @@ describe('partida pela rede', () => {
         for (const c of seen) {
           const real = history[c.tick]![you]!;
           const d = Math.hypot(real.x - c.x, real.z - c.z);
+          // Troca de vez: um já está na torre e o outro ainda não.
+          if (d > 8) continue;
           sum += d;
           samples++;
         }
@@ -157,11 +171,11 @@ describe('partida pela rede', () => {
         if (me.alive && !s.settled) pendingChecks.push({ round, tick: s.state.tick, x: me.x, z: me.z });
         s.state.players.forEach((p, i) => {
           // Morte nunca aparece no convidado antes de acontecer no anfitrião.
-          if (!p.alive && h.match.finished === s.match.finished && !s.settled && h.state.players[i]!.alive) early++;
+          if (minigame === 'eletroima' && !p.alive && h.match.finished === s.match.finished && !s.settled && h.state.players[i]!.alive) early++;
         });
       },
     );
-    if (process.env.REPORT) console.log(`erro médio ${(sum / samples).toFixed(3)} m, ${samples} amostras, pacote ${t.net.fastBytes} B`);
+    if (process.env.REPORT) console.log(`${minigame}: erro médio ${(sum / samples).toFixed(3)} m, ${samples} amostras, pacote ${t.net.fastBytes} B`);
     expect(bia.phase).toBe('final');
     expect(bia.session!.match).toEqual(t.host.session!.match);
     expect(samples).toBeGreaterThan(500);
@@ -171,12 +185,33 @@ describe('partida pela rede', () => {
     expect(t.net.fastBytes).toBeLessThan(1200);
     // Mortes e vitória chegam ao convidado exatamente uma vez.
     const count = (room: object, type: string) => t.events.get(room)!.filter((e) => e.type === type).length;
-    expect(count(bia, 'pass')).toBe(count(t.host, 'pass'));
-    expect(count(bia, 'pass')).toBeGreaterThan(5);
-    expect(count(bia, 'caught')).toBe(count(t.host, 'caught'));
-    expect(count(bia, 'win')).toBe(count(t.host, 'win'));
+    const decisive = minigame === 'linha' ? ['hit', 'boom', 'arrive', 'cleared', 'win'] : ['pass', 'caught', 'win'];
+    for (const type of decisive) expect([type, count(bia, type)]).toEqual([type, count(t.host, type)]);
+    expect(count(bia, decisive[0]!)).toBeGreaterThan(5);
+    expect(count(bia, 'phase')).toBe(count(t.host, 'phase'));
     expect(early).toBe(0);
   }, 60_000);
+
+  it('o plano do anfitrião vale para todos, e o sorteio passa por todos os minijogos', async () => {
+    const t = new Table(GOOD, 2, [...MINIGAME_IDS]);
+    await t.host.open();
+    const bia = await t.addGuest('Bia');
+    await t.run(1);
+    t.host.setPlan({ pool: [...MINIGAME_IDS], rounds: 5 });
+    await t.run(0.5);
+    expect(bia.room!.plan).toEqual({ pool: [...MINIGAME_IDS], rounds: 5 });
+    t.host.start();
+    await t.run(1);
+    const { rounds } = bia.session!.match;
+    expect(rounds).toHaveLength(5);
+    expect(new Set(rounds.slice(0, MINIGAME_IDS.length)).size).toBe(MINIGAME_IDS.length);
+    // O cartaz segura a partida nos dois lados pelo mesmo tempo.
+    expect(t.host.session!.state.tick).toBe(0);
+    expect(Math.abs(bia.session!.hold - t.host.session!.hold)).toBeLessThan(0.2);
+    await t.run(8, () => t.host.session!.state.tick > 60);
+    expect(bia.session!.minigame).toBe(t.host.session!.minigame);
+    expect(Math.abs(bia.session!.state.tick - t.host.session!.state.tick)).toBeLessThan(30);
+  });
 
   it('quem cai vira bot e retoma o mesmo lugar ao voltar', async () => {
     const t = new Table(GOOD, 4);
@@ -184,7 +219,7 @@ describe('partida pela rede', () => {
     const bia = await t.addGuest('Bia');
     await t.run(1);
     t.host.start();
-    await t.run(5);
+    await t.run(10);
     const seat = () => t.host.session!.roster.find((c) => c.name === 'Bia')!;
     expect(seat().bot).toBe(false);
     t.net.cut(t.net.links[0]!);
@@ -221,7 +256,7 @@ describe('partida pela rede', () => {
     await t.addGuest('Bia');
     await t.run(1);
     t.host.start();
-    await t.run(6);
+    await t.run(11);
     const caio = await t.addGuest('Caio');
     await t.run(1);
     expect(caio.session!.roster.some((c) => c.you)).toBe(false);
@@ -245,9 +280,10 @@ describe('dados que chegam de fora', () => {
     for (const junk of [null, 5, 'x', [], {}, { type: 'hello' }, { type: 'start' }, { type: 'hello', version: 1, token: 'x'.repeat(999), name: {} }]) {
       link.send(junk);
     }
-    for (const junk of ['', '{', '[]', '[1,1,[[9999,0,null,0]]]', '[1,-5,[]]', JSON.stringify([1, 1, Array(500).fill([0, 0, null, 0])])]) {
+    for (const junk of ['', '{', '[]', '[1,1,[[9999,0,null,0]]]', '[1,-5,[]]', JSON.stringify([1, 1, Array(500).fill([0, 0, null, 0, 0])])]) {
       link.sendFast(junk);
     }
+    await t.run(4);
     const before = t.host.session!.state.tick;
     await t.run(2);
     expect(t.host.session!.state.tick).toBeGreaterThan(before + 100);
@@ -259,19 +295,19 @@ describe('dados que chegam de fora', () => {
     expect(cleanName('   ', 'Visita')).toBe('Visita');
     expect(cleanCode(' ab-c2 3x')).toBe('ABC23');
     expect(readToHost({ type: 'hello', version: 1, token: 'curto', name: 'x' })).toBeNull();
-    expect(readInputs('[1,1,[[0,0,null,1]]]')?.inputs).toEqual([{ ...IDLE_INPUT, action: true }]);
+    expect(readInputs('[1,1,[[0,0,null,1,0]]]')?.inputs).toEqual([{ ...IDLE_INPUT, action: true }]);
     expect(readSnapshot('[1,2]')).toBeNull();
   });
 });
 
 it('prever o sorteio com alguém encostado não deixa o peso sem dono', () => {
   const roster = ['a', 'b'].map((id, i) => ({ id, name: id, color: '#fff', hat: i, bot: false, you: i === 0 }));
-  const s = new GuestSession(1, roster, createMatch(['a', 'b'], 3), 'x', false, () => {});
+  const s = new GuestSession(1, 'eletroima', roster, createMatch(['a', 'b'], ['eletroima']), 'x', false, 0, () => {});
   Object.assign(s.state, { phase: 'pick', picked: 1, t: 1, duration: 1.05 });
   s.state.players.forEach((p, i) => Object.assign(p, { x: i * 0.85, z: 0 }));
   for (let i = 0; i < 20; i++) s.advance(DT, () => IDLE_INPUT);
   expect(s.state.phase).toBe('chase');
-  expect(s.state.holder).toBe(1);
+  expect((s.state as EletroimaState).holder).toBe(1);
 });
 
 describe('fila de entradas', () => {

@@ -3,7 +3,33 @@ import type { Game } from '../game/game';
 
 const REACH = 52;
 
-export function TouchControls({ game, label }: { game: Game; label: string }) {
+/** Com o fuzil: arrastar em qualquer lugar da tela move a mira. */
+function AimZone({ game }: { game: Game }) {
+  const last = useRef<{ id: number; x: number; y: number } | null>(null);
+  const end = (e: PointerEvent) => {
+    if (last.current?.id === e.pointerId) last.current = null;
+  };
+  return (
+    <div
+      className="aim-zone"
+      onPointerDown={(e) => {
+        if (last.current) return;
+        last.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const from = last.current;
+        if (from?.id !== e.pointerId) return;
+        game.input.drag(e.clientX - from.x, e.clientY - from.y);
+        last.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+    />
+  );
+}
+
+export function TouchControls({ game, label, aim }: { game: Game; label: string; aim: boolean }) {
   const pointer = useRef<number | null>(null);
   const [base, setBase] = useState<{ x: number; y: number } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -30,7 +56,7 @@ export function TouchControls({ game, label }: { game: Game; label: string }) {
 
   return (
     <div className="touch">
-      <div
+      {aim ? <AimZone game={game} /> : <div
         className="stick-zone"
         onPointerDown={(e) => {
           if (pointer.current !== null) return;
@@ -50,7 +76,7 @@ export function TouchControls({ game, label }: { game: Game; label: string }) {
             <i style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
           </div>
         )}
-      </div>
+      </div>}
       <button className="pad pad-act" onPointerDown={() => game.input.press()}>
         {label}
       </button>

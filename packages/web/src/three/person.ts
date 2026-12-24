@@ -3,7 +3,7 @@ import { bodyParts, buildRig, NECK_Y, type BoneName, type Rig } from './body';
 import { box, merge, type Kit } from './kit';
 import { backNumber } from './textures';
 
-export type PersonAction = 'free' | 'kneel' | 'hang' | 'grind' | 'won';
+export type PersonAction = 'free' | 'kneel' | 'hang' | 'grind' | 'won' | 'dive' | 'aim' | 'dead';
 
 export interface PersonPose {
   speed: number;
@@ -15,6 +15,8 @@ export interface PersonPose {
   lunging: boolean;
   tired: boolean;
   stunned: boolean;
+  /** 0 em pé, 1 todo abaixado. */
+  low?: number;
 }
 
 /** Um pouco maiores que a colisão, para lerem bem de longe. */
@@ -34,6 +36,8 @@ export class Person {
   private time = Math.random() * 10;
   private hitT = 1;
   private lungeT = 1;
+  /** Cada corpo cai de um jeito. */
+  private readonly limp = Array.from({ length: 6 }, () => Math.random() - 0.5);
 
   constructor(kit: Kit, color: THREE.ColorRepresentation, seat: number) {
     const parts = bodyParts();
@@ -82,6 +86,15 @@ export class Person {
     this.hitT = 0;
   }
 
+  /** A coleira explodiu. */
+  loseHead(): void {
+    this.rig.bones.head.scale.setScalar(0.001);
+  }
+
+  keepHead(): void {
+    this.rig.bones.head.scale.setScalar(1);
+  }
+
   /** Ponto do pescoço no mundo, onde a corrente prende. */
   neck(out: THREE.Vector3): THREE.Vector3 {
     this.rig.bones.neck.updateWorldMatrix(true, false);
@@ -127,6 +140,28 @@ export class Person {
     let head: Turn = [-0.12 * run, Math.sin(t * 0.9) * 0.4 * (1 - run) * (0.4 + fear), 0];
     let drop = -0.035 * crouch * 6 - 0.03 * run + Math.abs(c) * 0.055 * run;
     let lean = 0;
+    /** Corpo inteiro deitado para a frente (positivo) ou para trás. */
+    let lie = 0;
+
+    const low = (pose.low ?? 0) * (1 - run);
+    if (low > 0.02) {
+      const mix = (from: Turn, to: Turn): Turn => [0, 1, 2].map((i) => from[i]! + (to[i]! - from[i]!) * low) as Turn;
+      legL = mix(legL, [-1.95, 0, 0.16]);
+      legR = mix(legR, [-0.7, 0, -0.1]);
+      shinL = mix(shinL, [2.15, 0, 0]);
+      shinR = mix(shinR, [2.2, 0, 0]);
+      footL = mix(footL, [-0.2, 0, 0]);
+      footR = mix(footR, [0.75, 0, 0]);
+      armL = mix(armL, [-1.0, 0, 0.35]);
+      armR = mix(armR, [-1.0, 0, -0.35]);
+      foreL = mix(foreL, [-2.1, 0, -0.3]);
+      foreR = mix(foreR, [-2.1, 0, 0.3]);
+      spine = mix(spine, [0.5, 0, 0]);
+      chest = mix(chest, [0.36 + breath * 0.03, 0, 0]);
+      neck = mix(neck, [0.05, 0, 0]);
+      head = mix(head, [-0.35, Math.sin(t * 1.4) * 0.5, 0]);
+      drop -= 0.44 * low;
+    }
 
     if (pose.holding && pose.action === 'free') {
       // Uma mão puxa a coleira, o corpo vai torto pelo peso.
@@ -222,6 +257,50 @@ export class Person {
       neck = [-0.3, 0, 0];
       head = [-0.42 + heave * 0.05, Math.sin(t * 0.6) * 0.25, 0];
       drop = -0.1;
+    } else if (pose.action === 'dive') {
+      const kick = Math.sin(t * 13) * 0.15;
+      armL = [-2.7, 0, 0.18];
+      armR = [-2.6, 0, -0.18];
+      foreL = foreR = [-0.35, 0, 0];
+      legL = [0.12 + kick, 0, 0.12];
+      legR = [0.12 - kick, 0, -0.12];
+      shinL = [0.4 - kick, 0, 0];
+      shinR = [0.4 + kick, 0, 0];
+      footL = footR = [0.9, 0, 0];
+      spine = [-0.12, 0, 0];
+      chest = [-0.1, 0, 0];
+      head = [-0.75, 0, 0];
+      drop = 0.24 - this.hipsY;
+      lie = 1.42;
+    } else if (pose.action === 'aim') {
+      legL = [-0.5, 0, 0.12];
+      legR = [0.25, 0, -0.12];
+      shinL = shinR = [0.35, 0, 0];
+      armL = [-1.42, 0, -0.18];
+      armR = [-1.0, 0, -0.35];
+      foreL = [-0.35, 0, 0];
+      foreR = [-1.5, 0, 0.55];
+      spine = [0.16, 0, 0];
+      chest = [0.1 + breath * 0.02, -0.18, 0];
+      head = [0.05, 0.1, -0.16];
+      drop = -0.05;
+    } else if (pose.action === 'dead') {
+      const [a = 0, b = 0, d = 0, e = 0, f = 0, g = 0] = this.limp;
+      armL = [a * 1.6, 0, 0.9 + b];
+      armR = [b * 1.6, 0, -0.9 + a];
+      foreL = [-0.5 + d, 0, 0];
+      foreR = [-0.5 - e, 0, 0];
+      legL = [-0.2 + d * 0.5, 0, 0.25];
+      legR = [-0.35 + e, 0, -0.2];
+      shinL = [0.5 + f * 0.8, 0, 0];
+      shinR = [0.7 + g, 0, 0];
+      footL = footR = [0.5, 0, 0];
+      spine = [-0.05, a * 0.4, b * 0.3];
+      chest = [0, b * 0.4, 0];
+      neck = [0.1, 0, 0];
+      head = [0.15, d * 1.6, e];
+      drop = 0.17 - this.hipsY;
+      lie = -1.5;
     }
 
     const flinch = Math.sin(this.hitT * Math.PI) * 0.35;
@@ -249,7 +328,9 @@ export class Person {
     turn('neck', neck);
     turn('head', head);
     const hips = this.rig.root;
-    hips.position.y += (this.hipsY + drop - hips.position.y) * k;
+    const settle = lie !== 0 || pose.action === 'dead' ? 1 - Math.exp(-dt * 11) : k;
+    hips.position.y += (this.hipsY + drop - hips.position.y) * settle;
+    hips.rotation.x += (lie - hips.rotation.x) * settle;
   }
 
   dispose(): void {

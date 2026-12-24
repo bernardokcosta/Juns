@@ -1,12 +1,14 @@
 import { hashSeed, randInt, randRange } from '../rng';
 import { IDLE_INPUT, SIM_DT, type InputMap, type MinigameState, type PlayerInput } from '../types';
+import { headingTo, pushOut, separate, wrapAngle } from '../space';
 import * as C from './constants';
 
 /**
  * Batata quente: quem estiver preso ao peso de ferro quando o ímã ligar, morre.
  * `pick` sorteia o próximo, `chase` é a perseguição, `strike` é a morte.
  */
-export type ImaPhase = 'intro' | 'pick' | 'chase' | 'strike' | 'over';
+export const IMA_PHASES = ['intro', 'pick', 'chase', 'strike', 'over'] as const;
+export type ImaPhase = (typeof IMA_PHASES)[number];
 
 export interface ImaPlayer {
   id: string;
@@ -59,15 +61,6 @@ export type EletroimaEvent =
 
 export function aliveCount(state: EletroimaState): number {
   return state.players.reduce((n, p) => n + (p.alive ? 1 : 0), 0);
-}
-
-export function wrapAngle(a: number): number {
-  return Math.atan2(Math.sin(a), Math.cos(a));
-}
-
-/** Ângulo 0 aponta para +Z, como o corpo das pessoas. */
-export function headingTo(dx: number, dz: number): number {
-  return Math.atan2(dx, dz);
 }
 
 /**
@@ -274,54 +267,14 @@ function stepPlayer(state: EletroimaState, index: number, input: PlayerInput, ev
   p.z += (p.walkZ + p.knockZ) * SIM_DT;
 }
 
-/** Tira um círculo de dentro de um bloco pelo lado mais perto. */
-function pushOut(p: ImaPlayer, b: C.Block): void {
-  const r = C.PLAYER_RADIUS;
-  const dx = p.x - b.x;
-  const dz = p.z - b.z;
-  const nx = Math.max(-b.halfX, Math.min(b.halfX, dx));
-  const nz = Math.max(-b.halfZ, Math.min(b.halfZ, dz));
-  const ox = dx - nx;
-  const oz = dz - nz;
-  const d = Math.hypot(ox, oz);
-  if (d >= r) return;
-  if (d > 1e-6) {
-    p.x = b.x + nx + (ox / d) * r;
-    p.z = b.z + nz + (oz / d) * r;
-    return;
-  }
-  const outX = b.halfX - Math.abs(dx);
-  const outZ = b.halfZ - Math.abs(dz);
-  if (outX < outZ) p.x = b.x + (dx < 0 ? -1 : 1) * (b.halfX + r);
-  else p.z = b.z + (dz < 0 ? -1 : 1) * (b.halfZ + r);
-}
-
 function collide(state: EletroimaState): void {
   const { players } = state;
-  for (let i = 0; i < players.length; i++) {
-    const a = players[i]!;
-    if (!a.alive) continue;
-    for (let j = i + 1; j < players.length; j++) {
-      const b = players[j]!;
-      if (!b.alive) continue;
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const d = Math.hypot(dx, dz);
-      const overlap = C.PLAYER_RADIUS * 2 - d;
-      if (overlap <= 0) continue;
-      const nx = d > 1e-6 ? dx / d : 1;
-      const nz = d > 1e-6 ? dz / d : 0;
-      a.x -= (nx * overlap) / 2;
-      a.z -= (nz * overlap) / 2;
-      b.x += (nx * overlap) / 2;
-      b.z += (nz * overlap) / 2;
-    }
-  }
+  separate(players, C.PLAYER_RADIUS);
   const maxX = C.ARENA.halfX - C.PLAYER_RADIUS;
   const maxZ = C.ARENA.halfZ - C.PLAYER_RADIUS;
   for (const p of players) {
     if (!p.alive) continue;
-    for (const b of C.BLOCKS) pushOut(p, b);
+    for (const b of C.BLOCKS) pushOut(p, b, C.PLAYER_RADIUS);
     p.x = Math.max(-maxX, Math.min(maxX, p.x));
     p.z = Math.max(-maxZ, Math.min(maxZ, p.z));
   }
@@ -358,6 +311,30 @@ export function stepEletroima(state: EletroimaState, inputs: InputMap): Eletroim
   });
   collide(state);
   passWeight(state, events);
+  return events;
+}
+
+/**
+ * O mesmo passo visto por um convidado, que corre à frente do anfitrião. Troca de dono,
+ * mortes e vitória só valem quando o anfitrião confirma, então aqui elas são desfeitas.
+ */
+export function predictEletroima(state: EletroimaState, inputs: InputMap): EletroimaEvent[] {
+  const alive = state.players.map((p) => p.alive);
+  const { winner, done } = state;
+  const events = stepEletroima(state, inputs);
+  // Volta para quem passou, e não para o dono de antes do passo: na hora do sorteio ainda não havia dono.
+  const pass = events.find((e) => e.type === 'pass');
+  if (pass) state.holder = pass.player;
+  state.players.forEach((p, i) => {
+    if (!alive[i] || p.alive) return;
+    p.alive = true;
+    p.place = 0;
+  });
+  if (winner < 0 && state.winner >= 0) {
+    state.players[state.winner]!.place = 0;
+    state.winner = -1;
+  }
+  if (!done) state.done = false;
   return events;
 }
 

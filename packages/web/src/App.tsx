@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Hud } from './components/Hud';
 import { Lobby } from './components/Lobby';
-import { Menu } from './components/Menu';
+import { Menu, Setup } from './components/Menu';
 import { PauseScreen, ResultScreen } from './components/Screens';
 import { Game } from './game/game';
 import { useHud } from './store';
@@ -47,6 +47,7 @@ export function App() {
       <div className="stage" ref={stage} />
       {error && <p className="plate notice">{error}</p>}
       {game && screen === 'menu' && <Menu game={game} />}
+      {game && screen === 'setup' && <Setup game={game} />}
       {game && screen === 'lobby' && <Lobby game={game} />}
       {game && (screen === 'play' || screen === 'round' || screen === 'final') && <Hud game={game} />}
       {game && (screen === 'round' || screen === 'final') && <ResultScreen game={game} />}

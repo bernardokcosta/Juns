@@ -1,8 +1,7 @@
 import { MAX_PLAYERS } from '../types';
 import { readInt, readList, readNumber, round3 } from '../wire';
-import type { EletroimaState, ImaPhase, ImaPlayer } from './sim';
+import { IMA_PHASES, type EletroimaEvent, type EletroimaState, type ImaPlayer } from './sim';
 
-const PHASES: readonly ImaPhase[] = ['intro', 'pick', 'chase', 'strike', 'over'];
 const BIG = Number.MAX_SAFE_INTEGER;
 
 export function packEletroima(state: EletroimaState): unknown {
@@ -10,7 +9,7 @@ export function packEletroima(state: EletroimaState): unknown {
     state.tick,
     state.done ? 1 : 0,
     state.rng,
-    PHASES.indexOf(state.phase),
+    IMA_PHASES.indexOf(state.phase),
     round3(state.t),
     round3(state.duration),
     state.cycle,
@@ -62,7 +61,7 @@ function readPlayer(data: unknown, id: string): ImaPlayer {
 export function unpackEletroima(data: unknown, playerIds: readonly string[]): EletroimaState {
   const d = readList(data, 11);
   const last = playerIds.length - 1;
-  const phase = PHASES[readInt(d[3], 0, PHASES.length - 1)]!;
+  const phase = IMA_PHASES[readInt(d[3], 0, IMA_PHASES.length - 1)]!;
   // A engine usa estes índices direto: cada fase exige o seu.
   const holder = readInt(d[7], phase === 'chase' || phase === 'strike' ? 0 : -1, last);
   const picked = readInt(d[8], phase === 'pick' ? 0 : -1, last);
@@ -79,4 +78,14 @@ export function unpackEletroima(data: unknown, playerIds: readonly string[]): El
     winner: readInt(d[9], -1, last),
     players: readList(d[10], playerIds.length).map((p, i) => readPlayer(p, playerIds[i]!)),
   };
+}
+
+const SOLO_EVENTS = ['chosen', 'lunge', 'caught', 'win'] as const;
+
+export function readImaEvent(data: unknown, players: number): EletroimaEvent | null {
+  const e = data as Record<string, unknown>;
+  const who = (v: unknown) => readInt(v, 0, players - 1);
+  if (e.type === 'pass' || e.type === 'shove') return { type: e.type, player: who(e.player), target: who(e.target) };
+  const solo = SOLO_EVENTS.find((type) => type === e.type);
+  return solo ? { type: solo, player: who(e.player) } : null;
 }

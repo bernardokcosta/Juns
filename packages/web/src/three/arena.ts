@@ -1,0 +1,234 @@
+import * as THREE from 'three';
+import type { AnyEvent } from '@juns/engine';
+import type { PlaySession } from '../game/session';
+import { Particles, Stains } from './fx';
+import type { Kit } from './kit';
+import { Person } from './person';
+
+export type Quality = 'high' | 'low';
+/** Momentos do desenho que têm som próprio. */
+export type Beat = 'slam' | 'yank' | 'drop' | 'grind' | 'shove' | 'splat';
+
+export interface PersonView {
+  person: Person;
+  shadow: THREE.Mesh;
+  /** `victim` está em uma cena de morte, `dead` ficou no chão, `gone` sumiu. */
+  mode: 'alive' | 'victim' | 'dead' | 'gone';
+  /** Há quanto tempo está fora sem a morte ter aparecido na tela. */
+  missing: number;
+}
+
+/** O que todos os cenários dividem. */
+export interface Shared {
+  kit: Kit;
+  camera: THREE.PerspectiveCamera;
+  environment: THREE.Texture;
+  soft: THREE.Texture;
+  /** 1, ou bem menos para quem pediu menos movimento ao sistema. */
+  calm: number;
+  pixelsPerMeter: number;
+}
+
+export const BLOOD = new THREE.Color(0.3, 0.008, 0.006);
+export const SPARK = new THREE.Color(1, 0.62, 0.25);
+const DUST = new THREE.Color(0.2, 0.19, 0.17);
+const FLOOR_UP = new THREE.Vector3(0, 1, 0);
+
+export const ease = (t: number) => {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * (3 - 2 * k);
+};
+
+/** Um cenário com as próprias luzes, câmera e mortes. */
+export abstract class Arena {
+  readonly scene = new THREE.Scene();
+  /** Rodando ao fundo do menu, sem ninguém jogando. */
+  menu = true;
+  /** 0 a 1: quem está olhando corre perigo agora. */
+  danger = 0;
+  flash = 0;
+  onBeat: (beat: Beat) => void = () => {};
+
+  protected readonly kit: Kit;
+  protected readonly camera: THREE.PerspectiveCamera;
+  protected readonly calm: number;
+  protected readonly sparks: Particles;
+  protected readonly blood: Particles;
+  protected readonly dust: Particles;
+  protected readonly stains = new Stains();
+  protected readonly youRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  protected people: PersonView[] = [];
+  protected time = 0;
+  protected shake = 0;
+  private readonly shadowMaterial: THREE.MeshBasicMaterial;
+  private readonly shadowPlane = new THREE.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2);
+  private freshMatch = '';
+
+  constructor(shared: Shared) {
+    this.kit = shared.kit;
+    this.camera = shared.camera;
+    this.calm = shared.calm;
+    this.scene.environment = shared.environment;
+    this.sparks = new Particles(420, true, shared.soft);
+    this.blood = new Particles(520, false, shared.soft);
+    this.dust = new Particles(200, false, shared.soft);
+    this.scene.add(this.stains.group, this.dust.points, this.blood.points, this.sparks.points);
+    this.shadowMaterial = new THREE.MeshBasicMaterial({
+      map: shared.soft,
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+    });
+    this.youRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.56, 0.63, 44).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xe8e2d0, transparent: true, opacity: 0.8, depthWrite: false, fog: false }),
+    );
+    this.youRing.renderOrder = 3;
+    this.youRing.visible = false;
+    this.scene.add(this.youRing);
+  }
+
+  abstract handle(events: readonly AnyEvent[], session: PlaySession): void;
+  abstract update(session: PlaySession, dt: number): void;
+  abstract setQuality(high: boolean): void;
+  /** Volta a câmera para o enquadramento normal sem deslizar. */
+  abstract snapCamera(): void;
+  /** A tela mudou de tamanho. */
+  protected fitCamera(): void {}
+
+  /** 0 a 1: barulho contínuo de corrente. */
+  get chainNoise(): number {
+    return 0;
+  }
+
+  /** Em pé, a tela mostra um trecho do cenário e segue a pessoa. */
+  protected get narrow(): boolean {
+    return this.camera.aspect < 1.15;
+  }
+
+  resize(pixelHeight: number): void {
+    for (const p of [this.sparks, this.blood, this.dust]) p.setViewport(pixelHeight, this.camera.fov);
+    this.fitCamera();
+  }
+
+  /** Monta as pessoas de uma rodada nova. O sangue só é limpo quando a partida muda. */
+  reset(session: PlaySession): void {
+    for (const p of this.people) {
+      p.person.dispose();
+      p.shadow.removeFromParent();
+    }
+    const match = session.roster.map((c) => c.id).join() + session.match.rounds.join();
+    if (session.match.finished === 0 || match !== this.freshMatch) {
+      this.clean();
+      this.freshMatch = match;
+    }
+    this.people = session.roster.map((c) => {
+      const person = new Person(this.kit, c.color, c.hat);
+      this.scene.add(person.root);
+      const shadow = new THREE.Mesh(this.shadowPlane, this.shadowMaterial);
+      shadow.position.y = 0.012;
+      this.scene.add(shadow);
+      return { person, shadow, mode: 'alive', missing: 0 };
+    });
+  }
+
+  protected clean(): void {
+    this.stains.clear();
+  }
+
+  /** Onde desenhar a pessoa agora, entre um passo e outro. */
+  protected placeOf(session: PlaySession, index: number): { x: number; z: number } {
+    const p = session.state.players[index]!;
+    const a = session.previous[index] ?? p;
+    const slide = session.correction?.[index];
+    return {
+      x: a.x + (p.x - a.x) * session.alpha + (slide?.x ?? 0),
+      z: a.z + (p.z - a.z) * session.alpha + (slide?.z ?? 0),
+    };
+  }
+
+  protected updateEffects(dt: number): void {
+    this.stains.update(dt);
+    this.sparks.update(dt);
+    this.blood.update(dt);
+    this.dust.update(dt);
+  }
+
+  protected burst(at: THREE.Vector3, count: number, color: THREE.Color, speed: number): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = speed * (0.3 + Math.random());
+      this.sparks.emit(at.x, at.y, at.z, [Math.sin(a) * v, Math.random() * v, Math.cos(a) * v], {
+        life: 0.2 + Math.random() * 0.4,
+        size: 0.05 + Math.random() * 0.06,
+        color,
+        gravity: 12,
+        drag: 1,
+      });
+    }
+  }
+
+  protected puff(x: number, z: number, count: number, spread: number, y = 0.1): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = spread * (0.4 + Math.random() * 0.8);
+      this.dust.emit(x, y, z, [Math.sin(a) * v, 0.2 + Math.random() * 0.5, Math.cos(a) * v], {
+        life: 0.5 + Math.random() * 0.5,
+        size: 0.25,
+        grow: 0.8,
+        color: DUST,
+        alpha: 0.3,
+        drag: 3.5,
+      });
+    }
+  }
+
+  protected spray(at: THREE.Vector3, count: number, push: [number, number, number], spread: number): void {
+    for (let i = 0; i < count; i++) {
+      const r = () => (Math.random() - 0.5) * 2 * spread;
+      this.blood.emit(at.x + r() * 0.12, at.y, at.z + r() * 0.12, [push[0] + r(), push[1] * (0.4 + Math.random() * 0.8) + r() * 0.3, push[2] + r()], {
+        life: 0.5 + Math.random() * 0.6,
+        size: 0.07 + Math.random() * 0.19,
+        color: BLOOD,
+        alpha: 0.95,
+        gravity: 12,
+        drag: 0.6,
+      });
+    }
+  }
+
+  protected stainFloor(x: number, z: number, size: number): void {
+    this.stains.add(new THREE.Vector3(x, 0.006, z), FLOOR_UP, size);
+  }
+
+  /** Posição na tela, de 0 a 1, logo acima da cabeça da pessoa. */
+  labelAt(index: number, out: { x: number; y: number; visible: boolean }, above = 2.3): void {
+    const v = this.people[index];
+    if (!v || v.mode !== 'alive' || !v.person.root.visible) {
+      out.visible = false;
+      return;
+    }
+    const p = v.person.root.position.clone();
+    p.y += above;
+    p.project(this.camera);
+    out.visible = p.z < 1;
+    out.x = p.x * 0.5 + 0.5;
+    out.y = -p.y * 0.5 + 0.5;
+  }
+
+  /** Direção no chão da pessoa até um ponto da tela, com coordenadas de -1 a 1. */
+  aimFrom(index: number, x: number, y: number): number | null {
+    const v = this.people[index];
+    if (!v) return null;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(x, y), this.camera);
+    // Na altura do peito, senão a mira passa por trás de quem está perto.
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.9), new THREE.Vector3());
+    if (!hit) return null;
+    const p = v.person.root.position;
+    return Math.atan2(hit.x - p.x, hit.z - p.z);
+  }
+}

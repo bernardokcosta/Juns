@@ -1,11 +1,12 @@
 import {
-  eletroima,
+  drawRounds,
   MAX_PLAYERS,
+  MINIGAMES,
   packInput,
-  roundsFor,
-  type EletroimaEvent,
+  type AnyEvent,
   type PlayerInput,
 } from '@juns/engine';
+import type { MatchPlan } from '../game/plan';
 import { botNames, contestant, type Contestant } from '../game/roster';
 import { Session, type PlaySession } from '../game/session';
 import { InputQueue } from './inputQueue';
@@ -68,6 +69,7 @@ export class HostRoom {
     private readonly network: Network,
     name: string,
     count: number,
+    private plan: MatchPlan,
     private readonly listener: RoomListener,
   ) {
     this.wanted = count;
@@ -100,6 +102,7 @@ export class HostRoom {
       code: this.code,
       phase: this.phase,
       count: this.count,
+      plan: this.plan,
       hostId: this.youId,
       members: this.members
         .map((m) => ({ id: m.id, name: m.name, seat: m.seat, online: m.id === this.youId || m.link !== null }))
@@ -114,6 +117,11 @@ export class HostRoom {
 
   setCount(count: number): void {
     this.wanted = Math.min(MAX_PLAYERS, count);
+    this.announce();
+  }
+
+  setPlan(plan: MatchPlan): void {
+    this.plan = plan;
     this.announce();
   }
 
@@ -226,7 +234,9 @@ export class HostRoom {
       roster.push(contestant(`bot-${free[i]!}`, bots[i]!, free[i]!, true, false));
     }
     roster.sort((a, b) => a.hat - b.hat);
-    this.session = new Session(roster, roundsFor(roster.length), crypto.getRandomValues(new Uint32Array(1))[0]!, {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    this.session = new Session(roster, drawRounds(this.plan.pool, this.plan.rounds, seed), seed, {
+      poster: true,
       remote: (id) => this.members.find((m) => m.id === id)!.queue.take(),
       onStep: (inputs, events) => this.afterStep(inputs, events),
     });
@@ -262,14 +272,16 @@ export class HostRoom {
     return {
       type: 'round',
       round: this.round,
+      minigame: session.minigame,
       seed: session.roundSeed,
       seats,
       match: session.match,
       tick: session.state.tick,
+      hold: session.hold,
     };
   }
 
-  private afterStep(inputs: Readonly<Record<string, PlayerInput>>, events: readonly EletroimaEvent[]): void {
+  private afterStep(inputs: Readonly<Record<string, PlayerInput>>, events: readonly AnyEvent[]): void {
     const session = this.session!;
     // Quem só assiste também manda entradas: consumir mantém a conta de atraso dele certa.
     for (const m of this.members) if (m.link && !(m.id in inputs)) m.queue.take();
@@ -277,7 +289,7 @@ export class HostRoom {
     const news = events.filter((e) => e.type !== 'phase');
     if (news.length > 0) this.broadcast({ type: 'events', round: this.round, events: news });
     if (++this.steps % SNAPSHOT_EVERY !== 0 && !session.state.done) return;
-    const state = eletroima.pack(session.state);
+    const state = MINIGAMES[session.minigame].pack(session.state);
     const packed = session.roster.map((c) => packInput(inputs[c.id]!));
     for (const m of this.members) m.link?.sendFast(writeSnapshot(this.round, m.queue.ack, packed, state));
   }

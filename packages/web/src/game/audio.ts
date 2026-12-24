@@ -13,6 +13,15 @@ const LEVELS = {
   drop: 1.4,
   grind: 1.7,
   survive: 0.75,
+  shot: 1.6,
+  bolt: 2.2,
+  hit: 2.2,
+  boom: 0.8,
+  splat: 1.2,
+  beep: 5,
+  siren: 0.9,
+  reel: 3.6,
+  poster: 0.7,
   heart: 0.65,
   clink: 4.5,
   click: 2.3,
@@ -258,6 +267,60 @@ export class Sfx {
     this.level = LEVELS.survive;
     this.clank(98, 1.6, 0.45);
     for (const [f, d] of [[73.4, 0.2], [110, 0.35], [146.8, 0.5]] as const) this.tone('triangle', f, f * 0.995, 2.6, 0.24, d);
+  }
+  /** Tiro de fuzil no pátio: estalo seco, corpo grave e o eco nos muros. */
+  shot(you: boolean): void {
+    this.level = LEVELS.shot * (you ? 1.1 : 0.9);
+    this.hiss(4200, 0.5, 0.05, 1);
+    this.hiss(900, 0.5, 0.26, 0.9, 0.004, 220);
+    this.tone('sine', 130, 30, 0.34, 1);
+    this.hiss(700, 0.6, 0.5, 0.22, 0.17, 260);
+  }
+  /** Ferrolho: a arma está pronta de novo. */
+  bolt(): void {
+    this.level = LEVELS.bolt;
+    this.clank(1250, 0.05, 0.12);
+    this.hiss(2300, 1.4, 0.07, 0.3, 0.01);
+    this.clank(820, 0.08, 0.18, 0.1);
+  }
+  hit(): void {
+    this.level = LEVELS.hit;
+    this.hiss(340, 1.2, 0.16, 0.9, 0, 130);
+    this.tone('sine', 120, 42, 0.16, 0.7);
+    this.hiss(200, 1, 0.2, 0.6, 0.3, 110);
+  }
+  boom(): void {
+    this.level = LEVELS.boom;
+    this.tone('sine', 110, 24, 0.7, 1);
+    this.hiss(1500, 0.5, 0.4, 0.9, 0, 200);
+    this.hiss(280, 1.4, 0.35, 0.8, 0.08, 120);
+  }
+  splat(): void {
+    this.level = LEVELS.splat;
+    this.tone('sine', 88, 28, 0.35, 0.9);
+    this.hiss(300, 1.1, 0.3, 0.9, 0, 110);
+    for (let i = 0; i < 6; i++) this.hiss(1100 + Math.random() * 900, 2.4, 0.03, 0.5, i * 0.03);
+  }
+  /** Bipe da coleira no fim do tempo. */
+  beep(): void {
+    this.level = LEVELS.beep;
+    this.tone('square', 1480, 1480, 0.07, 0.09, 0, false);
+  }
+  siren(): void {
+    this.level = LEVELS.siren;
+    this.tone('sawtooth', 210, 390, 0.7, 0.24);
+    this.tone('sawtooth', 390, 240, 0.8, 0.2, 0.7);
+  }
+  /** Sorteio do próximo minijogo: estalos que vão freando até travar. */
+  reel(seconds: number): void {
+    this.level = LEVELS.reel;
+    for (let i = 0; i < 15; i++) this.hiss(1300, 3, 0.025, 0.5, seconds * (1 - (1 - i / 15) ** 0.5));
+  }
+  /** O cartaz para no minijogo sorteado. */
+  poster(delay: number): void {
+    this.level = LEVELS.poster;
+    this.tone('sine', 78, 30, 0.7, 0.9, delay);
+    this.clank(120, 0.9, 0.4, delay);
   }
   click(): void {
     this.level = LEVELS.click;
