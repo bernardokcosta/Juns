@@ -1,8 +1,9 @@
-import { IDLE_INPUT, type EletroimaEvent, type PlayerInput } from '@juns/engine';
+import { createMatch, IDLE_INPUT, type EletroimaEvent, type PlayerInput } from '@juns/engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaySession } from '../game/session';
 import { FakeNetwork } from './fakeNetwork';
 import { GuestRoom } from './guest';
+import { GuestSession } from './guestSession';
 import { HostRoom } from './host';
 import { InputQueue } from './inputQueue';
 import { cleanCode, cleanName, readInputs, readSnapshot, readToHost } from './protocol';
@@ -261,6 +262,16 @@ describe('dados que chegam de fora', () => {
     expect(readInputs('[1,1,[[0,0,null,1]]]')?.inputs).toEqual([{ ...IDLE_INPUT, action: true }]);
     expect(readSnapshot('[1,2]')).toBeNull();
   });
+});
+
+it('prever o sorteio com alguém encostado não deixa o peso sem dono', () => {
+  const roster = ['a', 'b'].map((id, i) => ({ id, name: id, color: '#fff', hat: i, bot: false, you: i === 0 }));
+  const s = new GuestSession(1, roster, createMatch(['a', 'b'], 3), 'x', false, () => {});
+  Object.assign(s.state, { phase: 'pick', picked: 1, t: 1, duration: 1.05 });
+  s.state.players.forEach((p, i) => Object.assign(p, { x: i * 0.85, z: 0 }));
+  for (let i = 0; i < 20; i++) s.advance(DT, () => IDLE_INPUT);
+  expect(s.state.phase).toBe('chase');
+  expect(s.state.holder).toBe(1);
 });
 
 describe('fila de entradas', () => {

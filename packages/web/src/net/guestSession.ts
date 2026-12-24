@@ -83,9 +83,10 @@ export class GuestSession implements PlaySession {
   private predict(input: PlayerInput): EletroimaEvent[] {
     const { state, truth } = this;
     const inputs = this.you ? { ...this.others, [this.you.id]: input } : this.others;
-    const { holder } = state;
     const events = eletroima.step(state, inputs);
-    if (events.some((e) => e.type === 'pass')) state.holder = holder;
+    // Volta para quem passou, e não para o dono de antes do passo: na hora do sorteio ainda não havia dono.
+    const pass = events.find((e) => e.type === 'pass');
+    if (pass) state.holder = pass.player;
     state.players.forEach((p, i) => {
       if (!truth.alive[i] || p.alive) return;
       p.alive = true;
