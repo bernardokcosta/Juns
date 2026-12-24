@@ -5,9 +5,10 @@ import { Arena, ease, SPARK, type Shared } from './arena';
 import type { Person, PersonPose } from './person';
 import type { Quality } from './quality';
 import type { Ragdoll } from './ragdoll';
+import { nudgeOff, throwOff } from './towerFall';
 import { yardWord } from './textures';
 import { t as say } from '../i18n';
-import { BEAM, buildRifle, buildYard, DOOR_Z, GRIP, HATCH_Z, LAMPS, NEST_Y, PARAPET, type Tall, type Yard } from './yard';
+import { BEAM, buildRifle, buildYard, DOOR_Z, GRIP, HATCH_Z, LAMPS, NEST_Y, PARAPET, STANCE, type Tall, type Yard } from './yard';
 
 const { EYE } = LINHA;
 const FIRE = new THREE.Color(1, 0.7, 0.35);
@@ -26,6 +27,7 @@ const INSIDE = 1.35;
 const HATCH_OPEN = 1.95;
 const UP = 2.65;
 const SHOVE = 3;
+
 /** A câmera sobe para a guarita. */
 const LOOK_UP = 1.4;
 
@@ -46,11 +48,17 @@ export class YardArena extends Arena {
   /** Pessoa que a câmera acompanha por trás, ou -1. */
   private following = -1;
   private readonly moon = new THREE.DirectionalLight(0xa9c1e0, 2.6);
-  private readonly beam = new THREE.SpotLight(0xffe6bd, 0, 110, 0.13, 0.6, 1.4);
+  private readonly beam = new THREE.SpotLight(0xffe6bd, 0, 0, 0.13, 0.7, 0.3);
+  /** Distância até onde a mira bate, sem os saltos de quando ela cruza a beirada de uma cobertura. */
+  private reach = 30;
+  /** Brilho do ponto da mira, de 0 a 1. */
+  private lit = 0;
   private readonly doorLight = new THREE.PointLight(0xff3a1c, 30, 13, 1.7);
   private readonly spot = new THREE.SpotLight(0xffdfb0, 0, 16, 0.4, 0.7, 1.4);
   private readonly laser: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly dot: THREE.Sprite;
+  /** O mesmo ponto, fraco, por cima de tudo: atrás de uma cobertura ainda se sabe onde a mira está. */
+  private readonly ghost: THREE.Sprite;
   private readonly tracer: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly muzzle = new THREE.PointLight(0xffb060, 0, 16, 1.6);
   private readonly look = new THREE.Vector3();
@@ -102,16 +110,19 @@ export class YardArena extends Arena {
     doorLamp.position.set(0, 2.72, DOOR_Z + 0.1);
     this.nest.add(doorLamp);
 
-    const streak = (r: number) => new THREE.CylinderGeometry(r, r, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    const streak = (r: number, near = r) => new THREE.CylinderGeometry(r, near, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     const glow = (color: THREE.Color, opacity: number) =>
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-    this.laser = new THREE.Mesh(streak(0.012), glow(new THREE.Color(5, 0.2, 0.1), 0.75));
+    // Mais grosso na torre: de longe, um fio fino some entre um pixel e outro.
+    this.laser = new THREE.Mesh(streak(0.013, 0.036), glow(new THREE.Color(3.4, 0.05, 0.03), 0.75));
     this.tracer = new THREE.Mesh(streak(0.022), glow(new THREE.Color(6, 4, 2), 0));
-    this.dot = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: shared.soft, color: new THREE.Color(9, 0.5, 0.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
-    );
+    const point = (depthTest: boolean) =>
+      new THREE.Sprite(new THREE.SpriteMaterial({ map: shared.soft, color: new THREE.Color(9, 0.5, 0.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest, fog: false }));
+    this.dot = point(true);
+    this.ghost = point(false);
+    this.ghost.renderOrder = this.dot.renderOrder = 20;
     for (const o of [this.laser, this.tracer]) o.frustumCulled = false;
-    this.scene.add(this.laser, this.tracer, this.dot);
+    this.scene.add(this.laser, this.tracer, this.dot, this.ghost);
   }
 
   repaint(): void {
@@ -136,7 +147,10 @@ export class YardArena extends Arena {
 
   override reset(session: PlaySession): void {
     super.reset(session);
-    for (const v of this.people) v.person.attachCollar(this.collar());
+    for (const v of this.people) {
+      v.person.attachCollar(this.collar());
+      v.person.prepare(['cradle', 'trigger'], ['flat', 'flat'], ['fist', 'fist']);
+    }
     this.turn = -1;
     this.startTurn(session.state as LinhaState);
   }
@@ -288,9 +302,7 @@ export class YardArena extends Arena {
         // De fuzil atravessado no peito, dono do pátio.
         this.rifle.position.set(-0.2, NEST_Y + 1.33, EYE.z + 0.2);
         this.rifle.rotation.set(-0.5, 1.3, 0);
-        this.rifle.updateMatrixWorld();
-        v.person.reach('R', GRIP.right.clone().applyMatrix4(this.rifle.matrixWorld));
-        v.person.reach('L', GRIP.left.clone().applyMatrix4(this.rifle.matrixWorld));
+        this.shoulder(v.person);
         return;
       }
       if (i === shooter) {
@@ -299,17 +311,19 @@ export class YardArena extends Arena {
         if (this.falling) return this.updateFall(i, dt);
         const spooked = this.arrived >= 0 && this.ended > HATCH_OPEN + 0.22;
         const saved = this.arrived < 0 && this.ended > 1.2;
-        root.position.set(EYE.x, NEST_Y, EYE.z - (saved ? 0.4 : 0.16));
         // Ouve o alçapão, larga o fuzil e se vira: tarde demais.
         const to = spooked ? Math.PI * 0.86 : saved ? 0.2 : this.aim.yaw;
         const step = spooked ? 1 - Math.exp(-dt * 11) : saved ? 1 - Math.exp(-dt * 6) : 1;
         root.rotation.set(0, root.rotation.y + (to - root.rotation.y) * step, 0);
+        // Atrás do fuzil, com a coronha no ombro direito e o olho na luneta.
+        const { yaw } = this.aim;
+        const side = saved || spooked ? 0 : 0.07;
+        const spot = new THREE.Vector3(EYE.x + side * Math.cos(yaw) - STANCE * Math.sin(yaw), NEST_Y, EYE.z - side * Math.sin(yaw) - STANCE * Math.cos(yaw));
+        root.position.lerp(spot, this.ended >= 0 ? 1 - Math.exp(-dt * 8) : 1);
         v.person.update(dt, pose(spooked ? { fear: 1 } : saved ? { action: 'won' } : { action: 'aim', fear: 0.2 }));
         if (!spooked && !saved) {
-          this.rifle.updateMatrixWorld();
-          v.person.reach('R', GRIP.right.clone().applyMatrix4(this.rifle.matrixWorld));
-          v.person.reach('L', GRIP.left.clone().applyMatrix4(this.rifle.matrixWorld));
-        }
+          this.shoulder(v.person);
+        } else v.person.hold('rest', 'rest');
         return;
       }
       if (i === this.arrived && this.ended >= 0) return this.updateArrival(i, session, dt);
@@ -348,6 +362,16 @@ export class YardArena extends Arena {
       } else if (p.down <= 0) this.slid[i] = false;
     });
   }
+  /** As duas mãos no fuzil, onde quer que ele esteja. */
+  private shoulder(person: Person): void {
+    this.rifle.updateMatrixWorld();
+    person.hold('cradle', 'trigger');
+    for (const side of ['L', 'R'] as const) {
+      const { at, thumb, fingers } = GRIP[side];
+      person.grasp(side, at.clone().applyMatrix4(this.rifle.matrixWorld), thumb.clone().applyQuaternion(this.rifle.quaternion), fingers.clone().applyQuaternion(this.rifle.quaternion));
+    }
+  }
+
   /** Quem já levantou poeira neste mergulho. */
   private readonly slid: boolean[] = [];
 
@@ -408,7 +432,7 @@ export class YardArena extends Arena {
     const up = ease((t - HATCH_OPEN) / (UP - HATCH_OPEN));
     const walk = ease((t - UP) / (SHOVE - UP));
     const rim = HATCH_Z + 0.5;
-    root.position.set(EYE.x, NEST_Y - 2.05 * (1 - up), HATCH_Z - 0.05 + up * 0.5 + walk * 0.42);
+    root.position.set(EYE.x, NEST_Y - 2.05 * (1 - up), THREE.MathUtils.lerp(HATCH_Z - 0.05 + up * 0.5, EYE.z - STANCE - 0.58, walk));
     root.rotation.set(0, 0, 0);
     if (once(SHOVE) || (t > SHOVE && !this.falling)) {
       const shooter = this.people[shooterOf(session.state as LinhaState)]!;
@@ -416,22 +440,16 @@ export class YardArena extends Arena {
       this.landed = false;
       shooter.mode = 'victim';
       v.person.playLunge();
-      const doll = shooter.person.fall(0, 0.4, 1.2);
-      doll.solids = [
-        { x: 0, z: DOOR_Z - 1.75, halfX: 1.95, halfZ: 1.95, height: NEST_Y },
-        // Tropeça nos sacos e vira por cima deles.
-        { x: 0, z: DOOR_Z, halfX: 1.6, halfZ: 0.12, height: PARAPET },
-      ];
-      // As mãos pegam no peito: o tronco vai antes das pernas.
-      doll.shove(0.15, 3.9, 3.3);
-      doll.shove(0, 1, 2.7, ['head', 'neck', 'shL', 'shR', 'elL', 'elR', 'wrL', 'wrR']);
+      throwOff(shooter.person.fall(0, 0.4, 1.2));
       this.onBeat('shove');
       this.shake = Math.max(this.shake, 0.3);
     }
     if (up < 1) {
       v.person.update(dt, { ...base, action: 'climb', pull: up });
       const hold = 1 - ease((up - 0.62) / 0.3);
-      for (const [side, x] of [['L', 0.34], ['R', -0.34]] as const) v.person.reach(side, new THREE.Vector3(x, NEST_Y + 0.05, rim), hold);
+      v.person.hold('flat', 'flat');
+      const ahead = new THREE.Vector3(0, 0, 1);
+      for (const [side, x] of [['L', 0.32], ['R', -0.32]] as const) v.person.grasp(side, new THREE.Vector3(x, NEST_Y + 0.012, rim), new THREE.Vector3(-Math.sign(x), 0, 0), ahead, hold);
     } else v.person.update(dt, { ...base, speed: walk < 1 ? 3.4 : 0, action: t > SHOVE + 1.5 ? 'won' : 'free', lunging: t > SHOVE - 0.1 && t < SHOVE + 0.35 });
   }
 
@@ -439,8 +457,7 @@ export class YardArena extends Arena {
     const v = this.people[index]!;
     v.person.update(dt, { speed: 0, action: 'free', holding: false, fear: 1, lunging: false, tired: false, stunned: false });
     const doll = v.person.doll!;
-    // Ficou enroscado nos sacos: o empurrão continua até cair.
-    if (doll.point('hipL').y > NEST_Y && this.ended > SHOVE + 0.7) doll.shove(0, 0.2, 0.35);
+    if (this.ended > SHOVE + 0.7) nudgeOff(doll, dt);
     if (this.landed || doll.point('hipL').y > 0.7) return;
     this.landed = true;
     v.mode = 'dead';
@@ -625,19 +642,24 @@ export class YardArena extends Arena {
     const armed = state.phase === 'run' && state.reload <= 0;
     const hit = trace(state, this.aim.yaw, this.aim.pitch);
     const end = new THREE.Vector3(hit.x, hit.y, hit.z);
-    this.laser.visible = armed && !this.scoped;
-    this.dot.visible = armed;
-    if (armed) {
+    this.lit += ((armed ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 26));
+    this.laser.visible = this.lit > 0.02 && !this.scoped;
+    if (this.laser.visible) {
       this.stretch(this.laser, this.muzzleAt(), end);
-      this.laser.material.opacity = 0.6 + Math.random() * 0.25;
-      this.dot.position.copy(end).addScaledVector(new THREE.Vector3(EYE.x, EYE.y, EYE.z).sub(end).normalize(), 0.08);
-      this.dot.scale.setScalar(this.scoped ? 0.16 : 0.42 + Math.sin(this.time * 30) * 0.04);
+      this.laser.material.opacity = (0.6 + Math.random() * 0.25) * this.lit;
     }
-    this.beam.target.position.copy(end);
+    this.aimPoint(end, live);
+    // O holofote segue a mira. Na luneta ele fica junto do olho: a sombra de cada coisa se esconde atrás dela.
+    const eye = new THREE.Vector3(EYE.x, EYE.y, EYE.z);
+    const far = Math.max(6, eye.distanceTo(end));
+    this.reach *= (far / this.reach) ** (this.snap && !this.scoped ? 1 : 1 - Math.exp(-dt * 9));
+    if (this.scoped) this.beam.position.set(EYE.x + 0.16, EYE.y + 0.3, EYE.z + 0.5);
+    else this.beam.position.set(BEAM.x, BEAM.y, BEAM.z + 0.1);
+    const { yaw, pitch } = this.aim;
+    this.beam.target.position.copy(eye).addScaledVector(new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)), this.reach);
     // Facho do mesmo tamanho e brilho no chão, perto ou longe.
-    const reach = Math.max(6, this.beam.position.distanceTo(end));
-    this.beam.angle = Math.max(0.055, Math.min(0.34, Math.atan(3.1 / reach)));
-    this.beam.intensity = (live ? 4.6 : 2) * reach ** 1.4;
+    this.beam.angle = Math.max(0.055, Math.min(0.34, Math.atan(3.3 / this.reach)));
+    this.beam.intensity = (live ? (this.scoped ? 12 : 4.6) : 2) * this.reach ** 0.3;
     this.tracer.material.opacity = Math.max(0, this.tracer.material.opacity - dt * 7);
     this.tracer.visible = this.tracer.material.opacity > 0;
     this.muzzle.intensity = Math.max(0, this.muzzle.intensity - dt * 1500);
@@ -674,6 +696,31 @@ export class YardArena extends Arena {
     const fade = me && !me.alive && this.danger > scared ? 1.1 : 9;
     this.danger += (scared - this.danger) * Math.min(1, dt * fade);
     this.updateEffects(dt);
+  }
+
+  /** O ponto vermelho onde o tiro vai bater, do mesmo tamanho na tela a qualquer distância razoável. */
+  private aimPoint(end: THREE.Vector3, live: boolean): void {
+    const { dot, ghost, lit } = this;
+    const from = this.camera.position;
+    const away = from.distanceTo(end);
+    dot.visible = this.scoped ? false : lit > 0.02;
+    ghost.visible = this.scoped ? live : lit > 0.02;
+    if (this.scoped) {
+      // Na luneta nada o cobre. Fraco na recarga, aceso quando dá para atirar.
+      ghost.position.copy(end);
+      ghost.scale.setScalar(away * 0.0085 * (0.72 + 0.28 * lit));
+      ghost.material.opacity = 0.22 + 0.78 * lit;
+      return;
+    }
+    const size = Math.max(0.42, away * 0.013) + Math.sin(this.time * 30) * 0.03;
+    // Um pouco à frente da superfície, senão o chão corta o brilho ao meio.
+    const ahead = Math.min(0.6, away * 0.25);
+    dot.position.lerpVectors(end, from, ahead / away);
+    dot.scale.setScalar((size * (away - ahead)) / away);
+    dot.material.opacity = lit;
+    ghost.position.copy(end);
+    ghost.scale.setScalar(size * 0.8);
+    ghost.material.opacity = 0.16 * lit;
   }
 
   private readonly heights: number[] = [];

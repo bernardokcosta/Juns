@@ -19,6 +19,8 @@ const HATCH = 0.46;
 export const BEAM = { x: 1.25, y: NEST_Y + 2.5, z: DOOR_Z + 0.55 } as const;
 /** Altura dos sacos de areia. */
 export const PARAPET = NEST_Y + 0.9;
+/** Distância do corpo do atirador até a luneta. */
+export const STANCE = 0.42;
 export const WALL_X = 9.3;
 const WALL_H = 5.4;
 /** Refletores dos muros, alternando os lados. */
@@ -101,7 +103,7 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
     const s = 1.6 + random() * 3.6;
     pools.push(flat(s, s * (0.6 + random() * 0.5), (random() - 0.5) * width * 0.92, from + random() * depth, random() * 6));
   }
-  decal(merge(pools), new THREE.MeshStandardMaterial({ alphaMap: puddle(), color: 0x23282c, roughness: 0.1, metalness: 0.1, envMapIntensity: 2.6, opacity: 0.72, ...onFloor }), 2);
+  decal(merge(pools), new THREE.MeshStandardMaterial({ alphaMap: puddle(), color: 0x23282c, roughness: 0.46, metalness: 0, opacity: 0.8, ...onFloor }), 2);
   const gore: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 30; i++) {
     const s = 0.7 + random() * 2.1;
@@ -432,8 +434,11 @@ function sandbag(random: () => number): THREE.BufferGeometry {
   return g;
 }
 
-/** Onde as mãos seguram o fuzil, a partir do olho. */
-export const GRIP = { right: new THREE.Vector3(0.0, -0.235, 0.1), left: new THREE.Vector3(0.0, -0.2, 0.56) } as const;
+/** Onde e como as mãos seguram o fuzil, a partir do olho: a direita no cabo, a esquerda em concha sob a telha. */
+export const GRIP = {
+  R: { at: new THREE.Vector3(0, -0.222, 0.068), thumb: new THREE.Vector3(0, 1, 0.36), fingers: new THREE.Vector3(0, -0.36, 1) },
+  L: { at: new THREE.Vector3(0, -0.136, 0.43), thumb: new THREE.Vector3(0.56, 0.1, 0.83), fingers: new THREE.Vector3(-0.83, 0, 0.56) },
+} as const;
 
 /** O fuzil, apontando para +Z a partir do olho. */
 export function buildRifle(kit: Kit): THREE.Group {
@@ -454,7 +459,7 @@ export function buildRifle(kit: Kit): THREE.Group {
       tube(0.021, 1.02, -0.1, 0.98, 0.017), tube(0.031, 0.17, -0.1, 1.53), tube(0.036, 0.02, -0.1, 1.46), tube(0.036, 0.02, -0.1, 1.55),
       box(0.05, 0.062, 0.44, 0, -0.105, 0.27), box(0.026, 0.02, 0.4, 0, -0.066, 0.27),
       new THREE.CylinderGeometry(0.008, 0.008, 0.09, 8).rotateZ(1.1).translate(-0.06, -0.115, 0.14), new THREE.SphereGeometry(0.016, 10, 8).translate(-0.102, -0.137, 0.14),
-      new THREE.TorusGeometry(0.03, 0.005, 6, 14, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2).translate(0, -0.175, 0.19), box(0.006, 0.03, 0.008, 0, -0.18, 0.19),
+      new THREE.TorusGeometry(0.036, 0.0045, 6, 14, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2).translate(0, -0.15, 0.172), box(0.006, 0.034, 0.008, 0, -0.163, 0.17),
       box(0.034, 0.1, 0.075, 0, -0.18, 0.3),
       // Pés dobrados ao longo do cano.
       ...[-1, 1].map((s) => strut(new THREE.Vector3(s * 0.02, -0.135, 0.8), new THREE.Vector3(s * 0.028, -0.14, 1.08), 0.013)),
@@ -470,11 +475,13 @@ export function buildRifle(kit: Kit): THREE.Group {
   // Coronha de madeira com apoio de rosto e fita enrolada.
   add(
     merge([
-      shape([[-0.34, -0.09], [-0.34, -0.24], [-0.31, -0.245], [-0.06, -0.19], [0.05, -0.18], [0.075, -0.27], [0.13, -0.262], [0.13, -0.15], [0.66, -0.15], [0.7, -0.128], [0.7, -0.112], [0.02, -0.112], [-0.08, -0.13], [-0.13, -0.085]], 0.05),
+      shape([[-0.25, -0.09], [-0.25, -0.235], [-0.225, -0.24], [-0.06, -0.178], [0.03, -0.163], [0.13, -0.15], [0.66, -0.15], [0.7, -0.128], [0.7, -0.112], [0.02, -0.112], [-0.08, -0.13], [-0.13, -0.085]], 0.046),
+      // Cabo separado, inclinado para trás, da grossura de uma mão fechada.
+      shape([[0.055, -0.14], [0.044, -0.19], [0.006, -0.282], [0.014, -0.292], [0.056, -0.296], [0.066, -0.288], [0.094, -0.21], [0.118, -0.172], [0.14, -0.14]], 0.034),
     ]),
     new THREE.MeshStandardMaterial({ ...kit.paint, color: 0x6a4526, roughness: 0.62, bumpScale: 0.3 }),
   );
-  add(merge([box(0.052, 0.17, 0.022, 0, -0.166, -0.345), box(0.056, 0.05, 0.13, 0, -0.092, -0.21)]), kit.rubber);
-  add(merge([0.5, 0.53, 0.56, 0.6].map((z) => box(0.058, 0.048, 0.026, 0, -0.133, z))), kit.bandage);
+  add(merge([box(0.05, 0.166, 0.022, 0, -0.163, -0.255), box(0.054, 0.05, 0.12, 0, -0.092, -0.165)]), kit.rubber);
+  add(merge([0.52, 0.55, 0.58, 0.62].map((z) => box(0.058, 0.048, 0.026, 0, -0.133, z))), kit.bandage);
   return rifle;
 }

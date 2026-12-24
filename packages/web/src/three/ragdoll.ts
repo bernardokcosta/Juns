@@ -38,6 +38,8 @@ export interface Solid extends Block {
 
 const H = 1 / 120;
 const GRAVITY = 15;
+/** Nenhum tranco joga um ponto mais depressa do que isto, em metros por segundo. */
+const TOP_SPEED = 13;
 
 export class Ragdoll {
   readonly at: THREE.Vector3[] = [];
@@ -94,6 +96,11 @@ export class Ragdoll {
     for (const p of only) this.push(p, [x, y, z]);
   }
 
+  /** Empurrão contínuo, em metros por segundo ao quadrado: igual em qualquer taxa de quadros. */
+  drive(x: number, y: number, z: number, dt: number): void {
+    this.shove(x * dt, y * dt, z * dt);
+  }
+
   step(dt: number): void {
     this.impact = 0;
     if (this.asleep && this.pins.size === 0) return;
@@ -121,9 +128,11 @@ export class Ragdoll {
     }
     at.forEach((p, i) => {
       const w = was[i]!;
-      const vx = (p.x - w.x) * 0.997;
-      const vy = (p.y - w.y) * 0.997;
-      const vz = (p.z - w.z) * 0.997;
+      const far = Math.hypot(p.x - w.x, p.y - w.y, p.z - w.z);
+      const keep = 0.997 * Math.min(1, (TOP_SPEED * H) / Math.max(far, 1e-9));
+      const vx = (p.x - w.x) * keep;
+      const vy = (p.y - w.y) * keep;
+      const vz = (p.z - w.z) * keep;
       w.copy(p);
       p.set(p.x + vx, p.y + vy - GRAVITY * H * H, p.z + vz);
       fastest = Math.max(fastest, Math.hypot(vx, vy, vz) / H);

@@ -149,7 +149,7 @@ packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
   src/three/        view.ts (renderização), quality.ts (níveis gráficos) e uma arena por minijogo
                     person.ts, outfits.ts, gear.ts e ragdoll.ts: corpo, roupas, equipamento e quedas
   src/components/   menu, vestiário, escolha dos minijogos, sala, ajustes, sorteio e telas
-  tools/            wardrobeSheet.ts: tira as fotos das peças do vestiário
+  tools/            wardrobeSheet.ts: fotos das peças do vestiário; lab.ts: bonecos e cenas quadro a quadro
 scripts/          pack-plugin.mjs: monta o pacote do Veyvox
 ```
 

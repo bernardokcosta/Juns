@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { COLORS, TONES, type Look } from '../game/look';
-import { bootsGeometry, clothes, clothesGeometry, handsGeometry, headGeometry, HEAD_BONE_Y, HEAD_Y, patchGeometry, shellGeometry, type Build, type Glove, type Rig } from './body';
+import { bootsGeometry, clothes, clothesGeometry, collarGeometry, handsGeometry, headGeometry, HEAD_BONE_Y, HEAD_Y, patchGeometry, shellGeometry, type Bareness, type Build, type Glove, type Grip, type Rig } from './body';
 import { gearParts, HATS, MASKS, type GearInk } from './gear';
 import { box, merge, type Kit } from './kit';
 import type { Field } from './sdf';
-import { EXTRAS, FACE, facePattern, grime, OUTFITS, PATTERN, patternOf, type Pattern } from './outfits';
+import { EXTRAS, FACE, facePattern, grime, OUTFITS, over, padOf, PATTERN, patternOf, type Pattern } from './outfits';
 import { backPrint } from './textures';
 
 const GLOVES: readonly Glove[] = ['bare', 'work', 'long', 'cut'];
@@ -29,7 +29,11 @@ vec4 cutFrom(sampler2D map, vec3 rest, float ahead) {
   return mix(texture2D(map, vec2(1.0 - uv.x * 0.5, uv.y)), texture2D(map, vec2(uv.x * 0.5, uv.y)), ahead);
 }
 float reliefAt(vec3 rest, float ahead) {
-  return cutFrom(uPaint, rest, ahead).b * uWindow.w + texture2D(uWeave, vec2(rest.x + rest.z * 0.8, rest.y) * 9.0).r * 0.0011;
+  vec3 ink = cutFrom(uPaint, rest, ahead).rgb;
+  // Pele tem poro, não trama.
+  float skin = min(ink.r, ink.g);
+  vec2 at = vec2(rest.x + rest.z * 0.8, rest.y);
+  return ink.b * uWindow.w + mix(texture2D(uWeave, at * 9.0).r * 0.0011, texture2D(uWeave, at * 23.0 + rest.z).g * 0.00022, skin);
 }
 `;
 
@@ -55,12 +59,25 @@ export function patternMaterial(kit: Kit, pattern: Pattern, window: { width: num
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
-        float ahead = smoothstep(-0.16, 0.16, vRestN.z);
+        // Frente ou costas pelo lugar no corpo, e só na emenda pela inclinação: no alto dos ombros tudo aponta para cima.
+        float ahead = smoothstep(-0.16, 0.16, vRestN.z * 0.6 + (vRest.z + 0.018) * 9.0);
         vec3 ink = cutFrom(uPaint, vRest, ahead).rgb;
         vec3 tint = mix(mix(vec3(1.0), uMain, ink.r * (1.0 - ink.g)), uTrim, ink.g * (1.0 - ink.r));
-        tint = mix(tint, uSkin, ink.r * ink.g);
+        float bare = ink.r * ink.g;
+        tint = mix(tint, uSkin, bare);
         diffuseColor.rgb *= cutFrom(uTone, vRest, ahead).rgb * tint * (1.0 - uChar * 0.93);`,
-      );
+      )
+      .replace(
+        '#include <lights_fragment_begin>',
+        /* glsl */ `
+        {
+          // Contorno: o pano pega luz na penugem e a pele fica avermelhada onde é fina.
+          float grazing = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+          material.diffuseColor *= mix(vec3(1.0 + 0.55 * grazing), vec3(1.0 + 0.3 * grazing, 1.0 - 0.18 * grazing, 1.0 - 0.28 * grazing), bare);
+        }
+        #include <lights_fragment_begin>`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.56, bare);');
     if (coarse) return;
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_maps>',
@@ -81,13 +98,18 @@ export function patternMaterial(kit: Kit, pattern: Pattern, window: { width: num
 }
 
 export interface Dressed {
+  /** Troca a pose das mãos: agarradas em um cabo, no gatilho, espalmadas. */
+  grip(left: Grip, right: Grip): void;
   /** Escurece tudo, de 0 a 1. */
   char(k: number): void;
   dispose(): void;
 }
 
-const EYEBALLS = merge([-1, 1].map((s) => new THREE.SphereGeometry(0.0135, 14, 10).translate(s * 0.031, 0.0005, 0.0775)));
-const PUPILS = merge([-1, 1].map((s) => new THREE.SphereGeometry(0.0062, 10, 8).scale(1, 1, 0.4).translate(s * 0.031, 0.0005, 0.0897)));
+const onEyes = (make: () => THREE.BufferGeometry) => merge([-1, 1].map((s) => make().translate(s * 0.031, -0.0002, 0.0738)));
+const EYEBALLS = onEyes(() => new THREE.SphereGeometry(0.0128, 18, 12));
+const IRISES = onEyes(() => new THREE.SphereGeometry(0.013, 16, 6, 0, Math.PI * 2, 0, 0.44).rotateX(Math.PI / 2));
+const PUPILS = onEyes(() => new THREE.SphereGeometry(0.0132, 12, 4, 0, Math.PI * 2, 0, 0.2).rotateX(Math.PI / 2));
+
 const prints = new Map<string, THREE.CanvasTexture | null>();
 
 /** Veste o esqueleto com a aparência escolhida. */
@@ -120,13 +142,14 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   cloth.uniforms.uSkin.value.set(TONES[look.tone]!).multiplyScalar(1.5);
   mine.push(cloth.material);
   wear(clothesGeometry(outfit.cut, build, coarse), cloth.material);
+  if (outfit.cut.neck !== 'none') wear(collarGeometry(outfit.cut, coarse), cloth.material);
 
   const inks = {
     leather: () => own(0x54402f, { roughness: 0.62, bumpMap: kit.paint.bumpMap, bumpScale: 0.5 }),
     steel: () => own(0x9b9c98, { roughness: 0.42, metalness: 0.85 }),
     black: () => own(0x23221f, { roughness: 0.6 }),
     main: () => own(color('main'), { roughness: 0.9, bumpMap: kit.weave, bumpScale: 0.9 }),
-    trim: () => own(new THREE.Color(color('trim')).multiplyScalar(1.12), { roughness: look.outfit === 2 ? 0.5 : 0.86, bumpMap: kit.weave, bumpScale: look.outfit === 2 ? 0.25 : 1 }),
+    trim: () => own(new THREE.Color(color('trim')).multiplyScalar(1.12), { roughness: look.outfit === 2 ? 0.62 : 0.86, bumpMap: look.outfit === 2 ? kit.paint.bumpMap : kit.weave, bumpScale: look.outfit === 2 ? 0.9 : 1 }),
     canvas: () => own(0xa09881, { roughness: 1, bumpMap: kit.weave, bumpScale: 1.2 }),
   };
   // Avental e colete são grossos: o que vai por cima deles passa mais à frente.
@@ -134,7 +157,9 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   for (const [list, bloody, out] of [[outfit.shells, look.outfit === 2 ? 1 : 0, 0], [look.extra === TANK ? [] : EXTRAS[look.extra]!, 0, lift]] as const) {
     for (const s of list) {
       const field: Field = out ? (x, y, z) => s.field(x, y, z - Math.sign(z) * Math.min(Math.abs(z), out)) : s.field;
-      const geometry = shellGeometry(out ? `${s.key}+${out}` : s.key, field, s.min, [s.max[0], s.max[1], s.max[2] + out], build, coarse, s.size);
+      const pad = padOf(outfit.cut);
+      const room = (v: readonly [number, number, number], sign: number) => [v[0] + sign * pad, v[1], v[2] + sign * (pad + out)] as const;
+      const geometry = over(outfit.cut, () => shellGeometry(`${s.key}+${out}+${pad}`, field, room(s.min, -1), room(s.max, 1), build, coarse, s.size));
       grime(geometry, bloody);
       wear(geometry, inks[s.ink](), (s.size ?? 1) > 0.0095);
     }
@@ -151,16 +176,19 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   const hat = HATS[look.hat]!;
   const kind = GLOVES[look.gloves]!;
   const flesh = new THREE.Color(TONES[look.tone]!);
-  wear(
-    handsGeometry(kind, outfit.cut.sleeve === 'long', coarse),
-    kind === 'bare' ? own(flesh, { roughness: 0.6 }) : own(color('gloveColor'), { roughness: kind === 'long' ? 0.38 : 0.8, bumpMap: kind === 'long' ? null : kit.weave, bumpScale: 0.7 }),
-    false,
-  );
+  const pieces: { glove: Glove; mesh: THREE.SkinnedMesh }[] = [];
+  const hand = (glove: Glove, material: THREE.Material) => pieces.push({ glove, mesh: wear(handsGeometry(glove, outfit.cut, build, coarse), material, false) });
+  // Luva de dedos cortados: a mão nua aparece por baixo.
+  if (kind === 'bare' || kind === 'cut') hand('bare', own(flesh, { roughness: 0.58 }));
+  if (kind !== 'bare') {
+    hand(kind, own(color('gloveColor'), { roughness: kind === 'long' ? 0.4 : 0.78, bumpMap: kind === 'long' ? kit.paint.bumpMap : kit.weave, bumpScale: kind === 'long' ? 0.25 : 0.7 }));
+  }
   const covered = mask.covers || hat.covers;
+  const shown: Bareness = covered ? 'neck' : (mask.skin ?? 'full');
   const face = patternMaterial(kit, facePattern(), FACE, 0.0016, coarse, 0.6);
   face.uniforms.uSkin.value.copy(flesh).multiplyScalar(1.42);
   mine.push(face.material);
-  wear(headGeometry(coarse), face.material, !covered);
+  wear(headGeometry(shown, coarse), face.material, !covered);
 
   // ── Costas ──────────────────────────────────────────────────────────────
   const key = `${look.print}:${look.print === 0 || look.print === 4 ? badge.number : 0}`;
@@ -168,10 +196,10 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   const print = prints.get(key);
   if (print) {
     const base = clothes({ ...outfit.cut, folds: 0 });
-    const over = outfit.shells.filter((s) => s.key === 'vest' || s.key === 'straps');
-    const field = (x: number, y: number, z: number) => over.reduce((d, s) => Math.min(d, s.field(x, y, z)), base(x, y, z)) - 0.0045;
+    const above = outfit.shells.filter((s) => s.key === 'vest' || s.key === 'straps');
+    const field = (x: number, y: number, z: number) => above.reduce((d, s) => Math.min(d, s.field(x, y, z)), base(x, y, z)) - 0.0045;
     wear(
-      patchGeometry(`${look.outfit}`, field, build, false, 0.1, 1.285),
+      over(outfit.cut, () => patchGeometry(`${look.outfit}`, field, build, false, 0.1, 1.275)),
       own(new THREE.Color(badge.color).lerp(new THREE.Color(0xe8e0cc), 0.55), { map: print, transparent: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }),
       false,
     );
@@ -206,10 +234,15 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   if (!hat.covers) place('mask', look.mask, color('maskColor'), look.mask === 1 || look.mask === 8 ? 1.05 : 1);
   // Máscara mais larga pede um chapéu um pouco maior.
   place('hat', look.hat, color('hatColor'), hat.covers ? 1 : mask.bulk);
-  if (!covered) top.add(new THREE.Mesh(EYEBALLS, kit.eye), new THREE.Mesh(PUPILS, kit.black));
+  if (!covered) {
+    top.add(new THREE.Mesh(EYEBALLS, kit.eye), new THREE.Mesh(IRISES, kit.iris), new THREE.Mesh(PUPILS, kit.black));
+  }
 
   const clean = mine.map((m) => m.color.clone());
   return {
+    grip: (left, right) => {
+      for (const { glove, mesh } of pieces) mesh.geometry = handsGeometry(glove, outfit.cut, build, coarse, left, right);
+    },
     char: (k) => {
       for (const u of [cloth.uniforms, face.uniforms]) u.uChar.value = k;
       mine.forEach((m, i) => {

@@ -115,10 +115,17 @@ export class GameView {
     this.prepared.set(scene, false);
     // O programa depende de para onde se desenha: tem de ser o mesmo alvo do quadro de verdade.
     this.renderer.setRenderTarget(this.composer.readBuffer);
-    const compiled = this.renderer.compileAsync(scene, this.camera);
+    this.renderer.compile(scene, this.camera);
     this.renderer.setRenderTarget(null);
-    const late = new Promise((resolve) => setTimeout(resolve, PREPARE_LIMIT));
-    void Promise.race([compiled, late]).finally(() => this.prepared.set(scene, true));
+    // `compileAsync` quebra se uma roupa é descartada antes de ficar pronta, e a tela ficaria presa
+    // até o limite. Aqui a pergunta é aos programas que ainda existem.
+    const limit = performance.now() + PREPARE_LIMIT;
+    const check = () => {
+      const programs = (this.renderer.info.programs ?? []) as unknown as { isReady(): boolean }[];
+      if (performance.now() > limit || programs.every((p) => p.isReady())) this.prepared.set(scene, true);
+      else setTimeout(check, 10);
+    };
+    check();
   }
 
   get quality(): Quality {
@@ -151,7 +158,8 @@ export class GameView {
   /** Troca para o cenário do minijogo desta sessão e monta as pessoas. */
   reset(session: PlaySession, menu: boolean): void {
     this.arena = this.arenaOf(session.minigame);
-    this.scenePass.scene = this.arena.scene;
+    // Com o vestiário aberto, a partida do fundo pode recomeçar, mas não toma a tela.
+    if (!this.dressing) this.scenePass.scene = this.arena.scene;
     this.inMenu = this.arena.menu = menu;
     this.arena.reset(session);
     this.arena.snapCamera();
@@ -234,7 +242,14 @@ export class GameView {
     u.flash!.value = shown.flash * this.shared.calm;
     u.danger!.value = shown.danger;
     if (this.quality === 'low') this.renderer.shadowMap.needsUpdate = ++this.frames % 2 === 0;
-    if (!this.prepared.get(shown.scene)) return;
+    if (!this.prepared.get(shown.scene)) {
+      // O vestiário abre escuro: o último quadro do jogo mostraria outra pessoa no lugar da sua.
+      if (shown === this.wardrobe) {
+        this.renderer.clear();
+        shown.snapCamera();
+      }
+      return;
+    }
     this.composer.render(dt);
     if (!document.hidden && this.pacer?.frame(dt)) {
       this.rung = this.pacer.rung;

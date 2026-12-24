@@ -36,6 +36,10 @@ Comandos e estrutura: `README.md`.
 - **Aparência** (`game/look.ts`) é uma lista curta de números, validada por `readLook`. Peça nova entra **no fim**
   da lista dela, senão muda a roupa de quem já salvou, e pede `PROTOCOL` novo. Depois gere de novo
   `assets/wardrobe.webp` com `tools/wardrobeSheet.ts`, no navegador com `pnpm dev` aberto.
+- **Força aplicada a cada quadro depende de `dt`.** Há monitor de 300 Hz: empurrão fixo por quadro fez o corpo voar.
+  Use `Ragdoll.drive`, e `shove` só uma vez. `towerFall.test.ts` cobre a queda de 24 a 500 Hz.
+- **Mãos:** `Person.hold` escolhe a pose dos dedos e `grasp` agarra; o que a cena usa entra em `prepare`.
+- **Mexeu em boneco, roupa ou cena? Fotografe** com `tools/lab.ts`, de frente e de costas, nos três portes.
 - **Nada surge nem some de repente.** Porta abre, peça sai pela cortina, corpo cai com `ragdoll.ts`. Confira de
   perto se algo atravessa parede, roupa ou cenário.
 - **Nada de `fetch` em `packages/web`.** O iframe de jogos do Veyvox usa `connect-src 'none'`: carregar GLB,

@@ -4,6 +4,7 @@ import type { PlaySession } from '../game/session';
 import { Arena, ease, type Beat, type Shared } from './arena';
 import { BELT_Y, buildHall, CRATE_Z, Lanes, MID, MOUTH_Z, PIT_Y, RAMP } from './furnace';
 import { Items, type Placed } from './items';
+import { HAUL, haulAt, type Person } from './person';
 import type { Quality } from './quality';
 
 const { BELT, GATE, MAX_ERRORS, SPACING } = TRIAGEM;
@@ -12,11 +13,11 @@ const FLAME = new THREE.Color(1, 0.42, 0.09);
 const HOT = new THREE.Color(1, 0.75, 0.32);
 const SMOKE = new THREE.Color(0.035, 0.032, 0.03);
 
-/** Roteiro da morte, em segundos: a corrente estica, derruba, arrasta até a boca e recolhe no fogo. */
-const YANK = 0.4;
-const LIFT = 0.95;
-const OVER = 1.4;
+/** A corrente começa a recolher, e o alçapão bate atrás de quem caiu. */
+const YANK = HAUL.yanks[0]!;
 const GONE = 2.7;
+/** Beirada da carcaça onde as mãos se agarram: distância do meio da esteira e altura. */
+const RIM = { x: -0.635, y: BELT_Y + 0.115 } as const;
 /** Inclinação da rampa. */
 const SLOPE = Math.atan2(BELT_Y - RAMP.low, RAMP.to - RAMP.from);
 /** Do fim da rampa ao fundo da caixa, em metros de esteira. */
@@ -41,7 +42,7 @@ interface Doomed {
   index: number;
   t: number;
   from: THREE.Vector3;
-  neck: THREE.Vector3;
+  yaw: number;
 }
 
 /** O incinerador da Triagem: uma esteira por pessoa, vista por trás de quem joga. */
@@ -118,6 +119,7 @@ export class FurnaceArena extends Arena {
     this.swallowed.clear();
     this.build(session.roster.length);
     super.reset(session);
+    for (const v of this.people) v.person.prepare(['rest', 'fist'], ['flat', 'flat']);
   }
 
   private flames(x: number, count: number, power: number): void {
@@ -194,7 +196,8 @@ export class FurnaceArena extends Arena {
     const v = this.people[index];
     if (!v || v.mode !== 'alive') return;
     v.mode = 'victim';
-    this.doomed.push({ index, t: 0, from: v.person.root.position.clone(), neck: new THREE.Vector3() });
+    this.doomed.push({ index, t: 0, from: v.person.root.position.clone(), yaw: v.person.root.rotation.y });
+    v.person.hold('flat', 'flat');
     // Nada de novo entra na esteira; o que já saiu da parede segue até o fim.
     this.lastItem.set(index, Math.floor((itemZ(state, 0) - MOUTH_Z + 0.5) / SPACING));
   }
@@ -298,60 +301,37 @@ export class FurnaceArena extends Arena {
       const { t } = d;
       const x = laneX(d.index, this.count);
       const loud = d.index === this.you ? 1 : 0.5;
-      const pose = { speed: 0, holding: true, fear: 1, lunging: false, tired: false, stunned: false } as const;
-      if (this.beat('yank', before, t, YANK)) {
-        this.shake = Math.max(this.shake, 0.8 * loud);
-        person.neck(d.neck);
-        this.spray(d.neck, 14, [1.6, 1.2, 0], 1);
-        this.stainFloor(d.from.x + 0.1, d.from.z, 0.8);
-        const doll = person.fall(1.2, 0.6, 0);
-        doll.fight = 1;
-        // Beirada da carcaça: o corpo raspa por cima dela, e o poço não tem chão.
-        const [inX, inZ, skin] = [BELT.halfX - 0.02, (GATE.to - GATE.from) / 2 + 0.02, BELT.halfX + 0.22];
-        doll.floorAt = (px, pz) => {
-          const [dx, dz] = [Math.abs(px - x), Math.abs(pz - MID)];
-          if (dx < inX && dz < inZ) return PIT_Y - 2.4;
-          return dx < skin && dz < inZ + 0.2 ? BELT_Y + 0.08 : 0;
-        };
+      for (const at of HAUL.yanks) {
+        if (!this.beat('yank', before, t, at)) continue;
+        this.shake = Math.max(this.shake, (at === YANK ? 0.8 : 0.6) * loud);
+        this.spray(person.neck(new THREE.Vector3()), at === YANK ? 14 : 8, [1.4, 1, 0], 0.9);
+        this.puff(person.root.position.x, d.from.z, 5, 1.2);
       }
-      if (this.beat('drop', before, t, OVER)) this.shake = Math.max(this.shake, 0.6 * loud);
-      if (this.beat('roast', before, t, OVER + 0.16)) {
+      if (this.beat('drop', before, t, HAUL.over)) this.shake = Math.max(this.shake, 0.6 * loud);
+      if (this.beat('roast', before, t, HAUL.over + 0.42)) {
         this.shake = Math.max(this.shake, loud);
         this.flash = Math.max(this.flash, 0.45 * loud);
         this.flames(x, 80, 1.9);
         this.smoke(x, 14);
       }
       if (t > YANK && t < GONE) this.lanes.hold(d.index, ease((t - YANK) / 0.3));
-      if (t < YANK) {
-        // Sente o tranco vindo: cai de joelhos, mãos na coleira.
-        person.root.position.copy(d.from);
-        person.update(dt, { ...pose, action: 'kneel' });
-      } else if (t < GONE) {
-        const doll = person.doll ?? person.fall();
-        // O pescoço vai primeiro: rente ao chão, por cima da beirada e para dentro.
-        const rim = new THREE.Vector3(x - BELT.halfX - 0.42, BELT_Y + 0.32, MID + 0.1);
-        const over = new THREE.Vector3(x - 0.05, BELT_Y + 0.42, MID);
-        const at = new THREE.Vector3();
-        if (t < LIFT) at.lerpVectors(d.neck, rim, ease((t - YANK) / (LIFT - YANK)));
-        else if (t < OVER) at.lerpVectors(rim, over, ease((t - LIFT) / (OVER - LIFT)));
-        else {
-          const k = (t - OVER) / (GONE - OVER);
-          // Trava um instante na boca, e então a corrente recolhe de vez.
-          at.set(over.x, over.y - ease(k * 1.5) * 0.55 - Math.max(0, k - 0.3) ** 1.6 * 5.4, over.z);
-          at.x += (Math.random() - 0.5) * 0.05;
-          at.z += (Math.random() - 0.5) * 0.05;
-        }
-        doll.pins.set('neck', at);
-        const burning = Math.max(0, (t - OVER) / (GONE - OVER));
-        doll.fight = t < OVER ? 1 : Math.max(0, 1.3 - burning * 1.6);
-        person.update(dt, { ...pose, action: 'hang' });
-        person.char(Math.min(1, burning * 1.5));
-        if (t < LIFT && Math.random() < dt * 30) this.stainFloor(at.x - 0.2 + Math.random() * 0.2, d.from.z + (Math.random() - 0.5) * 0.3, 0.2 + Math.random() * 0.3);
-        if (t > OVER) {
+      if (t < GONE) {
+        const settled = ease(t / 0.3);
+        const { root } = person;
+        // Sai de onde estava, vira de frente para a boca e segue o roteiro.
+        root.position.set(THREE.MathUtils.lerp(d.from.x, x + haulAt(t, HAUL.x), settled), 0, THREE.MathUtils.lerp(d.from.z, MID, settled));
+        root.rotation.set(0, THREE.MathUtils.lerp(d.yaw, Math.PI / 2, settled), 0);
+        person.update(dt, { speed: 0, action: 'haul', pull: t, holding: false, fear: 1, lunging: false, tired: false, stunned: false });
+        this.cling(person, x, t);
+        const burning = Math.max(0, (t - HAUL.over - 0.3) / (GONE - HAUL.over - 0.5));
+        person.char(Math.min(1, burning * 1.3));
+        if (t > HAUL.over + 0.2) {
           this.lanes.feed(d.index, 1.25);
           if (Math.random() < dt * 60) this.flames(x, 4, 1.5);
           if (Math.random() < dt * 14) this.smoke(x, 1);
         }
+        root.updateMatrixWorld(true);
+        this.lanes.chain(d.index, person.neck(new THREE.Vector3()));
       } else if (v.mode !== 'gone') {
         v.mode = 'gone';
         person.root.visible = v.shadow.visible = false;
@@ -359,9 +339,27 @@ export class FurnaceArena extends Arena {
         this.shake = Math.max(this.shake, 0.5 * loud);
         this.burst(new THREE.Vector3(x, BELT_Y, MID), 26, HOT, 5);
       }
-      v.shadow.visible = t < YANK;
+      v.shadow.visible = t < HAUL.slip.L;
+      v.shadow.position.set(person.root.position.x, 0.012, person.root.position.z);
     }
     this.doomed = this.doomed.filter((d) => d.t < GONE + 0.3);
+  }
+
+  /** Mãos na beirada da carcaça até escaparem, uma de cada vez; a esquerda ainda pega a borda de dentro ao passar. */
+  private cling(person: Person, x: number, t: number): void {
+    const ahead = new THREE.Vector3(1, 0, 0);
+    for (const [side, z] of [['L', -0.3], ['R', 0.24]] as const) {
+      const slip = HAUL.slip[side];
+      const inward = new THREE.Vector3(0, 0, -Math.sign(z));
+      const first = ease((t - 0.34) / 0.16) * (1 - ease((t - slip) / 0.12));
+      // Os dedos arrastam um pouco a cada tranco.
+      const drag = 0.05 * ease((t - 0.8) / 0.12) + 0.05 * ease((t - 1.14) / 0.1);
+      if (first > 0) person.grasp(side, new THREE.Vector3(x + RIM.x + drag, RIM.y, MID + z), inward, ahead, first);
+      else if (side === 'L') {
+        const last = ease((t - 1.62) / 0.14) * (1 - ease((t - 2.04) / 0.1));
+        if (last > 0) person.grasp(side, new THREE.Vector3(x - BELT.halfX - 0.05, RIM.y, MID - 0.34), new THREE.Vector3(1, 0, 0.3), new THREE.Vector3(-0.3, 0, -1), last);
+      }
+    }
   }
 
   private updatePeople(session: PlaySession, dt: number): void {
@@ -397,7 +395,10 @@ export class FurnaceArena extends Arena {
           tired: false,
           stunned: false,
         });
-        if (!won || this.doomed.length > 0) v.person.reach('R', this.lanes.grip(i, new THREE.Vector3()));
+        const working = !won || this.doomed.length > 0;
+        v.person.hold('rest', working ? 'fist' : 'rest');
+        // A empunhadura é uma barra atravessada: palma para baixo, polegar para dentro.
+        if (working) v.person.grasp('R', this.lanes.grip(i, new THREE.Vector3()), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0.25 - this.lanes.pulled(i) * 0.6, 0));
         if (session.roster[i]?.you && !this.menu && !won) {
           this.youRing.visible = true;
           this.youRing.position.set(root.position.x, 0.02, root.position.z);

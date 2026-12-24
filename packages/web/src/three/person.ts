@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { Look } from '../game/look';
-import { ARM, buildRig, NECK_Y, type BoneName, type Rig } from './body';
+import { ARM, buildRig, NECK_Y, type BoneName, type Grip, type Rig } from './body';
 import { dress, type Dressed } from './dress';
 import type { Kit } from './kit';
 import { pointBone, Ragdoll, restOf } from './ragdoll';
 
-export type PersonAction = 'free' | 'kneel' | 'hang' | 'grind' | 'won' | 'aim' | 'lever' | 'kick' | 'climb';
+export type PersonAction = 'free' | 'kneel' | 'hang' | 'grind' | 'won' | 'aim' | 'lever' | 'kick' | 'climb' | 'haul';
 
 export interface PersonPose {
   speed: number;
@@ -21,7 +21,7 @@ export interface PersonPose {
   low?: number;
   /** Mergulho: de 0 a 1 no ar, de 1 a 2 no chão até se levantar. */
   dive?: number;
-  /** 0 a 1: o quanto a alavanca está puxada, ou o andamento do chute e da subida. */
+  /** 0 a 1: o quanto a alavanca está puxada, ou o andamento do chute e da subida. No puxão da fornalha, segundos. */
   pull?: number;
 }
 
@@ -29,9 +29,26 @@ export interface PersonPose {
 export const PERSON_SCALE = 1.14;
 
 type Turn = [number, number, number];
+type Frames = readonly (readonly [number, number])[];
+
+/**
+ * Puxão pelo pescoço para dentro da fornalha, em segundos: o tranco, a resistência com as mãos na
+ * beirada, dois trancos que vencem a força, a dobra por cima da borda e a descida de cabeça.
+ */
+export const HAUL = {
+  yanks: [0.3, 0.8, 1.16],
+  /** Quando cada mão perde a borda. */
+  slip: { R: 1.24, L: 1.42 },
+  over: 1.5,
+  /** Distância do quadril até o meio da esteira e altura dele, em metros. */
+  x: [[0, -1.05], [0.26, -1.08], [0.38, -0.98], [0.62, -1.16], [0.78, -1.15], [0.88, -1.02], [1.02, -1.08], [1.14, -1.07], [1.26, -0.92], [1.42, -0.78], [1.62, -0.6], [1.86, -0.42], [2.08, -0.2], [2.5, -0.08]] as Frames,
+  y: [[0, 1.05], [0.26, 1.03], [0.38, 1.0], [0.62, 0.91], [0.78, 0.9], [0.88, 0.94], [1.02, 0.9], [1.14, 0.91], [1.26, 1.0], [1.42, 1.2], [1.62, 1.29], [1.86, 1.22], [2.04, 0.92], [2.26, 0.15], [2.5, -1.05], [2.7, -1.9]] as Frames,
+  lie: [[0, 0.05], [0.26, -0.04], [0.38, 0.42], [0.62, 0.02], [0.78, 0.02], [0.88, 0.45], [1.02, 0.18], [1.14, 0.2], [1.26, 0.75], [1.42, 1.3], [1.62, 1.72], [1.86, 2.3], [2.08, 2.78], [2.5, 3.0]] as Frames,
+};
+export const haulAt = (t: number, frames: Frames) => key(t, frames);
 
 /** Valor de uma curva de quadros-chave, com passagem macia. */
-function key(at: number, frames: readonly (readonly [number, number])[]): number {
+function key(at: number, frames: Frames): number {
   let before = frames[0]!;
   for (const frame of frames) {
     if (at <= frame[0]) {
@@ -68,6 +85,22 @@ export class Person {
   playLunge(): void {
     this.lungeT = 0;
   }
+
+  /** Continua do ponto em que outra pessoa estava: trocar de roupa não recomeça a pose. */
+  continueFrom(other: Person): void {
+    this.time = other.time;
+    this.phase = other.phase;
+    this.root.position.copy(other.root.position);
+    this.root.quaternion.copy(other.root.quaternion);
+    for (const name of Object.keys(this.rig.bones) as BoneName[]) this.rig.bones[name].rotation.copy(other.rig.bones[name].rotation);
+    this.rig.root.position.copy(other.rig.root.position);
+  }
+
+  /** Entra direto na pose, sem passar pelos braços abertos em que o corpo é modelado. */
+  settle(pose: PersonPose): void {
+    this.update(2, pose);
+    this.tilt.x = this.tilt.z = this.tilt.vx = this.tilt.vz = 0;
+  }
   /** Empurrão em uma direção do mundo; sem direção, para trás. */
   playHit(x?: number, z?: number, power = 1): void {
     const yaw = this.root.rotation.y;
@@ -76,6 +109,22 @@ export class Person {
     this.tilt.vz += (dx * Math.sin(yaw) + dz * Math.cos(yaw)) * 6.5 * power;
     this.tilt.vx += (dx * Math.cos(yaw) - dz * Math.sin(yaw)) * 6.5 * power;
   }
+
+  /** Deixa prontas as poses de mão que a cena vai usar, para não travar na hora. */
+  prepare(...grips: readonly (readonly [Grip, Grip])[]): void {
+    const [left, right] = this.grips.split(':') as [Grip, Grip];
+    for (const [l, r] of grips) this.clothes.grip(l, r);
+    this.clothes.grip(left, right);
+  }
+
+  /** Pose dos dedos. Só troca a malha quando muda. */
+  hold(left: Grip, right: Grip): void {
+    const now = `${left}:${right}`;
+    if (now === this.grips) return;
+    this.grips = now;
+    this.clothes.grip(left, right);
+  }
+  private grips = 'rest:rest';
 
   /** Queima as roupas, de 0 a 1. */
   char(k: number): void {
@@ -96,6 +145,7 @@ export class Person {
       this.rig.root.position.set(0, this.hipsY, 0);
       for (const bone of Object.values(this.rig.bones)) bone.rotation.set(0, 0, 0);
     }
+    this.hold('rest', 'rest');
     this.rig.bones.head.scale.setScalar(1);
     this.char(0);
   }
@@ -123,15 +173,29 @@ export class Person {
     this.root.position.copy(at).sub(new THREE.Vector3(0, NECK_Y * PERSON_SCALE, 0).applyQuaternion(swing));
   }
 
-  /** Leva a mão fechada até um ponto do mundo. Chame depois de `update`. */
-  reach(side: 'L' | 'R', to: THREE.Vector3, weight = 1): void {
+  /**
+   * Agarra algo: `at` é o meio do que fica na palma, `thumb` a direção do lado do polegar (o eixo de um cabo)
+   * e `fingers` para onde os dedos apontam. Escolha antes a pose dos dedos com `hold`.
+   */
+  grasp(side: 'L' | 'R', at: THREE.Vector3, thumb: THREE.Vector3, fingers: THREE.Vector3, weight = 1): void {
+    const z = thumb.clone().normalize();
+    const y = fingers.clone().addScaledVector(z, -fingers.dot(z)).normalize().negate();
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z));
+    const grip = this.grips.split(':')[side === 'L' ? 0 : 1] as Grip;
+    const [deep, down] = grip === 'flat' ? [0.02, 0.062] : grip === 'cradle' ? [0.036, 0.078] : [0.029, 0.09];
+    const palm = new THREE.Vector3(side === 'L' ? -deep : deep, -down, 0).multiplyScalar(PERSON_SCALE).applyQuaternion(turn);
+    this.reach(side, at.clone().sub(palm), weight, turn);
+  }
+
+  /** Leva a mão até um ponto do mundo; com `turn`, o ponto é o pulso e a mão fica nesse giro. Chame depois de `update`. */
+  reach(side: 'L' | 'R', to: THREE.Vector3, weight = 1, turn?: THREE.Quaternion): void {
     if (this.doll || weight <= 0) return;
     const { bones } = this.rig;
     const [arm, fore, hand] = [bones[`arm${side}`], bones[`fore${side}`], bones[`hand${side}`]];
     this.root.updateMatrixWorld(true);
     const from = arm.getWorldPosition(new THREE.Vector3());
     const upper = ARM.upper * PERSON_SCALE;
-    const lower = (ARM.fore + ARM.grip) * PERSON_SCALE;
+    const lower = (ARM.fore + (turn ? 0 : ARM.grip)) * PERSON_SCALE;
     const line = to.clone().sub(from);
     const d = THREE.MathUtils.clamp(line.length(), 0.12, upper + lower - 0.004);
     line.normalize();
@@ -145,8 +209,16 @@ export class Person {
     const armQ = pointBone(chest, restOf(`arm${side}`), fore.position, elbow.clone().sub(from).normalize());
     const foreQ = pointBone(armQ, restOf(`fore${side}`), hand.position, from.clone().addScaledVector(line, d).sub(elbow).normalize());
     arm.quaternion.slerp(chest.invert().multiply(armQ), weight);
+    const wrist = new THREE.Quaternion();
+    if (turn) {
+      // O antebraço gira junto com a mão, para o pulso não torcer sozinho.
+      wrist.copy(foreQ).invert().multiply(turn);
+      const roll = 2 * Math.atan2(wrist.y, wrist.w);
+      foreQ.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(Math.sin(roll), Math.cos(roll)) * 0.6));
+      wrist.copy(foreQ).invert().multiply(turn);
+    }
     fore.quaternion.slerp(armQ.clone().invert().multiply(foreQ), weight);
-    hand.quaternion.slerp(new THREE.Quaternion(), weight);
+    hand.quaternion.slerp(wrist, weight);
   }
 
   update(dt: number, pose: PersonPose): void {
@@ -349,6 +421,35 @@ export class Person {
       neck = [-0.3, 0, 0];
       head = [-0.42 + heave * 0.05, Math.sin(t * 0.6) * 0.25, 0];
       drop = -0.1;
+    } else if (pose.action === 'haul') {
+      const u = pose.pull ?? 0;
+      const at = (...frames: (readonly [number, number])[]) => key(u, frames);
+      const kick = at([1.2, 0], [1.45, 1], [2.1, 0.8], [2.5, 0.25]);
+      const w = Math.sin(u * 21);
+      const v = Math.sin(u * 21 + 1.9);
+      // Pés plantados contra a carcaça enquanto resiste; no ar, as pernas batem.
+      const plant = 1 - kick;
+      legL = [plant * at([0, -0.15], [0.38, -0.5], [0.62, -0.85], [0.88, -0.75], [1.14, -0.88]) + kick * (0.05 + w * 0.6), 0, 0.1 + 0.08 * kick];
+      legR = [plant * at([0, -0.1], [0.38, 0.1], [0.62, -0.2], [0.88, 0.22], [1.14, -0.05]) + kick * (0.05 - w * 0.6), 0, -0.12 - 0.08 * kick];
+      shinL = [plant * at([0, 0.25], [0.62, 0.62], [1.14, 0.6]) + kick * (0.8 + v * 0.55), 0, 0];
+      shinR = [plant * at([0, 0.25], [0.38, 0.3], [0.62, 0.95], [0.88, 0.55], [1.14, 0.9]) + kick * (0.8 - v * 0.55), 0, 0];
+      footL = [plant * -0.1 + kick * 0.55, 0.1, 0];
+      footR = [plant * at([0, 0], [0.62, -0.35], [1.14, -0.4]) + kick * 0.55, -0.15, 0];
+      // Mãos na coleira no primeiro susto; soltas, vão atrás do pescoço.
+      const thrown = at([1.2, 0], [1.6, 1]);
+      armL = [-1.0 - 1.45 * thrown + w * 0.22 * thrown, 0, 0.42 - 0.1 * thrown];
+      armR = [-1.0 - 1.55 * thrown - v * 0.22 * thrown, 0, -0.42 + 0.1 * thrown];
+      foreL = [-2.1 + 1.6 * thrown, 0, -0.35 * (1 - thrown)];
+      foreR = [-2.1 + 1.6 * thrown, 0, 0.35 * (1 - thrown)];
+      const bend = at([0, 0.1], [0.26, 0.02], [0.38, 0.42], [0.62, 0.02], [0.78, 0], [0.88, 0.36], [1.02, 0.12], [1.14, 0.12], [1.26, 0.38], [1.62, 0.3], [1.9, 0.12], [2.3, 0]);
+      spine = [bend, 0.12 * Math.sin(u * 9) * plant, 0.05 * v * kick];
+      chest = [bend * 0.8, 0.1 * w * kick, 0];
+      // A coleira puxa o pescoço antes de tudo; entre os trancos a cabeça volta.
+      const drag = at([0, 0.05], [0.24, -0.15], [0.36, 0.62], [0.6, 0.3], [0.78, 0.22], [0.86, 0.66], [1.02, 0.34], [1.14, 0.3], [1.24, 0.66], [1.6, 0.3], [2.2, 0.15]);
+      neck = [drag, 0, 0.08 * Math.sin(u * 17)];
+      head = [drag * 0.5 - at([0.4, 0], [0.7, 0.55], [1.2, 0.2], [1.6, 0.35], [2.2, 0.2]), 0.16 * Math.sin(u * 13), 0];
+      drop = key(u, HAUL.y) / PERSON_SCALE - this.hipsY;
+      lie = key(u, HAUL.lie);
     } else if (pose.action === 'aim') {
       const settle = breath * 0.014;
       legL = [-0.42, 0.12, 0.13];
@@ -369,7 +470,7 @@ export class Person {
       drop = -0.06;
     }
 
-    let quick = pose.action === 'free' ? 18 : 24;
+    let quick = pose.action === 'free' ? 18 : pose.action === 'haul' ? 48 : 24;
     if (pose.dive !== undefined) {
       quick = 46;
       const u = pose.dive;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { head as bareHead, HEAD_Y } from './body';
+import { head as bareHead, HEAD_Y, type Bareness } from './body';
 import { box, merge } from './kit';
 import { ball, brick, limb, noise3, sculpt as carve, smax, smin, step, type Field, type Paint, type V } from './sdf';
 
@@ -12,8 +12,10 @@ export type Part = readonly [GearInk, THREE.BufferGeometry];
 export interface Gear {
   /** Quanto a cabeça cresce: o que vai por cima cresce junto. */
   bulk: number;
-  /** Esconde o rosto: a cabeça nua nem é desenhada. */
+  /** Esconde o rosto: olhos e cabeça nua nem são desenhados. */
   covers: boolean;
+  /** Pele que ainda aparece. Sem isto: só o pescoço se cobre o rosto, tudo se não cobre. */
+  skin?: Bareness;
   build(): Part[];
 }
 
@@ -26,10 +28,10 @@ const H: Field = (x, y, z) => bareHead(x, y + HEAD_Y, z);
 const smooth: Field = (x, y, z) => {
   const skull = ball(x, y, z, [0, 0.025, -0.012], [0.079, 0.099, 0.099]);
   const jaw = ball(x, y, z, [0, -0.045, 0.026], [0.06, 0.066, 0.07]);
-  const neck = limb(x, y, z, [0, -0.28, -0.02], [0, -0.1, -0.006], 0.058, 0.054);
-  // Volume das orelhas, para nada de pele furar o tecido.
-  const ears = ball(Math.abs(x), y, z, [0.081, -0.01, -0.012], [0.019, 0.037, 0.027]);
-  return smin(smin(smin(skull, jaw, 0.045), ears, 0.02), neck, 0.03);
+  const neck = limb(x, y, z, [0, -0.3, -0.036], [0, -0.1, -0.004], 0.0585, 0.0555);
+  // Orelhas amassadas sob o tecido: só um volume macio.
+  const ears = ball(Math.abs(x), y, z, [0.07, -0.008, -0.012], [0.02, 0.044, 0.036]);
+  return smin(smin(smin(skull, jaw, 0.045), ears, 0.045), neck, 0.03);
 };
 const cyl = (r: number, h: number, s = 22, r2 = r) => new THREE.CylinderGeometry(r2, r, h, s);
 const ring = (r: number, t: number, s = 26, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, 8, s, arc);
@@ -306,6 +308,7 @@ export const MASKS: readonly Gear[] = [
   {
     bulk: 1.03,
     covers: false,
+    skin: 'earless',
     build: () => {
       const wool: Field = (x, y, z) => {
         const d = smin(smooth(x, y, z) - 0.007, limb(x, y, z, [0, -0.045, 0.09], [0, -0.035, 0.1], 0.012, 0.011), 0.02) - Math.sin(y * 900) * 0.0004;
@@ -435,6 +438,7 @@ export const MASKS: readonly Gear[] = [
         d = smin(d, ball(ax, y, z, [0.018, -0.045, 0.05], [0.046, 0.05, 0.052]), 0.03);
         d = smin(d, limb(ax, y, z, [0.078, -0.02, 0.0], [0.05, -0.018, 0.076], 0.011, 0.013), 0.014);
         d = smin(d, limb(ax, y, z, [0.07, -0.05, 0.006], [0.028, -0.103, 0.068], 0.015, 0.017), 0.014);
+        d = smin(d, limb(x, y, z, [-0.024, -0.103, 0.07], [0.024, -0.103, 0.07], 0.0165, 0.0165), 0.012);
         d = smin(d, limb(ax, y, z, [0.012, 0.036, 0.1], [0.058, 0.034, 0.074], 0.011, 0.01), 0.012);
         d = smax(d, -ball(ax, y, z, [0.036, 0.004, 0.098], [0.0245, 0.022, 0.034]), 0.008);
         d = smax(d, -ball(ax, y, z, [0.006, -0.032, 0.106], [0.0085, 0.017, 0.022]), 0.004);
@@ -445,7 +449,8 @@ export const MASKS: readonly Gear[] = [
           d += 0.0036 * Math.max(0, Math.cos(a * 31)) ** 6;
           d += 0.005 * Math.exp(-(((y + 0.0725) / 0.0024) ** 2));
         }
-        return smin(d, limb(x, y, z, [0, -0.2, -0.02], [0, -0.09, -0.01], 0.054, 0.05), 0.02);
+        // A máscara acaba na base do crânio; dali para baixo é o pescoço de verdade.
+        return smin(d, ball(x, y, z, [0, -0.045, -0.03], [0.066, 0.055, 0.066]), 0.02);
       };
       const bone: Paint = (x, y, z) => {
         const ax = Math.abs(x);
@@ -503,6 +508,7 @@ export const MASKS: readonly Gear[] = [
   {
     bulk: 1.05,
     covers: false,
+    skin: 'earless',
     build: () => {
       const wraps: Field = (x, y, z) => {
         const s = smooth(x, y, z);
@@ -592,7 +598,7 @@ export const MASKS: readonly Gear[] = [
         d = smax(d, -Math.max(Math.abs(curve) - 0.0095 * (1 - (ax / 0.05) ** 2), ax - 0.05, 0.05 - z), 0.004);
         const crackLine = Math.abs(x - 0.02 - Math.sin(y * 60) * 0.008 - (y - 0.03) * 0.35);
         if (y > 0.018 && z > 0) d += 0.0045 * step(0.003, 0.0006, crackLine);
-        return smin(d, limb(x, y, z, [0, -0.2, -0.02], [0, -0.09, -0.01], 0.054, 0.05), 0.02);
+        return smin(d, ball(x, y, z, [0, -0.045, -0.03], [0.066, 0.055, 0.066]), 0.02);
       };
       const paint: Paint = (x, y, z) => {
         const ax = Math.abs(x);

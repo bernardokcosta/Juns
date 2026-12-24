@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import type { Look } from '../game/look';
-import { Arena, type Shared } from './arena';
+import { Arena, ease, STILL, type Shared } from './arena';
 import { box, merge } from './kit';
 import { Person } from './person';
 
 export type Framing = 'body' | 'head' | 'back';
+
+/** Segundos até as luzes chegarem ao brilho normal ao abrir. */
+const WARM = 0.45;
 
 /** O vestiário: a pessoa em pé sob uma lâmpada, para montar a própria aparência. */
 export class Wardrobe extends Arena {
@@ -14,15 +17,18 @@ export class Wardrobe extends Arena {
   private framing: Framing = 'body';
   private readonly eye = new THREE.Vector3(0, 1.4, 5);
   private readonly look = new THREE.Vector3(0, 1, 0);
-  private readonly bulb = new THREE.SpotLight(0xffe2b8, 74, 16, 0.42, 0.8, 1.6);
-  private readonly lamp = new THREE.Group();
+  private readonly bulb = new THREE.SpotLight(0xffe2b8, 104, 16, 0.42, 0.8, 1.6);
+  private readonly lights: { light: THREE.Light; full: number }[] = [];
+  private warmth = 0;
+  /** Quem saiu da roupa anterior: some só depois que a nova apareceu, para o material não ser refeito. */
+  private leaving: { person: Person; frames: number }[] = [];
   private snap = true;
   /** Parte da largura da tela tapada pelo painel, de -1 a 1 na horizontal e na vertical. */
   private aside = { x: 0, y: 0 };
 
   constructor(shared: Shared) {
     super(shared);
-    this.scene.environmentIntensity = 0.24;
+    this.scene.environmentIntensity = 0.32;
     this.scene.background = new THREE.Color(0x060505);
     this.scene.fog = new THREE.FogExp2(0x0a0807, 0.07);
     const add = (geometry: THREE.BufferGeometry, material: THREE.Material, cast = true) => {
@@ -69,12 +75,22 @@ export class Wardrobe extends Arena {
     rim.position.set(-1.9, 2.1, -1.5);
     const cold = new THREE.PointLight(0x8fb4d8, 13, 9, 1.7);
     cold.position.set(2.3, 1.7, -1.3);
-    this.scene.add(this.bulb, this.bulb.target, rim, cold, new THREE.HemisphereLight(0xaab4bd, 0x40362c, 0.75), this.lamp);
+    const sky = new THREE.HemisphereLight(0xaab4bd, 0x40362c, 1.15);
+    this.scene.add(this.bulb, this.bulb.target, rim, cold, sky);
+    for (const light of [this.bulb, rim, cold, sky]) this.lights.push({ light, full: light.intensity });
   }
 
   dressUp(look: Look, badge: { color: string; number: number }): void {
-    this.person?.dispose();
+    const before = this.person;
     this.person = new Person(this.kit, look, badge, this.quality === 'low');
+    if (before) {
+      this.person.continueFrom(before);
+      before.root.visible = false;
+      this.leaving.push({ person: before, frames: 3 });
+    } else {
+      this.person.root.rotation.y = this.yaw;
+      this.person.settle(STILL);
+    }
     this.scene.add(this.person.root);
     this.trim();
   }
@@ -98,10 +114,18 @@ export class Wardrobe extends Arena {
   repaint(): void {}
   snapCamera(): void {
     this.snap = true;
+    this.warmth = 0;
   }
 
   update(_: unknown, dt: number): void {
     this.time += dt;
+    this.warmth = Math.min(1, this.warmth + Math.min(dt, 0.05) / WARM);
+    for (const { light, full } of this.lights) light.intensity = full * ease(this.warmth);
+    this.leaving = this.leaving.filter((old) => {
+      if (old.frames-- > 0) return true;
+      old.person.dispose();
+      return false;
+    });
     this.youRing.visible = false;
     this.spin *= Math.exp(-dt * 5);
     this.yaw += this.spin * dt;
@@ -109,7 +133,7 @@ export class Wardrobe extends Arena {
     if (person) {
       const { rotation } = person.root;
       rotation.y += (this.yaw - rotation.y) * (this.snap ? 1 : 1 - Math.exp(-dt * 12));
-      person.update(dt, { speed: 0, action: 'free', holding: false, fear: 0.12, lunging: false, tired: false, stunned: false });
+      person.update(dt, STILL);
     }
     const head = this.framing === 'head';
     const [y, near] = head ? [1.86, 1.6] : this.framing === 'back' ? [1.25, 3.5] : [1.02, 4.9];
@@ -131,6 +155,8 @@ export class Wardrobe extends Arena {
 
   leave(): void {
     this.camera.clearViewOffset();
+    for (const old of this.leaving) old.person.dispose();
+    this.leaving = [];
     this.person?.dispose();
     this.person = null;
   }

@@ -4,7 +4,7 @@ import type { PlaySession } from '../game/session';
 import { Particles, Stains } from './fx';
 import type { Kit } from './kit';
 import type { Quality } from './quality';
-import { Person } from './person';
+import { Person, type PersonPose } from './person';
 
 /** Momentos do desenho que têm som próprio. */
 export type Beat = 'slam' | 'yank' | 'drop' | 'grind' | 'shove' | 'splat' | 'roast' | 'door' | 'hatch';
@@ -33,6 +33,9 @@ export const BLOOD = new THREE.Color(0.13, 0.004, 0.003);
 export const SPARK = new THREE.Color(1, 0.62, 0.25);
 const DUST = new THREE.Color(0.2, 0.19, 0.17);
 const FLOOR_UP = new THREE.Vector3(0, 1, 0);
+
+/** Em pé, sem fazer nada. */
+export const STILL: PersonPose = { speed: 0, action: 'free', holding: false, fear: 0.12, lunging: false, tired: false, stunned: false };
 
 export const ease = (t: number) => {
   const k = Math.max(0, Math.min(1, t));
@@ -154,6 +157,7 @@ export abstract class Arena {
     }
     this.people = session.roster.map((c) => {
       const person = new Person(this.kit, c.look, { color: c.color, number: c.seat + 1 }, this.quality === 'low');
+      person.settle(STILL);
       this.scene.add(person.root);
       const shadow = new THREE.Mesh(this.shadowPlane, this.shadowMaterial);
       shadow.position.y = 0.012;

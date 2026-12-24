@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARM_OPEN, SLEEVES, torso, type Cut } from './body';
+import { ARM_OPEN, collar, SLEEVES, torso, type Cut } from './body';
 import { limb, noise3, smax, smin, step, type Field, type V } from './sdf';
 import { canvas, seeded, toTexture } from './textures';
 
@@ -20,6 +20,9 @@ export interface Pattern {
 type Ink = 'main' | 'trim' | 'skin' | 'own';
 const INKS: Record<Ink, string> = { main: '#f00', trim: '#0f0', skin: '#ff0', own: '#000' };
 type P = readonly [number, number];
+
+/** Contorno do braço direito no molde: a cava da manga e tudo o que fica para fora dela. */
+const ARMHOLE: readonly P[] = [[0.205, 1.62], [0.196, 1.5], [0.19, 1.43], [0.197, 1.36], [0.216, 1.31], [0.238, 1.275], [0.268, 1.225], [0.31, 1.13], [0.36, 1.02], [0.42, 0.9], [0.5, 0.78], [0.7, 0.78], [0.7, 1.62]];
 
 /** Molde em três camadas: tom, cor e relevo. */
 class Tailor {
@@ -74,6 +77,7 @@ class Tailor {
 
   /** Área com outra cor ou tom. */
   area(points: readonly P[], ink: Ink | null, tone?: string): void {
+    if (points.length === 0) return;
     if (ink) {
       this.path(this.ink, points);
       this.ink.fillStyle = INKS[ink];
@@ -129,6 +133,21 @@ class Tailor {
     }
     this.tone.restore();
     this.bump.restore();
+  }
+
+  /** Só nos braços: o que é pintado neles não vaza para o tronco, embaixo da axila. */
+  sleeves(draw: () => void): void {
+    for (const g of [this.tone, this.ink, this.bump]) {
+      g.save();
+      g.beginPath();
+      for (const s of [-1, 1]) {
+        ARMHOLE.forEach(([x, y], i) => (i ? g.lineTo(s * x, y) : g.moveTo(s * x, y)));
+        g.closePath();
+      }
+      g.clip();
+    }
+    draw();
+    for (const g of [this.tone, this.ink, this.bump]) g.restore();
   }
 
   mirror(points: readonly P[], draw: (points: readonly P[]) => void): void {
@@ -193,12 +212,27 @@ class Tailor {
       const rr = r * (0.05 + random() ** 3 * 0.4) * (1.25 - d / r);
       const g = this.tone;
       g.fillStyle = color;
-      g.beginPath();
-      g.ellipse(px, py, rr, rr * (0.8 + random() * 0.7), 0, 0, 7);
-      g.fill();
+      this.blot(g, px, py, rr);
       if (random() < 0.22) g.fillRect(px - rr * 0.16, py - r * (0.3 + random()), rr * 0.32, r * (0.3 + random() * 0.6));
       if (rr > r * 0.2) this.dab(this.ink, px, py, rr * 0.75, 'rgba(0,0,0,0.75)');
     }
+  }
+
+  /** Gota esmagada no pano: contorno torto, nunca um círculo. */
+  private blot(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+    const n = 9 + Math.floor(this.random() * 5);
+    const turn = this.random() * 7;
+    const flat = 0.75 + this.random() * 0.6;
+    const edge = Array.from({ length: n }, (_, i): P => {
+      const a = turn + (i / n) * Math.PI * 2;
+      const d = r * (0.62 + this.random() ** 1.6 * 0.85);
+      return [x + Math.cos(a) * d, y + Math.sin(a) * d * flat];
+    });
+    const between = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    g.beginPath();
+    g.moveTo(...between(edge[n - 1]!, edge[0]!));
+    edge.forEach((p, i) => g.quadraticCurveTo(p[0], p[1], ...between(p, edge[(i + 1) % n]!)));
+    g.fill();
   }
 
   private dab(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
@@ -215,7 +249,7 @@ class Tailor {
     this.on('both', ({ tone, bump }) => {
       for (let i = 0; i < 260 * amount; i++) this.dab(tone, (random() - 0.5) * 1.34, random() * 1.56, 0.02 + random() * 0.09, random() < 0.6 ? 'rgba(24,18,12,0.17)' : 'rgba(255,248,232,0.1)');
       for (const [x, y, r] of [[0.12, 0.5, 0.075], [0.36, 1.21, 0.05], [0.1, 0.88, 0.09]] as const) {
-        for (const s of [-1, 1]) for (let i = 0; i < 5; i++) this.dab(tone, s * x + (random() - 0.5) * 0.05, y + (random() - 0.5) * 0.06, r * (0.5 + random() * 0.6), 'rgba(255,246,226,0.12)');
+        for (const s of [-1, 1]) for (let i = 0; i < 5; i++) this.dab(tone, s * x + (random() - 0.5) * 0.05, y + (random() - 0.5) * 0.06, r * (0.5 + random() * 0.6), 'rgba(255,246,226,0.06)');
       }
       for (let i = 0; i < 70 * mud; i++) {
         const y = random() ** 2 * 0.42;
@@ -266,12 +300,12 @@ const across = (l: number, half = 0.09): P[] => [arm(l, -half), arm(l, half)];
 const strip = (from: number, to: number, half = 0.09): P[] => [arm(from, -half), arm(from, half), arm(to, half), arm(to, -half)];
 
 function cuffs(t: Tailor, l = 0.485): void {
-  t.on('both', () => t.mirror(across(l), (p) => t.seam(p, false)));
+  t.on('both', () => t.sleeves(() => t.mirror(across(l), (p) => t.seam(p, false))));
 }
-function sideSeams(t: Tailor): void {
+function sideSeams(t: Tailor, sleeved = true): void {
   t.on('both', () => {
     // Cava da manga e lateral da calça.
-    t.mirror([[0.2, 1.5], [0.185, 1.42], [0.2, 1.34], [0.235, 1.3]], (p) => t.seam(p));
+    if (sleeved) t.mirror(ARMHOLE.slice(1, 7), (p) => t.seam(p));
     t.mirror([[0.0, 0.84], [0.04, 0.6], [0.055, 0.1]], (p) => t.line(p, 0.006, 'rgba(12,9,7,0.35)', -0.4));
     t.mirror([[0.06, 0.125], [0.21, 0.125]], (p) => t.seam(p, false));
   });
@@ -279,17 +313,20 @@ function sideSeams(t: Tailor): void {
 function waist(t: Tailor, y = 1.0): void {
   t.on('both', () => t.seam([[-0.24, y], [0.24, y]]));
 }
-/** Pele onde a manga acaba. */
-function bare(t: Tailor, end: number): void {
+/** Pele onde a manga acaba, ou no braço inteiro. */
+function bare(t: Tailor, end: number | null): void {
   t.on('both', () => {
-    t.mirror(strip(end, 0.7, 0.13), (p) => t.area(p, 'skin', '#c8c8c8'));
-    t.mirror(across(end - 0.012), (p) => t.seam(p, false));
-    t.mirror(across(end + 0.004), (p) => t.line(p, 0.01, 'rgba(10,6,4,0.55)'));
+    t.sleeves(() => {
+      if (end === null) return t.mirror(ARMHOLE, (p) => t.area(p, 'skin', '#c8c8c8'));
+      t.mirror(strip(end, 0.75, 0.2), (p) => t.area(p, 'skin', '#c8c8c8'));
+      t.mirror(across(end - 0.016, 0.12), (p) => t.seam(p, false));
+      t.mirror(across(end + 0.004, 0.12), (p) => t.line(p, 0.008, 'rgba(10,6,4,0.5)'));
+    });
   });
   // Antebraço sujo, com veias e arranhões.
   t.on('both', () => {
     for (let i = 0; i < 16; i++) {
-      const [x, y] = arm(end + 0.04 + t.random() * 0.26, (t.random() - 0.5) * 0.06);
+      const [x, y] = arm((end ?? 0.1) + 0.04 + t.random() * 0.26, (t.random() - 0.5) * 0.06);
       const s = t.random() < 0.5 ? -1 : 1;
       t.line([[s * x, y], [s * (x + 0.012), y - 0.03 * t.random()]], 0.002, t.random() < 0.4 ? 'rgba(90,10,6,0.7)' : 'rgba(40,24,14,0.4)');
     }
@@ -306,9 +343,22 @@ export interface Shell {
   size?: number;
 }
 
-const skinny = (x: number, y: number, z: number) => torso(Math.abs(x), y, z);
+/** Folga da roupa por baixo da peça que está sendo feita: sem ela o tecido furaria cinto e colete. */
+let under = 0;
+/** Faz uma peça por cima de uma roupa com esta folga. */
+export function over<T>(cut: Cut, make: () => T): T {
+  under = padOf(cut);
+  try {
+    return make();
+  } finally {
+    under = 0;
+  }
+}
+export const padOf = (cut: Cut) => Math.round((cut.loose * 0.9 + cut.folds * 0.002) * 1000) / 1000;
+
+const skinny = (x: number, y: number, z: number) => torso(Math.abs(x), y, z) - under;
 const legs = (ax: number, y: number, z: number) =>
-  smin(limb(ax, y, z, [0.098, 0.93, 0], [0.12, 0.5, 0.012], 0.108, 0.07), limb(ax, y, z, [0.12, 0.5, 0.012], [0.132, 0.1, -0.02], 0.072, 0.076), 0.035);
+  smin(limb(ax, y, z, [0.098, 0.93, 0], [0.12, 0.5, 0.012], 0.108, 0.07), limb(ax, y, z, [0.12, 0.5, 0.012], [0.132, 0.1, -0.02], 0.072, 0.076), 0.035) - under;
 const lower = (x: number, y: number, z: number) => smin(skinny(x, y, z), legs(Math.abs(x), y, z), 0.04);
 
 /** Cinto com fivela. */
@@ -324,6 +374,9 @@ export const BELT: Shell = {
   max: [0.22, 1.05, 0.2],
   size: 0.008,
 };
+
+/** Colarinho fechado, para o que passa por cima dele. */
+const COLLARED = collar('open', 0.007, false);
 
 const box2 = (x: number, y: number, cx: number, cy: number, hx: number, hy: number) => Math.max(Math.abs(x - cx) - hx, Math.abs(y - cy) - hy);
 
@@ -408,12 +461,15 @@ export const SHELLS = {
     key: 'tie',
     ink: 'trim',
     field: (x, y, z) => {
-      const d = skinny(x, y, z);
-      const half = y > 1.455 ? 0.017 : 0.011 + (1.455 - y) * 0.075;
-      const end = 1.1 + Math.abs(x) * 0.9;
-      return smax(Math.max(d - (y > 1.445 ? 0.026 : 0.015), 0.02 - z), Math.max(Math.abs(x) - half, end - y, y - 1.49), 0.006);
+      // Assenta sobre a camisa e, no alto, sobre o colarinho.
+      const d = Math.min(skinny(x, y, z), COLLARED(x, y, z));
+      const ax = Math.abs(x);
+      const end = 1.1 + ax * 0.9;
+      const blade = Math.max(d - 0.009, ax - 0.012 - (1.455 - y) * 0.075, end - y, y - 1.455);
+      const knot = Math.max(d - 0.017, ax - 0.013 - (y - 1.442) * 0.24, 1.44 - y, y - 1.478);
+      return Math.max(smin(blade, knot, 0.004), 0.01 - z);
     },
-    min: [-0.06, 1.07, 0.02],
+    min: [-0.06, 1.07, 0.0],
     max: [0.06, 1.51, 0.24],
     size: 0.007,
   },
@@ -537,7 +593,7 @@ export interface Outfit {
   draw(scale: number): Pattern;
 }
 
-const CLOTH: Cut = { sleeve: 'long', loose: 0.002, folds: 1 };
+const CLOTH: Cut = { sleeve: 'long', neck: 'open', loose: 0.002, folds: 1 };
 const FADED = '#b4b0a8';
 const BLOOD = 'rgba(58,6,4,0.72)';
 
@@ -559,11 +615,14 @@ export const OUTFITS: readonly Outfit[] = [
           t.raise(p, 0.3);
           t.seam([...p, p[0]!], false);
         });
-        t.mirror(strip(0.225, 0.33), (p) => t.area(p, 'trim'));
-        t.mirror(strip(0.45, 0.55), (p) => t.area(p, 'trim'));
+        t.sleeves(() => {
+          t.mirror(strip(0.225, 0.33), (p) => t.area(p, 'trim'));
+          t.mirror(strip(0.45, 0.55), (p) => t.area(p, 'trim'));
+        });
       });
       cuffs(t, 0.45);
       waist(t);
+      t.on('back', () => t.area([[-0.06, 1.505], [0.06, 1.505], [0.02, 1.388], [-0.02, 1.388]], 'trim'));
       t.on('front', () => {
         t.zipper(0, 0.86, 1.5);
         t.pocket(0.105, 1.3, 0.095, 0.105);
@@ -592,8 +651,10 @@ export const OUTFITS: readonly Outfit[] = [
       t.on('both', () => {
         for (let y = 0.1; y < 1.56; y += 0.124) t.area([[-0.7, y], [0.7, y], [0.7, y + 0.06], [-0.7, y + 0.06]], 'trim');
         // Nas mangas as listras acompanham o braço.
-        t.mirror(strip(0.06, 0.66, 0.1), (p) => t.area(p, 'main'));
-        for (let l = 0.08; l < 0.6; l += 0.108) t.mirror(strip(l, l + 0.052, 0.1), (p) => t.area(p, 'trim'));
+        t.sleeves(() => {
+          t.mirror(ARMHOLE, (p) => t.area(p, 'main'));
+          for (let l = 0.026; l < 0.6; l += 0.108) t.mirror(strip(l, l + 0.052, 0.16), (p) => t.area(p, 'trim'));
+        });
       });
       sideSeams(t);
       cuffs(t);
@@ -609,7 +670,7 @@ export const OUTFITS: readonly Outfit[] = [
   },
   // Açougueiro.
   {
-    cut: { sleeve: 'short', loose: 0.004, folds: 0.9 },
+    cut: { sleeve: 'short', neck: 'open', loose: 0.004, folds: 0.9 },
     shells: [SHELLS.apron, SHELLS.apronStraps],
     roughness: 0.92,
     chest: false,
@@ -660,10 +721,12 @@ export const OUTFITS: readonly Outfit[] = [
         t.pocket(-0.17, 0.72, 0.1, 0.15);
       });
       t.on('both', () => {
-        t.mirror(strip(0.06, 0.155, 0.045), (p) => {
-          t.raise(p, 0.4);
-          t.stitch([...p, p[0]!]);
-        });
+        t.sleeves(() =>
+          t.mirror(strip(0.07, 0.165, 0.04), (p) => {
+            t.raise(p, 0.4);
+            t.stitch([...p, p[0]!]);
+          }),
+        );
       });
       t.wear(0.8, 1.6);
       return t.finish();
@@ -671,7 +734,7 @@ export const OUTFITS: readonly Outfit[] = [
   },
   // Traje químico.
   {
-    cut: { sleeve: 'long', loose: 0.019, folds: 0.75 },
+    cut: { sleeve: 'long', neck: 'high', loose: 0.017, folds: 0.75 },
     shells: [],
     roughness: 0.52,
     chest: true,
@@ -682,7 +745,7 @@ export const OUTFITS: readonly Outfit[] = [
         t.raise(p, 0.3);
       };
       t.on('both', () => {
-        t.mirror(strip(0.44, 0.5, 0.12), tape);
+        t.sleeves(() => t.mirror(strip(0.44, 0.5, 0.12), tape));
         t.mirror([[0.02, 0.2], [0.26, 0.2], [0.26, 0.255], [0.02, 0.255]], tape);
         t.mirror([[0.185, 1.52], [0.21, 1.52], [0.24, 1.29], [0.212, 1.29]], tape);
         tape([[-0.3, 0.985], [0.3, 0.985], [0.3, 1.015], [-0.3, 1.015]]);
@@ -699,7 +762,7 @@ export const OUTFITS: readonly Outfit[] = [
   },
   // Camisa de força.
   {
-    cut: { ...CLOTH, loose: 0.007, folds: 1.1 },
+    cut: { ...CLOTH, neck: 'high', loose: 0.007, folds: 1.1 },
     shells: [SHELLS.straps],
     roughness: 0.95,
     chest: false,
@@ -708,7 +771,7 @@ export const OUTFITS: readonly Outfit[] = [
       t.on('both', () => {
         t.area([[-0.3, 0], [0.3, 0], [0.3, 0.92], [-0.3, 0.92]], 'trim');
         t.seam([[-0.3, 0.92], [0.3, 0.92]]);
-        t.mirror(strip(0.43, 0.6, 0.12), (p) => t.area(p, 'own', '#3a2c20'));
+        t.sleeves(() => t.mirror(strip(0.43, 0.6, 0.12), (p) => t.area(p, 'own', '#3a2c20')));
         t.mirror([[0.1, 0.92], [0.12, 1.2], [0.1, 1.5]], (p) => t.seam(p));
       });
       sideSeams(t);
@@ -723,23 +786,28 @@ export const OUTFITS: readonly Outfit[] = [
   },
   // Regata e suspensório.
   {
-    cut: { sleeve: 'none', loose: 0.001, folds: 0.8 },
+    cut: { sleeve: 'none', neck: 'none', loose: 0.001, folds: 0.8 },
     shells: [SHELLS.suspenders, BELT],
     roughness: 0.94,
     chest: false,
     draw(scale) {
       const t = new Tailor(15, scale, '#bdb8ad');
-      bare(t, SLEEVES.none);
+      bare(t, null);
       t.on('both', () => {
-        // Ombro e colo à mostra.
-        t.mirror([[0.115, 1.6], [0.13, 1.44], [0.19, 1.31], [0.3, 1.3], [0.3, 1.6]], (p) => t.area(p, 'skin', '#c8c8c8'));
-        t.area([[-0.075, 1.6], [-0.07, 1.47], [-0.03, 1.42], [0.03, 1.42], [0.07, 1.47], [0.075, 1.6]], 'skin', '#c8c8c8');
-        t.mirror([[0.115, 1.54], [0.13, 1.44], [0.19, 1.31], [0.22, 1.3]], (p) => t.seam(p, false));
-        t.seam([[-0.075, 1.54], [-0.07, 1.47], [-0.03, 1.42], [0.03, 1.42], [0.07, 1.47], [0.075, 1.54]], false);
+        // Ombro e colo à mostra, com cava e decote em curva.
+        const cava: P[] = [[0.112, 1.6], [0.12, 1.47], [0.131, 1.41], [0.15, 1.355], [0.176, 1.315], [0.205, 1.29], [0.24, 1.27]];
+        const decote = Array.from({ length: 13 }, (_, i): P => {
+          const a = (i / 12) * Math.PI;
+          return [-Math.cos(a) * 0.076, 1.485 - Math.sin(a) * 0.075];
+        });
+        t.mirror([...cava, [0.3, 1.27], [0.3, 1.6]], (p) => t.area(p, 'skin', '#c8c8c8'));
+        t.area([[-0.076, 1.6], ...decote, [0.076, 1.6]], 'skin', '#c8c8c8');
+        t.mirror(cava, (p) => t.line(p, 0.009, 'rgba(16,10,7,0.4)', 0.5));
+        t.line([[-0.076, 1.6], ...decote, [0.076, 1.6]], 0.009, 'rgba(16,10,7,0.4)', 0.5);
         for (let x = -0.24; x < 0.24; x += 0.011) t.line([[x, 1.0], [x, 1.42]], 0.003, 'rgba(10,8,6,0.07)', -0.12);
         t.area([[-0.3, 0], [0.3, 0], [0.3, 1.0], [-0.3, 1.0]], 'trim', '#aaa69c');
       });
-      sideSeams(t);
+      sideSeams(t, false);
       t.on('front', () => {
         t.mirror([[0.07, 0.96], [0.17, 0.88]], (p) => t.seam(p));
         t.seam([[0, 0.99], [0.004, 0.86]], false);
@@ -759,7 +827,7 @@ export const OUTFITS: readonly Outfit[] = [
     draw(scale) {
       const t = new Tailor(17, scale, '#a5a29b');
       t.on('both', () => {
-        t.mirror(strip(0.47, 0.6, 0.12), (p) => t.area(p, 'own', '#c8c2b2'));
+        t.sleeves(() => t.mirror(strip(0.49, 0.6, 0.12), (p) => t.area(p, 'own', '#c8c2b2')));
         // Risca de giz.
         for (let x = -0.68; x < 0.68; x += 0.026) t.line([[x, 0], [x, 1.6]], 0.0014, 'rgba(235,230,214,0.2)');
         t.seam([[-0.3, 0.86], [0.3, 0.86]], false);
@@ -802,8 +870,8 @@ export const OUTFITS: readonly Outfit[] = [
       t.on('both', () => {
         t.area([[-0.3, 0], [0.3, 0], [0.3, 1.0], [-0.3, 1.0]], 'trim', '#b2aea6');
         t.seam([[-0.3, 1.035], [0.3, 1.035]]);
-        t.mirror(strip(0.2, 0.3), (p) => {
-          for (let k = 0; k < 5; k++) t.seam(across(0.205 + k * 0.022).map(([x, y]) => [x * Math.sign(p[0]![0]), y] as const), false);
+        t.sleeves(() => {
+          for (let k = 0; k < 5; k++) t.mirror(across(0.205 + k * 0.022), (p) => t.seam(p, false));
         });
         t.mirror([[0.05, 1.53], [0.12, 1.4], [0.24, 1.38]], (p) => t.seam(p));
       });
@@ -836,22 +904,23 @@ export function patternOf(outfit: number, coarse: boolean): Pattern {
 }
 
 /** Janela do rosto, para o mesmo sombreador. */
-export const FACE = { width: 0.3, height: 0.44, bottom: 1.42 } as const;
+export const FACE = { width: 0.3, height: 0.46, bottom: 1.4 } as const;
 let face: Pattern | null = null;
 
 /** Rosto cansado: olheiras, barba por fazer, cortes. */
 export function facePattern(): Pattern {
   if (face) return face;
   const random = seeded(77);
-  const k = 512 / FACE.width;
-  const [w, h] = [1024, Math.round(FACE.height * k)];
+  const half = 1024;
+  const k = half / FACE.width;
+  const [w, h] = [half * 2, Math.round(FACE.height * k)];
   const [tc, tone] = canvas(w, h);
   const [ic, ink] = canvas(w, h);
   tone.fillStyle = '#c9c4c0';
   tone.fillRect(0, 0, w, h);
   ink.fillStyle = '#ffff80';
   ink.fillRect(0, 0, w, h);
-  const at = (x: number, y: number): P => [(x / FACE.width + 0.5) * 512, h - (y - FACE.bottom) * k];
+  const at = (x: number, y: number): P => [(x / FACE.width + 0.5) * half, h - (y - FACE.bottom) * k];
   const dab = (g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, flat = 1) => {
     const [px, py] = at(x, y);
     g.save();
@@ -864,78 +933,97 @@ export function facePattern(): Pattern {
     g.fillRect(-r * k, -r * k, r * 2 * k, r * 2 * k);
     g.restore();
   };
-  for (let i = 0; i < 900; i++) {
-    tone.fillStyle = random() < 0.5 ? 'rgba(60,20,10,0.1)' : 'rgba(255,240,225,0.1)';
-    tone.beginPath();
-    tone.arc(random() * w, random() * h, 1 + random() * 7, 0, 7);
-    tone.fill();
+  // Pele desigual: manchas largas e macias, e poros miúdos.
+  for (let i = 0; i < 420; i++) dab(tone, (random() - 0.5) * FACE.width, FACE.bottom + random() * FACE.height, 0.008 + random() * 0.03, random() < 0.55 ? 'rgba(96,30,18,0.1)' : 'rgba(255,238,220,0.09)');
+  for (let i = 0; i < 420; i++) {
+    const c = random() < 0.55 ? 'rgba(96,30,18,0.1)' : 'rgba(255,238,220,0.09)';
+    tone.save();
+    tone.translate(half, 0);
+    dab(tone, (random() - 0.5) * FACE.width, FACE.bottom + random() * FACE.height, 0.008 + random() * 0.03, c);
+    tone.restore();
+  }
+  for (let i = 0; i < 9000; i++) {
+    tone.fillStyle = random() < 0.6 ? 'rgba(70,24,14,0.12)' : 'rgba(255,240,225,0.12)';
+    tone.fillRect(random() * w, random() * h, 1 + random() * 1.6, 1 + random() * 1.6);
   }
   for (const s of [-1, 1]) {
     dab(tone, s * 0.031, 1.697, 0.028, 'rgba(48,12,14,0.62)', 0.75);
     dab(tone, s * 0.033, 1.682, 0.02, 'rgba(62,26,44,0.45)', 0.6);
     dab(tone, s * 0.046, 1.665, 0.028, 'rgba(150,40,26,0.2)');
     // Sobrancelha, fio a fio.
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 90; i++) {
       const u = random();
       const [x, y] = at(s * (0.013 + u * 0.036), 1.7215 + Math.sin(u * 2.6) * 0.005 + (random() - 0.5) * 0.006);
       tone.strokeStyle = 'rgba(22,14,10,0.75)';
-      tone.lineWidth = 1.6;
+      tone.lineWidth = 1.7;
       tone.beginPath();
       tone.moveTo(x, y);
-      tone.lineTo(x + s * (4 + random() * 6), y - 3 + random() * 6 * u);
+      tone.lineTo(x + s * (8 + random() * 13), y - 6 + random() * 12 * u);
       tone.stroke();
     }
   }
-  for (let i = 0; i < 2600; i++) {
+  // Barba por fazer: sombra embaixo e fios curtos, sumindo no pescoço.
+  for (const s of [-1, 0, 1]) dab(tone, s * 0.04, 1.615, 0.045, 'rgba(38,28,26,0.3)', 0.75);
+  for (let i = 0; i < 9500; i++) {
     const x = (random() - 0.5) * 0.17;
-    const y = 1.56 + random() * 0.105;
-    if (Math.hypot(x / 0.024, (y - 1.633) / 0.011) < 1 || y > 1.625 + Math.abs(x) * 0.55 + 0.024) continue;
+    const y = 1.545 + random() * 0.12;
+    if (Math.hypot(x / 0.024, (y - 1.633) / 0.011) < 1 || y > 1.625 + Math.abs(x) * 0.55 + 0.024 || random() > (y - 1.54) / 0.045) continue;
     const [px, py] = at(x, y);
-    tone.fillStyle = 'rgba(24,17,14,0.42)';
-    tone.fillRect(px, py, 1.6, 2.4);
+    tone.fillStyle = `rgba(24,17,14,${0.25 + random() * 0.3})`;
+    tone.fillRect(px, py, 1.5, 2 + random() * 2.6);
   }
   dab(tone, 0, 1.6325, 0.024, 'rgba(110,34,30,0.6)', 0.42);
   const [mx, my] = at(0, 1.6325);
   tone.fillStyle = 'rgba(24,5,5,0.85)';
-  tone.fillRect(mx - 38, my - 2, 76, 4);
+  tone.fillRect(mx - 76, my - 3, 152, 6);
   // Cortes com crosta.
   for (const [x, y, dx, dy] of [[-0.05, 1.69, 0.016, -0.034], [0.02, 1.765, 0.03, -0.012], [0.032, 1.62, 0.014, 0.012]] as const) {
     const [ax, ay] = at(x, y);
     const [bx, by] = at(x + dx, y + dy);
-    for (const [color, width] of [['rgba(120,22,16,0.5)', 9], ['rgba(46,6,4,0.9)', 3.4]] as const) {
-      tone.strokeStyle = color;
-      tone.lineWidth = width;
+    dab(tone, x + dx / 2, y + dy / 2, 0.022, 'rgba(120,22,16,0.4)');
+    // Afina nas pontas, com a borda irregular.
+    const long = Math.hypot(bx - ax, by - ay);
+    for (const [color, width] of [['rgba(118,20,14,0.5)', 9], ['rgba(104,14,10,0.7)', 5.5], ['rgba(40,5,4,0.9)', 2.6]] as const) {
+      tone.fillStyle = color;
       tone.beginPath();
-      tone.moveTo(ax, ay);
-      tone.lineTo(bx, by);
-      tone.stroke();
+      for (const s of [1, -1]) {
+        for (let i = 0; i <= 14; i++) {
+          const k = s > 0 ? i / 14 : 1 - i / 14;
+          const wide = s * width * Math.sin(k * Math.PI) ** 0.7 * (0.7 + random() * 0.6);
+          tone.lineTo(ax + (bx - ax) * k - ((by - ay) / long) * wide, ay + (by - ay) * k + ((bx - ax) / long) * wide);
+        }
+      }
+      tone.fill();
     }
   }
   // Nuca e couro cabeludo raspado.
-  tone.fillStyle = 'rgba(26,18,14,0.3)';
-  for (let i = 0; i < 5200; i++) {
-    const [px, py] = [512 + random() * 512, random() * h * 0.62];
-    tone.fillRect(px, py, 1.7, 2.6);
+  tone.fillStyle = 'rgba(26,18,14,0.26)';
+  for (let i = 0; i < 19000; i++) {
+    const [px, py] = [half + random() * half, random() ** 0.8 * h * 0.62];
+    tone.fillRect(px, py, 1.6, 2 + random() * 2);
   }
-  for (let i = 0; i < 1600; i++) {
+  for (let i = 0; i < 6000; i++) {
     const x = (random() - 0.5) * 0.2;
-    const [px, py] = at(x, 1.772 + random() * 0.07 + Math.abs(x) * -0.25);
-    tone.fillRect(px, py, 1.7, 2.6);
+    const [px, py] = at(x, 1.768 + random() ** 0.7 * 0.08 + Math.abs(x) * -0.25);
+    tone.fillRect(px, py, 1.6, 2 + random() * 2);
   }
   face = { map: toTexture(tc, true), paint: toTexture(ic, false) };
   return face;
 }
 
 /** Lama e uso das peças por cima da roupa, nos vértices. */
+const grimy = new WeakSet<THREE.BufferGeometry>();
 export function grime(geometry: THREE.BufferGeometry, blood: number): void {
-  if (geometry.userData.grimy) return;
-  geometry.userData.grimy = true;
+  // Em um conjunto à parte: cópias de uma malha dividem o mesmo `userData`.
+  if (grimy.has(geometry)) return;
+  grimy.add(geometry);
   const p = geometry.attributes.position!;
   const c = geometry.attributes.color!;
   for (let i = 0; i < p.count; i++) {
     const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
     const dirt = 1 - 0.45 * step(0.45, 0.75, noise3(x * 13, y * 13, z * 13) * 0.6 + noise3(x * 37, y * 37, z * 37) * 0.4);
-    const red = blood * step(0.5, 0.62, noise3(x * 9 + 4, y * 7, z * 9) * 0.7 + noise3(x * 31, y * 24, z * 31) * 0.3);
-    c.setXYZ(i, c.getX(i) * dirt * (1 - red * 0.55), c.getY(i) * dirt * (1 - red * 0.94), c.getZ(i) * dirt * (1 - red * 0.95));
+    const red = blood * step(0.53, 0.585, noise3(x * 9 + 4, y * 7, z * 9) * 0.66 + noise3(x * 31, y * 17, z * 31) * 0.34);
+    const old = blood * step(0.44, 0.56, noise3(x * 6 + 9, y * 4, z * 6)) * (1 - red);
+    c.setXYZ(i, c.getX(i) * dirt * (1 - red * 0.68) * (1 - old * 0.2), c.getY(i) * dirt * (1 - red * 0.96) * (1 - old * 0.42), c.getZ(i) * dirt * (1 - red * 0.96) * (1 - old * 0.5));
   }
 }

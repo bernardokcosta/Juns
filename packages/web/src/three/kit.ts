@@ -27,7 +27,8 @@ export class Kit {
   readonly glass = new THREE.MeshStandardMaterial({ color: 0x0c120f, roughness: 0.08, metalness: 0.7 });
   readonly black = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 });
   readonly driedBlood = new THREE.MeshStandardMaterial({ color: 0x3a0806, roughness: 0.7 });
-  readonly eye = new THREE.MeshStandardMaterial({ color: 0xb9b2a4, roughness: 0.25 });
+  readonly eye = new THREE.MeshStandardMaterial({ color: 0x9c8f82, roughness: 0.22 });
+  readonly iris = new THREE.MeshStandardMaterial({ color: 0x4a5a55, roughness: 0.18 });
   readonly lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.7, 1.8) });
   readonly flesh = new THREE.MeshStandardMaterial({ color: 0x3c0806, roughness: 0.45 });
   private readonly painted = new Map<string, THREE.MeshStandardMaterial>();

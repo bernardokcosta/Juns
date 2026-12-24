@@ -144,7 +144,7 @@ export class Game {
         this.sitDown();
       },
       () => {
-        this.clear();
+        this.clear(true);
         useHud.setState({ notice: 'lost' });
       },
     );
@@ -252,7 +252,7 @@ export class Game {
   private sitDown(): void {
     const { network } = this.call!;
     clearTimeout(this.retry);
-    this.clear();
+    this.clear(true);
     const listener = this.listener(() => this.room === room);
     const room: HostRoom | GuestRoom =
       network.hostId === network.me.id
@@ -349,7 +349,7 @@ export class Game {
     if (room.role === 'guest' && room.status === 'closed') {
       // Na chamada a sala não fecha com o anfitrião: outra pessoa assume.
       const notice = room.end && !(this.call && room.end === 'host-left') ? END_NOTICES[room.end] : null;
-      this.clear();
+      this.clear(true);
       useHud.setState({ notice });
       this.sitDownSoon();
       return;
@@ -421,9 +421,10 @@ export class Game {
     this.seat?.leave();
   }
 
-  private clear(): void {
+  /** `dressing` mantém o vestiário aberto quando só a sala por trás dele mudou. */
+  private clear(dressing = false): void {
     useHud.setState({ settings: false });
-    this.closeWardrobe();
+    if (!dressing) this.closeWardrobe();
     this.leaveRoom();
     this.sfx.quiet();
     this.session = this.demo();
@@ -505,7 +506,9 @@ export class Game {
       return;
     }
     this.updateAim();
-    const events = this.session.advance(dt, () => (paused ? IDLE_INPUT : this.input.read()));
+    // Atrás do vestiário ninguém vê a partida de demonstração: ela espera.
+    const waiting = this.view.menu && useHud.getState().dressing;
+    const events = waiting ? [] : this.session.advance(dt, () => (paused ? IDLE_INPUT : this.input.read()));
     this.gatherNews(events, dt);
     this.view.handle(events, this.session);
     if (!this.view.menu) this.playSounds(events, dt);
@@ -516,7 +519,7 @@ export class Game {
     }
 
     if (this.view.menu) {
-      if (this.session.state.done) {
+      if (this.session.state.done && !waiting) {
         this.nextDemoIn -= dt;
         if (this.nextDemoIn <= 0) this.session = this.demo();
       }
