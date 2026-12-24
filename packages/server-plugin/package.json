@@ -1,0 +1,18 @@
+{
+  "name": "@juns/server-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=node --target=node22 --outfile=dist/server.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@juns/engine": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.4"
+  }
+}

@@ -1,5 +1,8 @@
 # Pedido: jogos 3D em tempo real dentro da chamada
 
+> **Atendido no Veyvox 1.18.4.** Fica como registro do que o JUNS pediu. O contrato que vale é o
+> `docs/systems/games-platform.md` do Veyvox.
+
 > Cole este texto inteiro no agente que cuida do repositório `veyvox`.
 > Escrito a partir da leitura da versão 1.18.3 (`19aec6d`). Confira cada referência antes de mudar: o código pode ter andado.
 

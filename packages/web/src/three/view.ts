@@ -24,6 +24,9 @@ const ARENAS: Readonly<Record<MinigameId, new (shared: Shared) => Arena>> = {
   triagem: FurnaceArena,
 };
 
+/** Materiais que não ficam prontos neste tempo são desenhados assim mesmo. */
+const PREPARE_LIMIT = 10_000;
+
 /** A tela 3D. Cada minijogo tem o próprio cenário, montado na primeira vez em que aparece. */
 export class GameView {
   readonly camera = new THREE.PerspectiveCamera(34, 1, 0.3, 130);
@@ -35,6 +38,8 @@ export class GameView {
   private readonly grade: ShaderPass;
   private readonly shared: Shared;
   private readonly built = new Map<MinigameId, Arena>();
+  /** Cenários com os materiais prontos (`true`) ou em preparo (`false`). */
+  private readonly prepared = new Map<THREE.Scene, boolean>();
   private arena: Arena;
   private wardrobe: Wardrobe | null = null;
   /** Com o vestiário aberto, o jogo ao fundo não é desenhado. */
@@ -101,6 +106,21 @@ export class GameView {
     return arena;
   }
 
+  /**
+   * Prepara os materiais do cenário sem travar a página. Na primeira vez em um computador isso leva
+   * segundos; até lá, a tela fica com o último quadro.
+   */
+  private prepare(scene: THREE.Scene): void {
+    if (this.prepared.has(scene)) return;
+    this.prepared.set(scene, false);
+    // O programa depende de para onde se desenha: tem de ser o mesmo alvo do quadro de verdade.
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    const compiled = this.renderer.compileAsync(scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    const late = new Promise((resolve) => setTimeout(resolve, PREPARE_LIMIT));
+    void Promise.race([compiled, late]).finally(() => this.prepared.set(scene, true));
+  }
+
   get quality(): Quality {
     return LADDER[this.rung]!.quality;
   }
@@ -135,6 +155,7 @@ export class GameView {
     this.inMenu = this.arena.menu = menu;
     this.arena.reset(session);
     this.arena.snapCamera();
+    this.prepare(this.arena.scene);
     this.resize(true);
     this.pacer?.rest();
   }
@@ -149,6 +170,7 @@ export class GameView {
       this.scenePass.scene = this.wardrobe.scene;
     }
     this.wardrobe.dressUp(look, badge);
+    this.prepare(this.wardrobe.scene);
   }
 
   frameWardrobe(framing: Framing, aside: { x: number; y: number }): void {
@@ -212,6 +234,7 @@ export class GameView {
     u.flash!.value = shown.flash * this.shared.calm;
     u.danger!.value = shown.danger;
     if (this.quality === 'low') this.renderer.shadowMap.needsUpdate = ++this.frames % 2 === 0;
+    if (!this.prepared.get(shown.scene)) return;
     this.composer.render(dt);
     if (!document.hidden && this.pacer?.frame(dt)) {
       this.rung = this.pacer.rung;

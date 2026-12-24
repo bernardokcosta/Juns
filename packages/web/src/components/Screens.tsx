@@ -142,7 +142,7 @@ export function PauseScreen({ game }: { game: Game }) {
   return (
     <div className="veil">
       <section className="plate result" aria-labelledby="pause-title">
-        <h2 id="pause-title">{room ? `${t('room')} ${room.code}` : t('paused')}</h2>
+        <h2 id="pause-title">{room ? (game.call ? t('room') : `${t('room')} ${room.code}`) : t('paused')}</h2>
         {room && <p className="small">{t('stillRunning')}</p>}
         <p>{t(INFO[minigame].rule)}</p>
         <Controls minigame={minigame} touch={touch} />
@@ -151,7 +151,7 @@ export function PauseScreen({ game }: { game: Game }) {
             {t('resume')}
           </button>
           <button className="plain" onClick={() => game.toMenu()}>
-            {t(room ? (room.host ? 'closeRoom' : 'leaveRoom') : 'toMenu')}
+            {t(room ? (room.host && !game.call ? 'closeRoom' : 'leaveRoom') : 'toMenu')}
           </button>
         </div>
       </section>

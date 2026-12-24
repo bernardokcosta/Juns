@@ -7,6 +7,7 @@ import { useT } from '../i18n';
 import { useHud } from '../store';
 import { CountPicker } from './CountPicker';
 import { GamePicker } from './GamePicker';
+import { SpaceRanking } from './SpaceRanking';
 import { WardrobeButton } from './Wardrobe';
 
 function inviteLink(code: string): string {
@@ -16,7 +17,9 @@ function inviteLink(code: string): string {
 export function Lobby({ game }: { game: Game }) {
   const t = useT();
   const room = useHud((s) => s.room);
+  const heir = useHud((s) => s.heir);
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  const [ranking, setRanking] = useState(false);
   if (!room) return null;
   const host = { name: room.members.find((m) => m.id === room.hostId)?.name ?? '' };
   const bots = Math.max(0, room.count - room.members.length);
@@ -42,15 +45,26 @@ export function Lobby({ game }: { game: Game }) {
           <GamePicker plan={room.plan} onPlan={room.host ? change : undefined} />
         </div>
         <div className="board-side">
-          <div className="code-row">
-            <div>
+          {game.call ? (
+            <>
               <h3>{t('room')}</h3>
-              <p className="code" dir="ltr">{room.code}</p>
+              {heir !== null && (
+                <p className="warning" role="status">
+                  {t('hostChanged', { name: heir })}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="code-row">
+              <div>
+                <h3>{t('room')}</h3>
+                <p className="code" dir="ltr">{room.code}</p>
+              </div>
+              <button className="push steel small-push" onClick={() => void copy()}>
+                {t(copied === 'yes' ? 'copied' : 'copyInvite')}
+              </button>
             </div>
-            <button className="push steel small-push" onClick={() => void copy()}>
-              {t(copied === 'yes' ? 'copied' : 'copyInvite')}
-            </button>
-          </div>
+          )}
           {copied === 'no' && <p className="warning">{t('copyFailed')}</p>}
           <ul className="people">
             {room.members.map((m) => (
@@ -69,7 +83,17 @@ export function Lobby({ game }: { game: Game }) {
               </li>
             )}
           </ul>
-          <WardrobeButton game={game} />
+          {game.call && <p className="small">{t('callHint')}</p>}
+          {game.call ? (
+            <div className="pair">
+              <WardrobeButton game={game} />
+              <button className="push steel small-push" type="button" onClick={() => setRanking(true)}>
+                {t('ranking')}
+              </button>
+            </div>
+          ) : (
+            <WardrobeButton game={game} />
+          )}
           {room.host && (
             <CountPicker
               count={room.count}
@@ -92,11 +116,12 @@ export function Lobby({ game }: { game: Game }) {
               </p>
             )}
             <button className="plain" onClick={() => game.toMenu()}>
-              {t(room.host ? 'closeRoom' : 'leaveRoom')}
+              {t(room.host && !game.call ? 'closeRoom' : 'leaveRoom')}
             </button>
           </div>
         </div>
       </section>
+      {ranking && <SpaceRanking game={game} onClose={() => setRanking(false)} />}
     </div>
   );
 }

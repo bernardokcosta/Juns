@@ -29,7 +29,8 @@ Comandos e estrutura: `README.md`.
   cada retrato (`src/net/guestSession.ts`). Mortes e vitória só aparecem depois de confirmadas.
   - Todo minijogo precisa de `pack`/`unpack` curtos. `unpack` e `readEvent` validam tudo: os dados vêm de
     outra pessoa. `predict` avança sem matar nem pontuar, e `isOwnNow` diz quais eventos seus aparecem na hora.
-  - `src/net` só conhece `Link` e `Network` (`link.ts`). O WebRTC fica em `peer.ts`; o Veyvox terá o dele.
+  - `src/net` só conhece `Link` e `Network` (`link.ts`). O WebRTC fica em `peer.ts`; o canal da chamada, em
+    `veyvox/callNetwork.ts`, com no máximo 1200 bytes por retrato e 14 KiB por mensagem garantida.
   - Mudou mensagem ou regra que afete a previsão? Suba `PROTOCOL` em `protocol.ts`.
   - Mudou a rede? Os testes usam `fakeNetwork.ts`, com atraso, tremor e perda. `REPORT=1 pnpm test` mostra o erro.
 - **Aparência** (`game/look.ts`) é uma lista curta de números, validada por `readLook`. Peça nova entra **no fim**
@@ -40,6 +41,13 @@ Comandos e estrutura: `README.md`.
 - **Nada de `fetch` em `packages/web`.** O iframe de jogos do Veyvox usa `connect-src 'none'`: carregar GLB,
   som ou JSON por rede falha lá. Texturas são desenhadas em canvas e modelos são montados em código.
 - **URLs de assets relativas** (`base: './'`), para servir no Pages e no Veyvox.
-- **Sons:** hoje sintetizados com WebAudio. No iframe do Veyvox eles tocam, mas ignoram o aparelho de saída, o
-  volume e o "ensurdecer" da chamada. A ponte `game:audio_*` resolve isso, mas só toca arquivos do pacote.
-  O que falta no Veyvox está em `docs/pedido-para-o-veyvox.md`.
+- **Sons:** sintetizados com WebAudio em `game/audio.ts`. No Veyvox, `veyvox/callSfx.ts` grava cada um ao abrir e toca
+  pela ponte, no aparelho e no volume da chamada. Som novo entra também em `TAKES`: até 64 sons, 10 s cada e 120 s
+  no total.
+- **Veyvox** (contrato em `docs/systems/games-platform.md` de lá, a partir da 1.18.4):
+  - `packages/server-plugin` só cuida da sala: presença, quem é o anfitrião, fase e XP. A partida não passa por ele.
+    `src/hostTypes.ts` é cópia da API do Veyvox. O XP sai da colocação, com `xpForPlace`, nunca do navegador.
+  - `main.tsx` carrega o jogo só depois de `openCall()`: o que estava salvo já precisa estar em mãos. Chave nova de
+    armazenamento entra em `KEYS` (`game/storage.ts`).
+  - No celular há três botões do Veyvox no alto e no meio da tela. O que ficar ali desce com `.immersive`.
+  - Versão nova: mude `version` no `package.json` da raiz e envie a etiqueta `vX.Y.Z`.

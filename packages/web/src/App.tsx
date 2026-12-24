@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Hud } from './components/Hud';
 import { Lobby } from './components/Lobby';
-import { Menu, Setup } from './components/Menu';
+import { CallWait, Menu, Setup } from './components/Menu';
 import { PauseScreen, ResultScreen } from './components/Screens';
 import { Wardrobe } from './components/Wardrobe';
 import { CornerButtons, SettingsPanel } from './components/Settings';
 import { Game } from './game/game';
 import { floorFont, t, useT } from './i18n';
 import { useHud } from './store';
+import type { Call } from './veyvox/call';
 
-export function App() {
-  useT();
+export function App({ call }: { call: Call | null }) {
+  const say = useT();
   const stage = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
   const screen = useHud((s) => s.screen);
@@ -26,7 +27,7 @@ export function App() {
     const open = () => {
       if (gone || !stage.current) return;
       try {
-        created = new Game(stage.current);
+        created = new Game(stage.current, call);
         setGame(created);
       } catch (cause) {
         console.error(cause);
@@ -36,12 +37,14 @@ export function App() {
       }
     };
     // Os avisos no chão e os números das roupas são desenhados com esta fonte.
-    void floorFont().then(open, open);
+    // O respiro deixa o aviso de carregando aparecer: montar o jogo ocupa a página por um instante.
+    const soon = () => setTimeout(open, 30);
+    void floorFont().then(soon, soon);
     return () => {
       gone = true;
       created?.dispose();
     };
-  }, []);
+  }, [call]);
 
   // Só em desenvolvimento, para inspecionar a partida pelo console.
   useEffect(() => {
@@ -51,9 +54,15 @@ export function App() {
   return (
     <main className="app">
       <div className="stage" ref={stage} />
+      {!game && !error && (
+        <div className="splash" role="status">
+          <p className="logo">JUNS</p>
+          <p>{say('loading')}</p>
+        </div>
+      )}
       {error && <p className="plate notice">{t(error)}</p>}
       {game && dressing && <Wardrobe game={game} />}
-      {game && !dressing && screen === 'menu' && <Menu game={game} />}
+      {game && !dressing && screen === 'menu' && (game.call ? <CallWait game={game} /> : <Menu game={game} />)}
       {game && screen === 'setup' && <Setup game={game} />}
       {game && !dressing && screen === 'lobby' && <Lobby game={game} />}
       {game && (screen === 'play' || screen === 'round' || screen === 'final') && <Hud game={game} />}

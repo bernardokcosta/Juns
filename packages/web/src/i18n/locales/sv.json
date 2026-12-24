@@ -160,5 +160,12 @@
   "wasArt": "Det var en tavla: bränn den",
   "lastChance": "Ett fel till och du brinner",
   "roasted": "{name} hamnade i ugnen",
-  "unstable": "Ostabil anslutning"
+  "unstable": "Ostabil anslutning",
+  "hostChanged": "Värden lämnade. {name} har tagit över rummet.",
+  "callHint": "De som är i samtalet kan gå med via rummets kort.",
+  "ranking": "Topplista",
+  "rankingHint": "XP från alla matcher på den här servern.",
+  "rankingEmpty": "Ingen har fått XP än. Minst en person till måste vara med i matchen.",
+  "rankingFailed": "Topplistan kunde inte laddas. Stäng den och försök igen.",
+  "loading": "Laddar…"
 }

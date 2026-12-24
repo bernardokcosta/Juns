@@ -160,5 +160,12 @@
   "wasArt": "Era un cuadro: quémalo",
   "lastChance": "Un error más y ardes tú",
   "roasted": "{name} acabó en el horno",
-  "unstable": "Conexión inestable"
+  "unstable": "Conexión inestable",
+  "hostChanged": "El anfitrión se fue. {name} quedó a cargo de la sala.",
+  "callHint": "Quien esté en la llamada puede entrar desde la tarjeta de la sala.",
+  "ranking": "Clasificación",
+  "rankingHint": "XP sumada en todas las partidas de este servidor.",
+  "rankingEmpty": "Nadie ha ganado XP todavía. Hace falta jugar con al menos otra persona.",
+  "rankingFailed": "No se pudo cargar la clasificación. Ciérrala e inténtalo de nuevo.",
+  "loading": "Cargando…"
 }

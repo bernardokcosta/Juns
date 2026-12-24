@@ -1,4 +1,6 @@
 import {
+  closedGame,
+  gameStandings,
   MAX_PLAYERS,
   MINIGAMES,
   packInput,
@@ -23,11 +25,22 @@ import {
   type ToGuest,
 } from './protocol';
 
+/** Colocação de um minijogo que fechou, só de quem tem conta e jogou até o fim. */
+export interface GameResult {
+  /** Diferente a cada minijogo, para o XP não ser pago duas vezes. */
+  key: string;
+  /** Quantos jogaram, com os bots. */
+  count: number;
+  places: [account: string, place: number][];
+}
+
 export interface RoomListener {
   /** Mudou a sala, a fase ou a conexão. */
   changed(): void;
   /** Começou uma rodada: troque o que está na tela por esta sessão. */
   round(session: PlaySession): void;
+  /** Fechou um minijogo. Só o anfitrião avisa. */
+  closed?(result: GameResult): void;
 }
 
 /** Passos entre um retrato da partida e o próximo: 20 por segundo, se a rede de quem recebe aguentar. */
@@ -40,6 +53,8 @@ const HELLO_LIMIT = 8;
 
 interface Member {
   id: string;
+  /** Conta da pessoa, nas redes que têm. */
+  account?: string;
   name: string;
   seat: number;
   /** Nulo enquanto a pessoa não montou a própria aparência. */
@@ -67,6 +82,7 @@ export class HostRoom {
   round = 0;
   private pingIn = PING_EVERY;
   private closed = false;
+  private readonly key = newCode();
 
   constructor(
     private readonly network: Network,
@@ -78,7 +94,7 @@ export class HostRoom {
   ) {
     this.wanted = count;
     this.members = [
-      { id: this.youId, name, seat: 0, look, token: '', link: null, queue: new InputQueue(), silence: 0, waited: 0 },
+      { id: this.youId, account: network.me?.id, name, seat: 0, look, token: '', link: null, queue: new InputQueue(), silence: 0, waited: 0 },
     ];
   }
 
@@ -170,13 +186,17 @@ export class HostRoom {
     this.strangers.delete(link);
     if (message.version !== PROTOCOL) return this.refuse(link, 'version');
 
-    const known = this.members.find((m) => m.token === message.token && m.id !== this.youId);
+    // Onde a rede garante quem é, o que a pessoa diz de si não conta.
+    const { who } = link;
+    const token = who?.id ?? message.token;
+    const name = who?.name ?? message.name;
+    const known = this.members.find((m) => m.token === token && m.id !== this.youId);
     if (known) {
       // Voltou depois de cair, ou abriu de novo antes de a queda ser notada.
       const old = known.link;
       known.link = null;
       old?.close();
-      known.name = message.name;
+      known.name = name;
       known.look = readLook(message.look);
       this.admit(known, link);
       return;
@@ -186,10 +206,11 @@ export class HostRoom {
     const seat = Array.from({ length: MAX_PLAYERS }, (_, i) => i).find((i) => !used.has(i))!;
     const fresh: Member = {
       id: `p${this.nextId++}`,
-      name: message.name,
+      account: who?.id,
+      name,
       seat,
       look: readLook(message.look),
-      token: message.token,
+      token,
       link: null,
       queue: new InputQueue(),
       silence: 0,
@@ -315,6 +336,7 @@ export class HostRoom {
       this.phase = this.session.matchOver ? 'final' : 'round';
       this.broadcast({ type: 'result', round: this.round, match: this.session.match });
       this.announce();
+      if (closedGame(this.session.match)) this.listener.closed?.(this.result(this.session));
     }
     this.pingIn -= dt;
     if (this.pingIn <= 0) {
@@ -337,6 +359,14 @@ export class HostRoom {
         link.close();
       }
     }
+  }
+
+  private result(session: Session): GameResult {
+    const places = gameStandings(session.match).flatMap(({ id }, i): [string, number][] => {
+      const account = this.members.find((m) => m.id === id)?.account;
+      return account && !session.roster.find((c) => c.id === id)!.bot ? [[account, i + 1]] : [];
+    });
+    return { key: `${this.key}-${this.round}`, count: session.roster.length, places };
   }
 
   private tell(member: Member, message: ToGuest): void {

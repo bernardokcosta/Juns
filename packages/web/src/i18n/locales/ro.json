@@ -160,5 +160,12 @@
   "wasArt": "Era un tablou: arde-l",
   "lastChance": "Încă o greșeală și arzi",
   "roasted": "{name} a ajuns în cuptor",
-  "unstable": "Conexiune instabilă"
+  "unstable": "Conexiune instabilă",
+  "hostChanged": "Gazda a ieșit. {name} a preluat camera.",
+  "callHint": "Cine este în apel poate intra din cardul camerei.",
+  "ranking": "Clasament",
+  "rankingHint": "XP adunat în toate meciurile de pe acest server.",
+  "rankingEmpty": "Nimeni nu a câștigat încă XP. Trebuie să joci cu cel puțin încă o persoană.",
+  "rankingFailed": "Clasamentul nu s-a încărcat. Închide-l și încearcă din nou.",
+  "loading": "Se încarcă…"
 }

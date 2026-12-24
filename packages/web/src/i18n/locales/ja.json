@@ -160,5 +160,12 @@
   "wasArt": "今のは絵だ。燃やせ",
   "lastChance": "次に間違えたら燃える",
   "roasted": "{name}は炉に落ちた",
-  "unstable": "接続が不安定"
+  "unstable": "接続が不安定",
+  "hostChanged": "ホストが退出しました。{name}が部屋を引き継ぎました。",
+  "callHint": "通話中の人は部屋のカードから参加できます。",
+  "ranking": "ランキング",
+  "rankingHint": "このサーバーの全試合で獲得したXPです。",
+  "rankingEmpty": "まだ誰もXPを獲得していません。自分以外に1人以上の参加が必要です。",
+  "rankingFailed": "ランキングを読み込めませんでした。閉じてからもう一度お試しください。",
+  "loading": "読み込み中…"
 }

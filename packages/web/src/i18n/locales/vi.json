@@ -160,5 +160,12 @@
   "wasArt": "Đó là tranh: đốt đi",
   "lastChance": "Sai lần nữa là bạn cháy",
   "roasted": "{name} vào lò rồi",
-  "unstable": "Kết nối không ổn định"
+  "unstable": "Kết nối không ổn định",
+  "hostChanged": "Chủ phòng đã rời đi. {name} tiếp quản phòng.",
+  "callHint": "Người trong cuộc gọi có thể vào từ thẻ của phòng.",
+  "ranking": "Xếp hạng",
+  "rankingHint": "XP tích lũy trong mọi trận trên máy chủ này.",
+  "rankingEmpty": "Chưa ai nhận được XP. Trận đấu cần có ít nhất một người chơi khác.",
+  "rankingFailed": "Không tải được bảng xếp hạng. Hãy đóng lại rồi thử lần nữa.",
+  "loading": "Đang tải…"
 }

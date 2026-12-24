@@ -160,5 +160,12 @@
   "wasArt": "Itu lukisan: bakar",
   "lastChance": "Satu kesalahan lagi dan kamu terbakar",
   "roasted": "{name} masuk tungku",
-  "unstable": "Koneksi tidak stabil"
+  "unstable": "Koneksi tidak stabil",
+  "hostChanged": "Tuan rumah keluar. {name} mengambil alih ruangan.",
+  "callHint": "Siapa pun di panggilan bisa bergabung lewat kartu ruangan.",
+  "ranking": "Peringkat",
+  "rankingHint": "XP dari semua pertandingan di server ini.",
+  "rankingEmpty": "Belum ada yang mendapat XP. Harus ada minimal satu orang lain di pertandingan.",
+  "rankingFailed": "Peringkat gagal dimuat. Tutup lalu coba lagi.",
+  "loading": "Memuat…"
 }

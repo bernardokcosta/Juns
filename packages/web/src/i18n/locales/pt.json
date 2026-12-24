@@ -160,5 +160,12 @@
   "wasArt": "Era quadro: queime",
   "lastChance": "Mais um erro e você queima",
   "roasted": "{name} foi para a fornalha",
-  "unstable": "Conexão instável"
+  "unstable": "Conexão instável",
+  "hostChanged": "O anfitrião saiu. {name} assumiu a sala.",
+  "callHint": "Quem está na chamada entra pelo cartão da sala.",
+  "ranking": "Ranking",
+  "rankingHint": "XP somado em todas as partidas deste servidor.",
+  "rankingEmpty": "Ninguém ganhou XP ainda. É preciso jogar com pelo menos mais uma pessoa.",
+  "rankingFailed": "Não foi possível abrir o ranking. Feche e tente de novo.",
+  "loading": "Carregando…"
 }

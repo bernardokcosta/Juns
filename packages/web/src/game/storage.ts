@@ -1,5 +1,21 @@
+/** Tudo que o jogo lembra. Quem guarda em outro lugar precisa buscar estas antes de abrir. */
+export const KEYS = ['name', 'count', 'plan', 'look', 'language', 'graphics', 'aim', 'volume', 'muted'] as const;
+export type Key = (typeof KEYS)[number];
+
+interface Shelf {
+  get(key: Key): string | null;
+  set(key: Key, value: string): void;
+}
+let shelf: Shelf | null = null;
+
+/** Dentro do Veyvox o navegador não guarda nada para o jogo: quem guarda é o Veyvox. */
+export function keepIn(other: Shelf): void {
+  shelf = other;
+}
+
 /** Lembranças pequenas. Com o armazenamento bloqueado, só não lembra na próxima vez. */
-export function recall(key: string): string | null {
+export function recall(key: Key): string | null {
+  if (shelf) return shelf.get(key);
   try {
     return localStorage.getItem(`juns:${key}`);
   } catch {
@@ -7,7 +23,11 @@ export function recall(key: string): string | null {
   }
 }
 
-export function remember(key: string, value: string): void {
+export function remember(key: Key, value: string): void {
+  if (shelf) {
+    shelf.set(key, value);
+    return;
+  }
   try {
     localStorage.setItem(`juns:${key}`, value);
   } catch {

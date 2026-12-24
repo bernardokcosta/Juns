@@ -81,6 +81,10 @@ export interface HudState {
   /** Velocidade da mira no mouse, de 0 a 1. */
   aimSpeed: number;
   room: RoomView | null;
+  /** Dentro da chamada do Veyvox: a sala já existe, e não há menu. */
+  call: boolean;
+  /** Quem assumiu a sala no lugar do anfitrião que saiu. */
+  heir: string | null;
   /** Abrindo ou entrando em uma sala. */
   joining: boolean;
   /** Aviso no menu: por que a sala não abriu ou acabou. */
@@ -123,6 +127,8 @@ export const useHud = create<HudState>(() => ({
   settings: false,
   aimSpeed: savedAimSpeed(),
   room: null,
+  call: false,
+  heir: null,
   joining: false,
   notice: null,
   unstable: false,

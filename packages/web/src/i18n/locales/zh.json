@@ -160,5 +160,12 @@
   "wasArt": "那是画作：烧掉它",
   "lastChance": "再错一次，烧的就是你",
   "roasted": "{name} 进了炉子",
-  "unstable": "连接不稳定"
+  "unstable": "连接不稳定",
+  "hostChanged": "房主已离开，{name} 接管了房间。",
+  "callHint": "通话中的人可以从房间卡片加入。",
+  "ranking": "排行榜",
+  "rankingHint": "在此服务器所有对局中累计的经验值。",
+  "rankingEmpty": "还没有人获得经验值。对局中至少要有另一名真人玩家。",
+  "rankingFailed": "排行榜加载失败。请关闭后重试。",
+  "loading": "加载中…"
 }

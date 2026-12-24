@@ -42,11 +42,18 @@ export function useT(): typeof t {
 }
 
 let asked = 0;
+let wanted: () => readonly string[] = () => navigator.languages ?? [navigator.language];
+
+/** No automático, segue este idioma em vez do navegador. */
+export async function followLocale(locale: string): Promise<void> {
+  wanted = () => [locale];
+  if (useLanguage.getState().choice === 'auto') await chooseLanguage('auto');
+}
 
 export async function chooseLanguage(choice: LanguageChoice): Promise<void> {
   const turn = ++asked;
   remember('language', choice);
-  let code = choice === 'auto' ? detectLanguage(navigator.languages ?? [navigator.language]) : choice;
+  let code = choice === 'auto' ? detectLanguage(wanted()) : choice;
   let texts = en;
   const load = files[`./locales/${code}.json`];
   if (load) {

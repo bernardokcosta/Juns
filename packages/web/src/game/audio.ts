@@ -52,7 +52,7 @@ export class Sfx {
   private humPitch: OscillatorNode[] = [];
   private noise: AudioBuffer | null = null;
   private heartIn = 0;
-  private volume = 1;
+  protected volume = 1;
   /** Volume do som que está sendo montado agora. */
   private level = 1;
 
@@ -129,17 +129,22 @@ export class Sfx {
 
   /** Chamado a cada quadro durante a partida. */
   ambience(dt: number, { dread, chain, heart }: Ambience): void {
-    if (!this.ctx || !this.hum || !this.room) return;
-    const now = this.ctx.currentTime;
-    this.hum.gain.setTargetAtTime(HUM_LEVEL * dread * dread, now, 0.12);
-    this.room.gain.setTargetAtTime(ROOM_LEVEL, now, 0.4);
-    HUM.forEach(([, f], i) => this.humPitch[i]?.frequency.setTargetAtTime(f * (1 + dread * 0.5), now, 0.15));
+    this.drone(dt, dread);
     if (chain > 0.12 && Math.random() < dt * (4 + chain * 13)) this.clink(chain);
     this.heartIn -= dt;
     if (heart > 0 && dread > 0.12 && this.heartIn <= 0) {
       this.heartIn = 0.95 - 0.55 * dread;
       this.heart(heart);
     }
+  }
+
+  /** O zumbido, que sobe com a tensão, e o ar do lugar. */
+  drone(_dt: number, dread: number): void {
+    if (!this.ctx || !this.hum || !this.room) return;
+    const now = this.ctx.currentTime;
+    this.hum.gain.setTargetAtTime(HUM_LEVEL * dread * dread, now, 0.12);
+    this.room.gain.setTargetAtTime(ROOM_LEVEL, now, 0.4);
+    HUM.forEach(([, f], i) => this.humPitch[i]?.frequency.setTargetAtTime(f * (1 + dread * 0.5), now, 0.15));
   }
 
   /** Cala o ambiente: pausa, menu e fim. */
@@ -204,12 +209,12 @@ export class Sfx {
     this.hiss(3000, 0.8, 0.04, volume * 0.8, delay);
   }
 
-  private clink(amount: number): void {
+  clink(amount: number): void {
     this.level = LEVELS.clink;
     this.clank(900 + Math.random() * 900, 0.05 + Math.random() * 0.05, 0.012 + 0.03 * amount);
     this.hiss(700, 0.7, 0.09, 0.05 * amount);
   }
-  private heart(amount: number): void {
+  heart(amount: number): void {
     this.level = LEVELS.heart * amount;
     this.tone('sine', 66, 38, 0.13, 0.7, 0, false);
     this.tone('sine', 58, 34, 0.15, 0.5, 0.17, false);

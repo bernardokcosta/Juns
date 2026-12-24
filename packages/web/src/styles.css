@@ -148,6 +148,17 @@ button {
   clip-path: inset(50%);
 }
 
+/* Enquanto o jogo é montado. */
+.splash {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  color: var(--ash);
+  font-weight: 700;
+}
+
 /* Menu. Margens automáticas centralizam sem cortar o topo quando a tela é baixa. */
 .menu > :first-child {
   margin-top: auto;
@@ -1650,6 +1661,32 @@ kbd {
     font-size: 0.98rem;
   }
 }
+/* No celular, dentro da chamada, o Veyvox põe três botões no alto e no meio da tela. */
+.immersive {
+  --bar: calc(max(4px, env(safe-area-inset-top)) + 44px);
+}
+.immersive :is(.menu, .board, .veil) {
+  padding-top: calc(var(--bar) + 4px);
+}
+.immersive .order {
+  top: var(--bar);
+}
+@media (max-height: 520px) {
+  .immersive .wear-panel {
+    padding-top: calc(var(--bar) + 8px);
+  }
+  .immersive .wear-tabs {
+    margin-inline-end: 0;
+  }
+}
+@media (max-width: 720px) {
+  .immersive :is(.roster, .corner) {
+    top: var(--bar);
+  }
+  .immersive .order {
+    top: calc(var(--bar) + 196px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .order-word,
   .order.quick .order-word,
@@ -1657,4 +1694,19 @@ kbd {
   .feature img {
     animation: none;
   }
+}
+
+/* Dentro da chamada do Veyvox */
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.long-table {
+  --c: var(--alarm);
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+}
+.table.long-table li {
+  grid-template-columns: 2.6em 1fr 0 auto;
 }

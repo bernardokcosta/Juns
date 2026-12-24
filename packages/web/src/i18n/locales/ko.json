@@ -160,5 +160,12 @@
   "wasArt": "그림이었습니다: 태우세요",
   "lastChance": "한 번 더 틀리면 당신이 탑니다",
   "roasted": "{name} 님이 화로에 들어갔다",
-  "unstable": "연결 불안정"
+  "unstable": "연결 불안정",
+  "hostChanged": "방장이 나갔습니다. {name} 님이 방을 이어받았습니다.",
+  "callHint": "통화 중인 사람은 방 카드에서 참가할 수 있습니다.",
+  "ranking": "랭킹",
+  "rankingHint": "이 서버의 모든 경기에서 얻은 XP입니다.",
+  "rankingEmpty": "아직 XP를 얻은 사람이 없습니다. 경기에 다른 사람이 한 명 이상 있어야 합니다.",
+  "rankingFailed": "랭킹을 불러오지 못했습니다. 닫고 다시 시도하세요.",
+  "loading": "불러오는 중…"
 }

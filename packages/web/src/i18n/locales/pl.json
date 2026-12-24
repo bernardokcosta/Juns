@@ -160,5 +160,12 @@
   "wasArt": "To był obraz: spal go",
   "lastChance": "Jeszcze jeden błąd i płoniesz",
   "roasted": "{name} trafia do pieca",
-  "unstable": "Niestabilne połączenie"
+  "unstable": "Niestabilne połączenie",
+  "hostChanged": "Gospodarz wyszedł. Pokój przejmuje {name}.",
+  "callHint": "Osoby na połączeniu mogą dołączyć z karty pokoju.",
+  "ranking": "Ranking",
+  "rankingHint": "XP ze wszystkich meczów na tym serwerze.",
+  "rankingEmpty": "Nikt jeszcze nie zdobył XP. W meczu musi grać co najmniej jedna inna osoba.",
+  "rankingFailed": "Nie udało się wczytać rankingu. Zamknij go i spróbuj ponownie.",
+  "loading": "Wczytywanie…"
 }

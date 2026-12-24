@@ -160,5 +160,12 @@
   "wasArt": "Dat was een schilderij: verbrand het",
   "lastChance": "Nog één fout en je brandt",
   "roasted": "{name} ging de oven in",
-  "unstable": "Onstabiele verbinding"
+  "unstable": "Onstabiele verbinding",
+  "hostChanged": "De host is weg. {name} heeft de kamer overgenomen.",
+  "callHint": "Wie in het gesprek zit, kan meedoen via de kaart van de kamer.",
+  "ranking": "Ranglijst",
+  "rankingHint": "XP uit alle potjes op deze server.",
+  "rankingEmpty": "Nog niemand heeft XP verdiend. Er moet minstens één ander mens meespelen.",
+  "rankingFailed": "De ranglijst is niet geladen. Sluit hem en probeer het opnieuw.",
+  "loading": "Laden…"
 }

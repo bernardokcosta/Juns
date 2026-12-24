@@ -160,5 +160,12 @@
   "wasArt": "Era un quadro: brucialo",
   "lastChance": "Un altro errore e bruci tu",
   "roasted": "{name} è finito nella fornace",
-  "unstable": "Connessione instabile"
+  "unstable": "Connessione instabile",
+  "hostChanged": "L'host è uscito. Ora la stanza è di {name}.",
+  "callHint": "Chi è nella chiamata può entrare dalla scheda della stanza.",
+  "ranking": "Classifica",
+  "rankingHint": "XP ottenuti in tutte le partite di questo server.",
+  "rankingEmpty": "Nessuno ha ancora ottenuto XP. Serve almeno un'altra persona in partita.",
+  "rankingFailed": "La classifica non si è caricata. Chiudila e riprova.",
+  "loading": "Caricamento…"
 }

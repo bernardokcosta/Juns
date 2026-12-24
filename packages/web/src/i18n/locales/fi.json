@@ -160,5 +160,12 @@
   "wasArt": "Se oli taulu: polta se",
   "lastChance": "Vielä yksi virhe ja palat",
   "roasted": "{name} joutui uuniin",
-  "unstable": "Epävakaa yhteys"
+  "unstable": "Epävakaa yhteys",
+  "hostChanged": "Isäntä lähti. {name} otti huoneen haltuunsa.",
+  "callHint": "Puhelussa olevat pääsevät mukaan huoneen kortista.",
+  "ranking": "Tulostaulukko",
+  "rankingHint": "XP kaikista tämän palvelimen otteluista.",
+  "rankingEmpty": "Kukaan ei ole vielä saanut XP:tä. Ottelussa on oltava vähintään yksi toinen ihminen.",
+  "rankingFailed": "Tulostaulukkoa ei voitu ladata. Sulje se ja yritä uudelleen.",
+  "loading": "Ladataan…"
 }

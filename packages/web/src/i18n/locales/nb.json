@@ -160,5 +160,12 @@
   "wasArt": "Det var et maleri: brenn det",
   "lastChance": "Én feil til, og du brenner",
   "roasted": "{name} havnet i ovnen",
-  "unstable": "Ustabil forbindelse"
+  "unstable": "Ustabil forbindelse",
+  "hostChanged": "Verten har gått. {name} har tatt over rommet.",
+  "callHint": "De som er i samtalen, kan bli med via kortet til rommet.",
+  "ranking": "Rangliste",
+  "rankingHint": "XP fra alle kamper på denne serveren.",
+  "rankingEmpty": "Ingen har fått XP ennå. Minst én person til må være med i kampen.",
+  "rankingFailed": "Ranglisten ble ikke lastet inn. Lukk den og prøv igjen.",
+  "loading": "Laster inn …"
 }

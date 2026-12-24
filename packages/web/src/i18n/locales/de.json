@@ -160,5 +160,12 @@
   "wasArt": "Das war ein Gemälde: verbrennen",
   "lastChance": "Noch ein Fehler und du brennst",
   "roasted": "{name} landete im Ofen",
-  "unstable": "Verbindung instabil"
+  "unstable": "Verbindung instabil",
+  "hostChanged": "Der Host ist weg. {name} hat den Raum übernommen.",
+  "callHint": "Wer im Anruf ist, kommt über die Karte des Raums dazu.",
+  "ranking": "Rangliste",
+  "rankingHint": "XP aus allen Partien auf diesem Server.",
+  "rankingEmpty": "Noch hat niemand XP. Es muss mindestens eine weitere Person mitspielen.",
+  "rankingFailed": "Die Rangliste wurde nicht geladen. Schließ sie und versuch es noch einmal.",
+  "loading": "Wird geladen …"
 }

@@ -32,6 +32,9 @@ import { HostRoom, type RoomListener } from '../net/host';
 import { NetError } from '../net/link';
 import { peerNetwork } from '../net/peer';
 import type { Graphics } from '../three/quality';
+import type { Call } from '../veyvox/call';
+import { CallSfx } from '../veyvox/callSfx';
+import { CallSeat } from '../veyvox/seat';
 import { GameView } from '../three/view';
 import { Sfx } from './audio';
 import { InputHub } from './input';
@@ -40,7 +43,7 @@ import { drawGames, type MatchPlan } from './plan';
 import { buildRoster, COLORS } from './roster';
 import { REEL_SECONDS, Session, type PlaySession } from './session';
 import { remember, tabToken } from './storage';
-import { aimFactor, savedLook, saveLook } from './settings';
+import { aimFactor, savedCount, savedLook, savedPlan, saveLook } from './settings';
 import { startTicker } from './ticker';
 
 const END_NOTICES: Record<GuestEnd, TextKey> = {
@@ -61,12 +64,14 @@ const AIMED_NEAR = 2.8;
 const AIMED_FAR = 4.4;
 const NEWS_SECONDS = 2.2;
 const WRONG_SECONDS = 1.1;
+/** Na chamada, a espera antes de tentar entrar de novo na sala. */
+const RETRY_MS = 2500;
 
 /** Junta simulação, desenho, som e controles, e resume tudo para o React. */
 export class Game {
   readonly input: InputHub;
   readonly view: GameView;
-  readonly sfx = new Sfx();
+  readonly sfx: Sfx;
   session: PlaySession;
   private room: HostRoom | GuestRoom | null = null;
   private stopTicker: (() => void) | null = null;
@@ -86,8 +91,19 @@ export class Game {
   private surging = false;
   private aimedAt = false;
   private lastBeep = 0;
+  /** Só na chamada do Veyvox. */
+  private readonly seat: CallSeat | null = null;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  /** O anfitrião saiu e outro assumiu: a sala avisa quem é. */
+  private inherited = false;
+  /** Minimizado na chamada, o jogo segue sem desenhar. */
+  private shown = true;
 
-  constructor(host: HTMLElement) {
+  constructor(
+    host: HTMLElement,
+    readonly call: Call | null = null,
+  ) {
+    this.sfx = call ? new CallSfx(call.bridge) : new Sfx();
     const { graphics, volume, muted } = useHud.getState();
     this.view = new GameView(host, graphics, 'eletroima');
     this.sfx.setVolume(muted ? 0 : volume);
@@ -113,6 +129,25 @@ export class Game {
     useHud.setState({ screen: 'menu', touch: window.matchMedia('(pointer: coarse)').matches });
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
+    if (!call) return;
+    useHud.setState({ call: true, joining: true });
+    this.shown = call.bridge.init.visible;
+    call.bridge.on('visibility_changed', ({ visible }) => (this.shown = visible));
+    call.bridge.on('focus_changed', ({ focused }) => {
+      if (!focused) this.input.clear();
+    });
+    this.seat = new CallSeat(
+      call.bridge,
+      call.network,
+      (_, first) => {
+        this.inherited = !first;
+        this.sitDown();
+      },
+      () => {
+        this.clear();
+        useHud.setState({ notice: 'lost' });
+      },
+    );
   }
 
   get youIndex(): number {
@@ -211,6 +246,29 @@ export class Game {
     if (this.plan) this.start(you?.name ?? t('player'), this.session.roster.length, this.plan);
   }
 
+  // Chamada do Veyvox
+
+  /** Abre a sala ou entra nela, conforme quem o servidor diz ser o anfitrião. */
+  private sitDown(): void {
+    const { network } = this.call!;
+    clearTimeout(this.retry);
+    this.clear();
+    const listener = this.listener(() => this.room === room);
+    const room: HostRoom | GuestRoom =
+      network.hostId === network.me.id
+        ? new HostRoom(network, network.me.name, savedLook(), savedCount(), savedPlan(), listener)
+        : new GuestRoom(network, '', network.me.name, savedLook(), tabToken(), listener);
+    void this.enter(room);
+  }
+
+  /** Na chamada ninguém tem um botão de entrar: o jogo continua tentando. */
+  private sitDownSoon(): void {
+    if (!this.seat) return;
+    void this.seat.read();
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => this.sitDown(), RETRY_MS);
+  }
+
   // Sala
 
   private listener(isCurrent: () => boolean): RoomListener {
@@ -223,22 +281,27 @@ export class Game {
         this.session = session;
         this.beginRound();
       },
+      closed: (result) => {
+        if (isCurrent()) void this.seat?.tellResult(result);
+      },
     };
   }
 
   private async enter(room: HostRoom | GuestRoom): Promise<void> {
     this.sfx.unlock();
-    this.sfx.click();
+    if (!this.call) this.sfx.click();
     this.leaveRoom();
     this.room = room;
     this.stopTicker = startTicker(this.backgroundTick);
-    useHud.setState({ joining: true, notice: null });
+    // Na chamada o aviso fica até a sala abrir: as tentativas se repetem sozinhas.
+    useHud.setState(this.call ? { joining: true } : { joining: true, notice: null });
     try {
       await room.open();
     } catch (error) {
       if (this.room !== room) return;
       this.leaveRoom();
       useHud.setState({ notice: netNotice(error) });
+      this.sitDownSoon();
     }
   }
 
@@ -284,15 +347,19 @@ export class Game {
     const { room } = this;
     if (!room) return;
     if (room.role === 'guest' && room.status === 'closed') {
-      const notice = room.end ? END_NOTICES[room.end] : null;
-      this.toMenu();
+      // Na chamada a sala não fecha com o anfitrião: outra pessoa assume.
+      const notice = room.end && !(this.call && room.end === 'host-left') ? END_NOTICES[room.end] : null;
+      this.clear();
       useHud.setState({ notice });
+      this.sitDownSoon();
       return;
     }
     const { info } = room;
     if (!info?.code || (room.role === 'guest' && room.status === 'connecting')) return;
+    if (room.role === 'host') this.seat?.tellPhase(info.phase);
     useHud.setState({
       joining: false,
+      notice: null,
       room: {
         ...info,
         youId: room.youId,
@@ -305,7 +372,9 @@ export class Game {
       if (screen === 'lobby') return;
       this.sfx.quiet();
       if (!this.view.menu) this.session = this.demo();
-      useHud.setState({ screen: 'lobby', paused: false });
+      const heir = this.inherited ? (info.members.find((m) => m.id === info.hostId)?.name ?? null) : null;
+      this.inherited = false;
+      useHud.setState({ screen: 'lobby', paused: false, heir });
     }
   }
 
@@ -331,6 +400,7 @@ export class Game {
     useHud.setState({
       screen: 'play',
       paused: false,
+      heir: null,
       winnerId: null,
       holderId: null,
       unstable: false,
@@ -343,11 +413,18 @@ export class Game {
     (document.activeElement as HTMLElement | null)?.blur();
   }
 
+  /** Sai da sala. Na chamada não há menu para onde voltar: o Veyvox fecha o jogo. */
   toMenu(): void {
+    this.sfx.click();
+    clearTimeout(this.retry);
+    this.clear();
+    this.seat?.leave();
+  }
+
+  private clear(): void {
     useHud.setState({ settings: false });
     this.closeWardrobe();
     this.leaveRoom();
-    this.sfx.click();
     this.sfx.quiet();
     this.session = this.demo();
     useHud.setState({ screen: 'menu', paused: false, notice: null });
@@ -416,7 +493,7 @@ export class Game {
 
   private readonly frame = (now: number): void => {
     this.raf = requestAnimationFrame(this.frame);
-    this.advance(now, true);
+    this.advance(now, this.shown);
   };
 
   private advance(now: number, draw: boolean): void {
@@ -668,6 +745,7 @@ export class Game {
 
   dispose(): void {
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.retry);
     this.stopLanguage();
     this.leaveRoom();
     document.removeEventListener('visibilitychange', this.onHidden);

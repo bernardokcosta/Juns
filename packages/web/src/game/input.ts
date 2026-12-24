@@ -11,6 +11,8 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
 };
 const ACTION_KEYS = new Set(['Space', 'KeyJ', 'KeyE']);
+/** Todas as teclas que o jogo usa. */
+export const GAME_KEYS = [...Object.keys(MOVE_KEYS), ...ACTION_KEYS, 'Escape'];
 /** Radianos por segundo da mira no teclado e no controle, e por pixel no toque e no mouse. */
 const KEY_LOOK = 0.42;
 const DRAG_LOOK = 0.0019;

@@ -160,5 +160,12 @@
   "wasArt": "O bir tabloydu: yak",
   "lastChance": "Bir hata daha yaparsan yanarsın",
   "roasted": "{name} fırına gitti",
-  "unstable": "Bağlantı kararsız"
+  "unstable": "Bağlantı kararsız",
+  "hostChanged": "Kurucu ayrıldı. Odayı {name} devraldı.",
+  "callHint": "Aramadakiler oda kartından katılabilir.",
+  "ranking": "Sıralama",
+  "rankingHint": "Bu sunucudaki tüm maçlarda kazanılan XP.",
+  "rankingEmpty": "Henüz kimse XP kazanmadı. Maçta en az bir kişi daha olmalı.",
+  "rankingFailed": "Sıralama yüklenemedi. Kapatıp yeniden dene.",
+  "loading": "Yükleniyor…"
 }

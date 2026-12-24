@@ -5,8 +5,8 @@ Jogo de festa 3D com minijogos curtos, para os canais de voz do
 
 **Jogar agora:** https://bernardokcosta.github.io/Juns/
 
-**Estado:** protótipo. Dá para jogar três minijogos contra bots ou com até 6 pessoas por código de sala.
-O plugin do Veyvox ainda não existe.
+**Estado:** protótipo. Dá para jogar três minijogos contra bots ou com até 6 pessoas, no navegador por código de
+sala ou dentro de uma chamada do Veyvox.
 
 Contém violência e sangue.
 
@@ -16,22 +16,45 @@ Jogue um minijogo só ou marque vários. **Cada um sai uma vez por partida**, em
 número de rodadas: 3 no Eletroímã, 2 na Linha de Tiro e 3 na Triagem, ou de 1 a 5, à sua escolha.
 
 As rodadas de um minijogo somam pontos entre si. Quando ele acaba, a colocação paga XP, de 100 para o primeiro
-a 10 para o último, e todos os minijogos valem o mesmo. Quem somar mais XP no fim vence. O XP vale só para
-aquela partida.
+a 10 para o último, e todos os minijogos valem o mesmo. Quem somar mais XP no fim vence. No navegador, o XP
+vale só para aquela partida; no Veyvox, ele também soma no ranking do servidor.
 
 ## Personagem
 
 O botão **Personagem**, no menu e na sala, abre o vestiário: 9 roupas, 12 opções para a cabeça, 12 máscaras,
 luvas, botas, 7 equipamentos, 8 estampas, 3 corpos e a cor de cada parte. Arraste a pessoa para girar.
-A aparência fica salva no navegador, e todos na sala veem a sua. Quem não monta a própria usa a do lugar.
+A aparência fica salva, e todos na sala veem a sua. Quem não monta a própria usa a do lugar.
 
 ## Ajustes
 
 No canto da tela, com o jogo aberto ou no menu:
 
-- **Idioma:** 25, os mesmos do Juno e do Jolf. No automático, segue o do navegador. Cada pessoa da sala vê no seu.
+- **Idioma:** 25, os mesmos do Juno e do Jolf. No automático, segue o do navegador ou o do Veyvox. Cada pessoa da sala vê no seu.
 - **Gráficos:** baixos, médios ou altos. No automático, o jogo reduz até rodar liso e desiste se reduzir não ajudar.
 - **Volume** e mudo.
+
+## No Veyvox
+
+Precisa do Veyvox **1.18.4 ou mais novo**. Um administrador instala com este endereço de manifesto e aprova as
+permissões:
+
+```text
+https://github.com/bernardokcosta/Juns/releases/latest/download/manifest.json
+```
+
+| Permissão | Para quê |
+|---|---|
+| `voice.presence` | saber quem saiu da chamada e passar a sala adiante |
+| `profiles.read` | mostrar o nome do anfitrião no cartão da sala |
+| `ranking.write` | pagar o XP no ranking do servidor |
+| `realtime.data` | levar a partida de uma pessoa a outra pelo canal da chamada |
+
+- **Sem código de sala:** quem está na chamada entra pelo cartão da sala. O nome é o do Veyvox.
+- **Se o anfitrião sair**, a partida acaba e a sala volta para a montagem com a próxima pessoa como anfitriã. Leva
+  um instante pelo botão de sair, cerca de 5 segundos ao fechar o jogo e até uns 20 se o computador dela travar.
+- **Ranking:** cada minijogo com pelo menos duas pessoas paga XP pela colocação. O servidor faz a conta, mas confia
+  nas colocações que o computador do anfitrião manda.
+- **Sons** saem no aparelho e no volume escolhidos no Veyvox.
 
 ## Rodar
 
@@ -40,7 +63,8 @@ pnpm install
 pnpm dev         # abre o jogo em http://localhost:5173
 pnpm test        # regras do jogo
 pnpm typecheck
-pnpm build       # gera packages/web/dist
+pnpm build       # gera packages/web/dist e packages/server-plugin/dist
+pnpm pack:plugin # monta em dist/ o pacote e o manifesto do Veyvox
 pnpm --filter @juns/engine balance   # simula centenas de rodadas só com bots
 ```
 
@@ -85,7 +109,7 @@ passarem. No terceiro erro, quem queima é você.** O último vivo vence.
 | Mirar o fuzil | Mouse | Alavanca | Arrastar o dedo |
 | Atirar | Clique ou Espaço | A ou X | Botão vermelho |
 
-## Jogar com amigos
+## Jogar com amigos no navegador
 
 Uma pessoa cria a sala e passa o código ou o convite; os lugares vazios viram bots.
 
@@ -102,6 +126,9 @@ Uma pessoa cria a sala e passa o código ou o convite; os lugares vazios viram b
 Para publicar: envie o repositório para o GitHub e, em Settings > Pages, escolha "GitHub Actions".
 O fluxo está em `.github/workflows/pages.yml`.
 
+Para lançar uma versão do plugin: mude `version` no `package.json` da raiz, faça o commit e envie a etiqueta de mesmo
+número, como `v0.1.0`. O fluxo `.github/workflows/release.yml` testa, monta o pacote e cria a release.
+
 ## Estrutura
 
 ```text
@@ -113,14 +140,17 @@ packages/engine/  regras puras e determinísticas, bots e pontuação (@juns/eng
   src/linha/        a mesma divisão, para a Linha de Tiro
   src/triagem/      a mesma divisão, para a Triagem
   tools/            relatórios de equilíbrio, um por minijogo
+packages/server-plugin/  lado do servidor no Veyvox: salas, troca de anfitrião e XP (@juns/server-plugin)
 packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
   src/game/         sessão, plano da partida, ajustes, controles e sons
   src/i18n/         idiomas: um JSON por língua, carregado só quando usado
   src/net/          salas, previsão de movimento e transporte WebRTC
+  src/veyvox/       ponte com o Veyvox, rede pelo canal da chamada, lugar na sala e sons
   src/three/        view.ts (renderização), quality.ts (níveis gráficos) e uma arena por minijogo
                     person.ts, outfits.ts, gear.ts e ragdoll.ts: corpo, roupas, equipamento e quedas
   src/components/   menu, vestiário, escolha dos minijogos, sala, ajustes, sorteio e telas
   tools/            wardrobeSheet.ts: tira as fotos das peças do vestiário
+scripts/          pack-plugin.mjs: monta o pacote do Veyvox
 ```
 
 ## Licença

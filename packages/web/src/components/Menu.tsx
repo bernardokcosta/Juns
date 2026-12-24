@@ -97,6 +97,36 @@ export function Menu({ game }: { game: Game }) {
   );
 }
 
+/** Na chamada do Veyvox não há menu: a sala já existe, e o jogo entra nela sozinho. */
+export function CallWait({ game }: { game: Game }) {
+  const t = useT();
+  const notice = useHud((s) => s.notice);
+  return (
+    <section className="menu">
+      <h1 className="logo">JUNS</h1>
+      <p className="pitch">{t('pitch')}</p>
+      <div className="plate menu-plate">
+        {notice ? (
+          <p className="warning" role="alert">
+            {t(notice)}
+          </p>
+        ) : (
+          <p className="waiting" role="status">
+            {t('connecting')}
+          </p>
+        )}
+        <div className="actions">
+          <WardrobeButton game={game} />
+          <button className="plain" onClick={() => game.toMenu()}>
+            {t('leaveRoom')}
+          </button>
+        </div>
+        <p className="small">{t('blood')}</p>
+      </div>
+    </section>
+  );
+}
+
 /** Montar uma partida contra bots. */
 export function Setup({ game }: { game: Game }) {
   const t = useT();

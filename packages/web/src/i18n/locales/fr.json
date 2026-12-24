@@ -160,5 +160,12 @@
   "wasArt": "C'était un tableau : brûle-le",
   "lastChance": "Encore une erreur et tu brûles",
   "roasted": "{name} a fini dans le four",
-  "unstable": "Connexion instable"
+  "unstable": "Connexion instable",
+  "hostChanged": "L'hôte est parti. {name} a repris le salon.",
+  "callHint": "Les personnes dans l'appel peuvent entrer depuis la carte du salon.",
+  "ranking": "Classement",
+  "rankingHint": "XP cumulée dans toutes les parties de ce serveur.",
+  "rankingEmpty": "Personne n'a encore gagné d'XP. Il faut jouer avec au moins une autre personne.",
+  "rankingFailed": "Le classement n'a pas pu s'ouvrir. Fermez-le et réessayez.",
+  "loading": "Chargement…"
 }

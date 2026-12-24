@@ -160,5 +160,12 @@
   "wasArt": "That was a painting: burn it",
   "lastChance": "One more mistake and you burn",
   "roasted": "{name} went into the furnace",
-  "unstable": "Unstable connection"
+  "unstable": "Unstable connection",
+  "hostChanged": "The host left. {name} took over the room.",
+  "callHint": "Anyone in the call can join from the room's card.",
+  "ranking": "Ranking",
+  "rankingHint": "XP earned across every match on this server.",
+  "rankingEmpty": "Nobody has earned XP yet. You need at least one other person in the match.",
+  "rankingFailed": "The ranking didn't load. Close it and try again.",
+  "loading": "Loading…"
 }

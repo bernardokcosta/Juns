@@ -160,5 +160,12 @@
   "wasArt": "To byl obraz: spal ho",
   "lastChance": "Ještě jedna chyba a hoříš",
   "roasted": "{name} končí v peci",
-  "unstable": "Nestabilní připojení"
+  "unstable": "Nestabilní připojení",
+  "hostChanged": "Hostitel odešel. Místnost teď vede {name}.",
+  "callHint": "Kdo je v hovoru, může se připojit z karty místnosti.",
+  "ranking": "Žebříček",
+  "rankingHint": "XP ze všech zápasů na tomto serveru.",
+  "rankingEmpty": "XP zatím nikdo nezískal. V zápase musí hrát aspoň jeden další člověk.",
+  "rankingFailed": "Žebříček se nenačetl. Zavřete ho a zkuste to znovu.",
+  "loading": "Načítání…"
 }

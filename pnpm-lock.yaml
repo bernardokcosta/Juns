@@ -20,6 +20,16 @@ importers:
 
   packages/engine: {}
 
+  packages/server-plugin:
+    dependencies:
+      '@juns/engine':
+        specifier: workspace:*
+        version: link:../engine
+    devDependencies:
+      esbuild:
+        specifier: ^0.25.4
+        version: 0.25.12
+
   packages/web:
     dependencies:
       '@fontsource/barlow-semi-condensed':
