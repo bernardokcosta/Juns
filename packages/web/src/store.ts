@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { MinigameId } from '@juns/engine';
 import type { TextKey } from './i18n';
 import type { RoomInfo } from './net/protocol';
-import { savedGraphics, savedVolume, savedMuted } from './game/settings';
+import { savedAimSpeed, savedGraphics, savedVolume, savedMuted } from './game/settings';
 import type { Graphics } from './three/quality';
 
 export type Screen = 'loading' | 'menu' | 'setup' | 'lobby' | 'play' | 'round' | 'final';
@@ -58,6 +58,9 @@ export interface HudState {
   arrivedId: string | null;
   /** Você está com o olho na luneta. */
   scoped: boolean;
+  /** Triagem: o que dizer agora sobre a sua esteira, e quantos erros você tem. */
+  cue: 'burn' | 'let' | 'tool' | 'art' | 'faster' | null;
+  errors: number;
   /** Última notícia da rodada: quem caiu. */
   news: string | null;
   /** Minijogo atual e total deles na partida; rodada atual e total dela no minijogo. */
@@ -71,8 +74,12 @@ export interface HudState {
   muted: boolean;
   volume: number;
   graphics: Graphics;
+  /** Vestiário aberto, por cima do menu ou da sala. */
+  dressing: boolean;
   /** Painel de ajustes aberto. */
   settings: boolean;
+  /** Velocidade da mira no mouse, de 0 a 1. */
+  aimSpeed: number;
   room: RoomView | null;
   /** Abrindo ou entrando em uma sala. */
   joining: boolean;
@@ -100,6 +107,8 @@ export const useHud = create<HudState>(() => ({
   aimedAt: false,
   arrivedId: null,
   scoped: false,
+  cue: null,
+  errors: 0,
   news: null,
   game: 1,
   games: 1,
@@ -110,7 +119,9 @@ export const useHud = create<HudState>(() => ({
   muted: savedMuted(),
   volume: savedVolume(),
   graphics: savedGraphics(),
+  dressing: false,
   settings: false,
+  aimSpeed: savedAimSpeed(),
   room: null,
   joining: false,
   notice: null,

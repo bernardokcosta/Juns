@@ -35,21 +35,20 @@ function play(seed: number, n: number): { s: LinhaState; log: string } {
   const log: LinhaEvent[] = [];
   while (!s.done) {
     log.push(...linha.step(s, Object.fromEntries(bots.map((b) => [b.id, linha.botInput(s, b.id, b.memory)]))));
-    if (s.tick > SIM_HZ * 400) throw new Error('não acabou');
+    if (s.tick > SIM_HZ * 700) throw new Error('não acabou');
   }
   return { s, log: JSON.stringify(log) };
 }
 
 describe('linha de tiro', () => {
-  it('é determinística, acaba sempre e todos atiram uma vez', () => {
-    for (let n = 2; n <= 6; n++) {
-      const a = play(n, n);
-      expect(play(n, n).log).toBe(a.log);
-      expect(a.log.split('"phase":"run"').length - 1).toBe(n);
-      expect(new Set(linha.placements(a.s)).size).toBe(n);
-      expect(linha.placements(a.s)[0]).toBe(a.s.players[a.s.winner]!.id);
-    }
-  });
+  // Partidas inteiras, de até quatro minutos de jogo: demoram mais que o limite comum.
+  it.each([2, 3, 4, 5, 6])('com %i é determinística, acaba sempre e todos atiram uma vez', (n) => {
+    const a = play(n, n);
+    expect(play(n, n).log).toBe(a.log);
+    expect(a.log.split('"phase":"run"').length - 1).toBe(n);
+    expect(new Set(linha.placements(a.s)).size).toBe(n);
+    expect(linha.placements(a.s)[0]).toBe(a.s.players[a.s.winner]!.id);
+  }, 20000);
 
   it('todo mundo larga fora da mira', () => {
     for (let n = 2; n <= 6; n++) {
@@ -62,8 +61,8 @@ describe('linha de tiro', () => {
 
   it('o tiro mata quem está à mostra e vale pontos', () => {
     const { s, shooter, prey } = range();
-    Object.assign(s.players[prey]!, { x: 0, z: 5.5 });
-    const events = shootAt(s, shooter, 0, 0.9, 5.5);
+    Object.assign(s.players[prey]!, { x: -1, z: 21 });
+    const events = shootAt(s, shooter, -1, 0.9, 21);
     expect(events.map((e) => e.type)).toEqual(['shot', 'hit']);
     expect(s.players[prey]!.alive).toBe(false);
     expect(s.players[shooterOf(s)]!.points).toBe(C.KILL_POINTS);
@@ -85,12 +84,12 @@ describe('linha de tiro', () => {
 
   it('é um tiro por recarga', () => {
     const { s, shooter } = range();
-    const first = shootAt(s, shooter, 6, 0.1, 15);
+    const first = shootAt(s, shooter, 8.2, 0.1, 30);
     linha.step(s, {});
-    const second = shootAt(s, shooter, 6, 0.1, 15);
+    const second = shootAt(s, shooter, 8.2, 0.1, 30);
     expect([first.length, second.length]).toEqual([1, 0]);
     run(s, C.reloadFor(2));
-    expect(shootAt(s, shooter, 6, 0.1, 15)).toHaveLength(1);
+    expect(shootAt(s, shooter, 8.2, 0.1, 30)).toHaveLength(1);
   });
 
   it('chegar à torre mata o atirador; não chegar a tempo mata o corredor', () => {
@@ -126,7 +125,7 @@ describe('rede', () => {
     const s = linha.create(ids, 3);
     const guess = linha.unpack(JSON.parse(JSON.stringify(linha.pack(s))), ids);
     const bots = ids.map((id) => ({ id, memory: linha.createBot(id) }));
-    for (let i = 0; i < SIM_HZ * 70; i++) {
+    for (let i = 0; i < SIM_HZ * 90; i++) {
       const inputs = Object.fromEntries(bots.map((b) => [b.id, linha.botInput(guess, b.id, b.memory)]));
       for (const e of linha.predict(guess, inputs)) expect(['phase', 'dive', 'shot']).toContain(e.type);
     }

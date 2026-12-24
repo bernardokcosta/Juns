@@ -6,6 +6,9 @@ const SPACING = 0.112;
 export const BALL_RADIUS = 0.23;
 const STEP = 1 / 90;
 
+/** A coleira no pescoço, em relação ao osso. */
+const WORN = new THREE.Vector3(0, 0.005, 0);
+
 /** Coleira, corrente e bola de ferro. A corrente é uma corda simulada só no desenho. */
 export class Weight {
   readonly root = new THREE.Group();
@@ -54,7 +57,7 @@ export class Weight {
     band.castShadow = true;
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8).translate(0, 0, 0.104), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.3, 0.1) }));
     this.collar.add(band, lamp);
-    this.collar.position.y = 0.005;
+    this.collar.position.copy(WORN);
   }
 
   /** Recomeça pendurada em um ponto. */
@@ -71,6 +74,9 @@ export class Weight {
     const was = end.clone();
     // Ao trocar de dono a ponta corre até o pescoço novo em vez de saltar.
     this.anchor.lerp(this.neck, 1 - Math.exp(-dt * 30));
+    this.collar.position.lerp(WORN, 1 - Math.exp(-dt * 24));
+    // Vem aberta e fecha no pescoço.
+    this.collar.scale.setScalar(1 + Math.min(0.9, this.collar.position.distanceTo(WORN) * 2.2));
     this.left = Math.min(0.1, this.left + dt);
     while (this.left >= STEP) {
       this.left -= STEP;

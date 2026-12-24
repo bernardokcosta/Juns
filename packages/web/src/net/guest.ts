@@ -1,4 +1,5 @@
 import { isMinigameId, type AnyEvent } from '@juns/engine';
+import { packLook, type Look } from '../game/look';
 import { contestant } from '../game/roster';
 import { GuestSession } from './guestSession';
 import { PING_EVERY, SILENCE_LIMIT, type RoomListener } from './host';
@@ -44,6 +45,7 @@ export class GuestRoom {
     private readonly network: Network,
     readonly code: string,
     private readonly name: string,
+    private look: Look | null,
     /** Reconhece a mesma aba quando ela volta depois de cair. */
     private readonly token: string,
     private readonly listener: RoomListener,
@@ -60,6 +62,11 @@ export class GuestRoom {
   /** Falha se a sala não existir. Depois de entrar, quedas são tratadas aqui dentro. */
   async open(): Promise<void> {
     this.attach(await this.network.join(this.code));
+  }
+
+  setLook(look: Look): void {
+    this.look = look;
+    if (this.status === 'open') this.link?.send({ type: 'look', look: packLook(look) } satisfies ToHost);
   }
 
   private attach(link: Link): void {
@@ -86,7 +93,7 @@ export class GuestRoom {
     link.onClose = () => {
       if (this.link === link) this.lose();
     };
-    link.send({ type: 'hello', version: PROTOCOL, token: this.token, name: this.name } satisfies ToHost);
+    link.send({ type: 'hello', version: PROTOCOL, token: this.token, name: this.name, look: this.look && packLook(this.look) } satisfies ToHost);
   }
 
   private receive(raw: unknown): void {
@@ -119,7 +126,7 @@ export class GuestRoom {
         const match = seats && readMatch(message.match, seats.map((s) => s.id));
         if (!seats || !match || typeof message.seed !== 'string' || !isMinigameId(message.minigame)) return;
         const hold = typeof message.hold === 'number' ? Math.max(0, Math.min(10, message.hold)) : 0;
-        const roster = seats.map((s) => contestant(s.id, s.name, s.seat, s.bot, s.id === this.youId));
+        const roster = seats.map((s) => contestant(s.id, s.name, s.seat, s.bot, s.id === this.youId, s.look));
         this.session = new GuestSession(message.round, message.minigame, roster, match, message.seed, message.tick > 30, hold, (text) =>
           this.link?.sendFast(text) ?? false,
         );

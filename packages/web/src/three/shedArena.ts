@@ -175,6 +175,8 @@ export class ShedArena extends Arena {
         case 'chosen': {
           const at = chestOf(e.player);
           this.weight.place(at.x, 3.4, at.z);
+          this.weight.collar.removeFromParent();
+          this.weight.collar.position.set(at.x, 3.4, at.z);
           this.wear(e.player);
           v?.person.playHit();
           this.burst(at, 14, SPARK, 2.5);
@@ -187,13 +189,13 @@ export class ShedArena extends Arena {
           break;
         case 'pass': {
           this.wear(e.target);
-          this.people[e.target]?.person.playHit();
+          this.hitFrom(state, e.player, e.target, 1);
           this.burst(chestOf(e.target), 22, SPARK, 3);
           this.shake = Math.max(this.shake, isYou(e.target) ? 0.55 : isYou(e.player) ? 0.3 : 0.12);
           break;
         }
         case 'shove': {
-          this.people[e.target]?.person.playHit();
+          this.hitFrom(state, e.player, e.target, 1.5);
           const q = state.players[e.target]!;
           this.puff(q.x, q.z, 8, 2.2);
           if (isYou(e.target) || isYou(e.player)) this.shake = Math.max(this.shake, 0.3);
@@ -215,11 +217,25 @@ export class ShedArena extends Arena {
     }
   }
 
+  /** A coleira sai de onde estava e corre até o pescoço novo. */
   private wear(index: number): void {
+    const v = this.people[index];
+    if (v && index !== this.wearer) {
+      const { collar } = this.weight;
+      const from = this.weight.root.visible ? collar.getWorldPosition(new THREE.Vector3()) : null;
+      v.person.attachCollar(collar);
+      if (from) collar.position.copy(collar.parent!.worldToLocal(from));
+    }
     this.wearer = index;
     this.weight.root.visible = true;
-    const v = this.people[index];
-    if (v) v.person.attachCollar(this.weight.collar);
+  }
+
+  /** O tranco vai para o lado oposto de quem bateu. */
+  private hitFrom(state: EletroimaState, from: number, to: number, power: number): void {
+    const a = state.players[from]!;
+    const b = state.players[to]!;
+    const d = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    this.people[to]?.person.playHit((b.x - a.x) / d, (b.z - a.z) / d, power);
   }
 
   private beat(beat: Beat, before: number, now: number, at: number): boolean {
@@ -277,26 +293,41 @@ export class ShedArena extends Arena {
       person.root.rotation.set(0, d.yaw, 0);
       this.pose(person, dt, 'kneel');
     } else if (t < DROP) {
-      const k = ease((t - YANK) / 0.2);
+      const k = ease((t - YANK) / 0.16);
       const hang = new THREE.Vector3(0, -1.05, 0).applyQuaternion(this.magnet.swing).add(at);
       hang.y = Math.max(hang.y, neckY);
       const neck = new THREE.Vector3(d.from.x, neckY * 0.75, d.from.z).lerp(hang, k);
-      person.hangFrom(neck, this.magnet.swing, d.yaw + (t - YANK) * 1.5);
+      // Pendurado pela coleira, esperneando cada vez menos.
+      const doll = person.fall();
+      doll.pins.set('neck', neck);
+      doll.fight = Math.max(0, 1 - (t - YANK) / 1.5) * Math.min(1, (t - YANK) * 6);
       this.pose(person, dt, 'hang');
       if (Math.random() < dt * 34) this.spray(neck, 1, [0, 0, 0], 0.5);
-      if (t - YANK > 0.12 * (d.drops + 1) && Math.abs(person.root.position.z) < 6.5) {
+      if (t - YANK > 0.12 * (d.drops + 1) && Math.abs(neck.z) < 6.5) {
         d.drops++;
         this.stainFloor(neck.x + (Math.random() - 0.5) * 0.7, neck.z + (Math.random() - 0.5) * 0.7, 0.25 + Math.random() * 0.4);
       }
     } else if (t < GONE) {
-      const fall = Math.min(1, (t - DROP) / (GRIND - DROP));
       const eaten = Math.max(0, (t - GRIND) / (GONE - GRIND));
-      const top = PULL_Y + 0.75 - 1.05 - neckY;
-      const y = top + (0.95 - top) * fall * fall - eaten * 2.3;
-      const jerk = eaten > 0 ? 0.07 : 0;
-      person.root.position.set(mouth.x + (Math.random() - 0.5) * jerk, y, mouth.z + (Math.random() - 0.5) * jerk);
-      person.root.rotation.set(Math.sin(t * 31) * jerk * 1.6, d.yaw + 0.8 + eaten * 0.8, Math.cos(t * 27) * jerk * 1.6);
-      this.pose(person, dt, fall < 1 ? 'hang' : 'grind');
+      const doll = person.fall();
+      doll.pins.clear();
+      doll.fight = 0;
+      doll.floor = -9;
+      if (eaten > 0) {
+        // As pernas entram primeiro nos rolos, aos trancos.
+        const jerk = () => (Math.random() - 0.5) * 0.09;
+        const down = 1.5 - eaten * 3.4 - Math.sin(t * 34) * 0.04;
+        for (const [joint, x] of [['anL', 0.1], ['anR', -0.1]] as const) doll.pins.set(joint, new THREE.Vector3(mouth.x + x + jerk(), down, mouth.z + jerk()));
+      }
+      // As paredes da tremonha mantêm o corpo no meio.
+      for (const p of doll.at) {
+        if (p.y > HOPPER_TOP + 0.5) continue;
+        const off = Math.hypot(p.x - mouth.x, p.z - mouth.z);
+        if (off < 0.55) continue;
+        p.x = mouth.x + ((p.x - mouth.x) / off) * 0.55;
+        p.z = mouth.z + ((p.z - mouth.z) / off) * 0.55;
+      }
+      this.pose(person, dt, 'grind');
       if (eaten > 0) {
         this.shake = Math.max(this.shake, 0.35);
         const lip = new THREE.Vector3(mouth.x, HOPPER_TOP - 0.25, mouth.z);

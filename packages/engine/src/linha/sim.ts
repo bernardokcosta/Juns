@@ -89,6 +89,7 @@ export function rifleAim(state: LinhaState): { yaw: number; pitch: number } {
 }
 
 /** Distância até a primeira cobertura no caminho, ou `reach` se não houver nenhuma antes. */
+const FAR = 140;
 function untilCover(dx: number, dy: number, dz: number, reach: number): number {
   let end = reach;
   for (const b of C.COVERS) {
@@ -118,7 +119,7 @@ export function trace(state: LinhaState, yaw: number, pitch: number, ignorePeopl
   const dx = Math.sin(yaw) * Math.cos(pitch);
   const dy = Math.sin(pitch);
   const dz = Math.cos(yaw) * Math.cos(pitch);
-  let end = untilCover(dx, dy, dz, dy < -1e-6 ? Math.min(90, -C.EYE.y / dy) : 90);
+  let end = untilCover(dx, dy, dz, dy < -1e-6 ? Math.min(FAR, -C.EYE.y / dy) : FAR);
   let player = -1;
   if (!ignorePeople) {
     const shooter = shooterOf(state);
@@ -179,7 +180,7 @@ function setUpTurn(state: LinhaState): void {
   state.arrived = -1;
   state.reload = 0;
   state.yaw = 0;
-  state.pitch = aimAtPoint(0, 1, 12).pitch;
+  state.pitch = aimAtPoint(0, 1, C.START_Z - 10).pitch;
   let slot = 0;
   state.players.forEach((p, i) => {
     p.progress += p.reach;
@@ -250,7 +251,7 @@ function finishTurn(state: LinhaState, events: LinhaEvent[]): void {
     state.players[shooter]!.points += C.CLEAR_POINTS;
     events.push({ type: 'cleared', player: shooter });
   }
-  setPhase(state, 'end', C.END_SECONDS, events);
+  setPhase(state, 'end', state.arrived >= 0 ? C.ARRIVE_SECONDS : C.END_SECONDS, events);
 }
 
 function stepPhase(state: LinhaState, events: LinhaEvent[], decides: boolean): void {
@@ -345,8 +346,8 @@ function stepRunner(state: LinhaState, index: number, input: PlayerInput, events
     if (p.dive <= 0) p.down = C.DOWN_SECONDS;
   } else if (p.down > 0) {
     p.down = Math.max(0, p.down - SIM_DT);
-    p.walkX *= 0.8;
-    p.walkZ *= 0.8;
+    p.walkX *= C.SLIDE;
+    p.walkZ *= C.SLIDE;
     p.low = 1;
   } else {
     const blend = Math.min(1, 12 * SIM_DT);

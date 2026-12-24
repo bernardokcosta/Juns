@@ -29,7 +29,7 @@ function AimZone({ game }: { game: Game }) {
   );
 }
 
-export function TouchControls({ game, label, aim }: { game: Game; label: string; aim: boolean }) {
+export function TouchControls({ game, label, mode }: { game: Game; label: string; mode: 'move' | 'aim' | 'tap' }) {
   const pointer = useRef<number | null>(null);
   const [base, setBase] = useState<{ x: number; y: number } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -56,7 +56,10 @@ export function TouchControls({ game, label, aim }: { game: Game; label: string;
 
   return (
     <div className="touch">
-      {aim ? <AimZone game={game} /> : <div
+      {mode === 'aim' && <AimZone game={game} />}
+      {/* Só um botão importa: a tela inteira serve. */}
+      {mode === 'tap' && <div className="aim-zone" onPointerDown={() => game.input.press()} />}
+      {mode === 'move' && <div
         className="stick-zone"
         onPointerDown={(e) => {
           if (pointer.current !== null) return;

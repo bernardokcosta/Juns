@@ -27,10 +27,9 @@ export class Kit {
   readonly glass = new THREE.MeshStandardMaterial({ color: 0x0c120f, roughness: 0.08, metalness: 0.7 });
   readonly black = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 });
   readonly driedBlood = new THREE.MeshStandardMaterial({ color: 0x3a0806, roughness: 0.7 });
+  readonly eye = new THREE.MeshStandardMaterial({ color: 0xb9b2a4, roughness: 0.25 });
+  readonly lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.7, 1.8) });
   readonly flesh = new THREE.MeshStandardMaterial({ color: 0x3c0806, roughness: 0.45 });
-  private readonly skins = [0xa8765a, 0x6f4a35, 0xc39a7e, 0x8a5f47, 0x4e3427, 0xb58468].map(
-    (color) => new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.62 }),
-  );
   private readonly painted = new Map<string, THREE.MeshStandardMaterial>();
 
   constructor() {
@@ -51,10 +50,6 @@ export class Kit {
     this.bandage = cloth(0x9c9484);
     this.hazardMaterial = new THREE.MeshStandardMaterial({ map: this.hazard, color: 0x9a9384, roughness: 0.75, metalness: 0.2 });
     this.scrap = this.buildScrap(0.4);
-  }
-
-  skinOf(seat: number): THREE.MeshStandardMaterial {
-    return this.skins[seat % this.skins.length]!;
   }
 
   paintOf(color: THREE.ColorRepresentation, roughness = 0.9, metalness = 0.25): THREE.MeshStandardMaterial {
@@ -166,6 +161,17 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 export function box(w: number, h: number, d: number, x = 0, y = 0, z = 0): THREE.BufferGeometry {
   return new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+}
+
+/** Bloco com a textura em escala real: `meters` por repetição. */
+export function slab(w: number, h: number, d: number, meters = 5): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv!;
+  for (let i = 0; i < uv.count; i++) {
+    const face = Math.floor(i / 8);
+    uv.setXY(i, (uv.getX(i) * (face === 0 ? d : w)) / meters, (uv.getY(i) * (face === 1 ? d : h)) / meters);
+  }
+  return g;
 }
 
 /** Barra fina entre dois pontos, para treliças. */

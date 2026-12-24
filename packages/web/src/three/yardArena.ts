@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { bodyHeight, crosses, LINHA, rifleAim, shooterOf, trace, type AnyEvent, type LinhaEvent, type LinhaState } from '@juns/engine';
+import { bodyHeight, crosses, LINHA, rifleAim, shooterOf, SIM_HZ, trace, type AnyEvent, type LinhaEvent, type LinhaState } from '@juns/engine';
 import type { PlaySession } from '../game/session';
 import { Arena, ease, SPARK, type Shared } from './arena';
-import type { PersonPose } from './person';
+import type { Person, PersonPose } from './person';
 import type { Quality } from './quality';
-import { repaintFloor } from './textures';
-import { buildRifle, buildYard, DOOR_Z, NEST_Y, paintedYard, type Tall } from './yard';
+import type { Ragdoll } from './ragdoll';
+import { yardWord } from './textures';
+import { t as say } from '../i18n';
+import { BEAM, buildRifle, buildYard, DOOR_Z, GRIP, HATCH_Z, LAMPS, NEST_Y, PARAPET, type Tall, type Yard } from './yard';
 
 const { EYE } = LINHA;
 const FIRE = new THREE.Color(1, 0.7, 0.35);
@@ -18,27 +20,33 @@ const COLLAR = {
 };
 
 /** Roteiro de quando alguém chega à torre, em segundos. */
-const ENTER = 0.45;
-const BEHIND = 0.8;
-const SHOVE = 1.1;
+const REACH = 0.5;
+const KICK = 0.78;
+const INSIDE = 1.35;
+const HATCH_OPEN = 1.95;
+const UP = 2.65;
+const SHOVE = 3;
+/** A câmera sobe para a guarita. */
+const LOOK_UP = 1.4;
 
-interface Fall {
-  velocity: THREE.Vector3;
-  spin: number;
-  landed: boolean;
-}
+const TOWER_FOCUS = new THREE.Vector3(0, 0, DOOR_Z + 3);
+const MENU_FOCUS = new THREE.Vector3(0, 0, -26);
 
 /** O pátio da Linha de Tiro. O atirador vê pela luneta; os outros, por trás de quem corre. */
 export class YardArena extends Arena {
-  private readonly pixelsPerMeter: number;
-  private readonly floor: THREE.MeshStandardMaterial;
+  private readonly yard: Yard;
+  private doorAngle = 0;
+  private hatchAngle = 0;
+  /** Para onde a luz da lua e os refletores de verdade se concentram. */
+  private readonly focus = new THREE.Vector3();
+  private readonly lamps: { light: THREE.PointLight; at: number }[] = [];
   private readonly nest: THREE.Group;
   private readonly rifle: THREE.Group;
   private readonly tall: Tall[];
   /** Pessoa que a câmera acompanha por trás, ou -1. */
   private following = -1;
   private readonly moon = new THREE.DirectionalLight(0xa9c1e0, 2.6);
-  private readonly beam = new THREE.SpotLight(0xffe6bd, 0, 60, 0.13, 0.6, 1.4);
+  private readonly beam = new THREE.SpotLight(0xffe6bd, 0, 110, 0.13, 0.6, 1.4);
   private readonly doorLight = new THREE.PointLight(0xff3a1c, 30, 13, 1.7);
   private readonly spot = new THREE.SpotLight(0xffdfb0, 0, 16, 0.4, 0.7, 1.4);
   private readonly laser: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -53,7 +61,8 @@ export class YardArena extends Arena {
   /** Segundos desde que a vez acabou, ou -1. */
   private ended = -1;
   private arrived = -1;
-  private fall: Fall | null = null;
+  private falling = false;
+  private landed = false;
   private snap = true;
   private scoped = false;
 
@@ -61,10 +70,9 @@ export class YardArena extends Arena {
     super(shared);
     this.scene.environmentIntensity = 0.16;
     this.scene.background = new THREE.Color(0x0a0f16);
-    this.scene.fog = new THREE.FogExp2(0x0c121a, 0.011);
+    this.scene.fog = new THREE.FogExp2(0x0c121a, 0.0085);
     const yard = buildYard(this.kit, shared.pixelsPerMeter);
-    this.pixelsPerMeter = shared.pixelsPerMeter;
-    this.floor = yard.floor;
+    this.yard = yard;
     this.nest = yard.nest;
     this.tall = yard.tall;
     this.rifle = buildRifle(this.kit);
@@ -73,29 +81,25 @@ export class YardArena extends Arena {
     this.scene.add(yard.root, this.rifle);
 
     const { shadow } = this.moon;
-    this.moon.position.set(-11, 20, -13);
-    this.moon.target.position.set(0, 0, 0);
     this.moon.castShadow = true;
-    Object.assign(shadow.camera, { left: -24, right: 24, top: 17, bottom: -17, near: 2, far: 60 });
+    Object.assign(shadow.camera, { left: -23, right: 23, top: 19, bottom: -19, near: 2, far: 70 });
     shadow.bias = -0.0008;
     shadow.normalBias = 0.05;
-    this.beam.position.set(EYE.x + 0.5, EYE.y + 0.9, EYE.z + 0.6);
+    this.beam.position.set(BEAM.x, BEAM.y, BEAM.z + 0.1);
     this.beam.castShadow = true;
     this.beam.shadow.bias = -0.0015;
     this.beam.shadow.normalBias = 0.05;
-    Object.assign(this.beam.shadow.camera, { near: 1.5, far: 48 });
+    Object.assign(this.beam.shadow.camera, { near: 1.5, far: 90 });
     this.doorLight.position.set(0, 3, DOOR_Z + 1.3);
     this.scene.add(new THREE.HemisphereLight(0x8fa6c4, 0x34302a, 1.55), this.moon, this.moon.target, this.beam, this.beam.target, this.doorLight, this.spot, this.spot.target, this.muzzle);
-    // Refletores de sódio nos muros.
-    for (const [x, z] of [[-7, 11], [7, 2], [-7, -8]] as const) {
-      const lamp = new THREE.PointLight(0xffa04a, 34, 15, 1.6);
-      lamp.position.set(x, 4.6, z);
-      const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.4, 0.8) }));
-      bulb.position.set(x * 1.055, 4.72, z);
-      this.scene.add(lamp, bulb);
+    // Três luzes de verdade acompanham a ação pelos refletores dos muros.
+    for (let i = 0; i < 3; i++) {
+      const light = new THREE.PointLight(0xffa04a, 0, 17, 1.6);
+      this.lamps.push({ light, at: -1 });
+      this.scene.add(light);
     }
     const doorLamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.12), new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 0.6, 0.2) }));
-    doorLamp.position.set(0, 2.72, DOOR_Z + 0.08);
+    doorLamp.position.set(0, 2.72, DOOR_Z + 0.1);
     this.nest.add(doorLamp);
 
     const streak = (r: number) => new THREE.CylinderGeometry(r, r, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
@@ -111,8 +115,8 @@ export class YardArena extends Arena {
   }
 
   repaint(): void {
-    repaintFloor(this.floor, paintedYard(this.pixelsPerMeter));
-    this.trim();
+    this.yard.words.map?.dispose();
+    this.yard.words.map = yardWord(say('oRun'));
   }
 
   override setQuality(quality: Quality): void {
@@ -156,15 +160,17 @@ export class YardArena extends Arena {
     this.turn = state.turn;
     this.ended = -1;
     this.arrived = -1;
-    this.fall = null;
+    this.falling = this.landed = false;
+    this.fellAt.length = 0;
+    this.doorAngle = this.hatchAngle = 0;
     this.snap = true;
     this.kick = 0;
     for (const v of this.people) {
       v.mode = 'alive';
       v.missing = 0;
       v.person.root.visible = true;
-      v.person.root.rotation.set(0, 0, 0);
-      v.person.keepHead();
+      v.person.stand();
+      v.person.root.rotation.set(0, Math.PI, 0);
     }
   }
 
@@ -173,13 +179,17 @@ export class YardArena extends Arena {
     return new THREE.Vector3(0, -0.1, 1.6).applyMatrix4(this.rifle.matrixWorld);
   }
 
-  private die(index: number, state: LinhaState): void {
+  /** O corpo cai solto, com a velocidade que tinha. */
+  private die(index: number, state: LinhaState): Ragdoll | null {
     const v = this.people[index];
-    if (!v || v.mode !== 'alive') return;
+    if (!v || v.mode !== 'alive') return null;
     v.mode = 'dead';
-    // Cai para trás, de costas para a torre.
+    if (v.missing === 0) this.fellAt[index] = this.time;
     const p = state.players[index]!;
-    v.person.root.rotation.y = Math.atan2(EYE.x - p.x, EYE.z - p.z) + (Math.random() - 0.5) * 0.9;
+    if (v.missing > 0) v.person.root.position.set(p.x, 0, p.z);
+    const doll = v.person.fall(p.walkX * 0.8, 0, p.walkZ * 0.8);
+    doll.solids = LINHA.COVERS;
+    return doll;
   }
 
   handle(all: readonly AnyEvent[], session: PlaySession): void {
@@ -217,7 +227,9 @@ export class YardArena extends Arena {
           this.spray(chest, 60, [away.x * 4.5, 2.2, away.z * 4.5], 1.5);
           this.stainFloor(x + away.x * 0.5, z + away.z * 0.5, 1.5);
           for (let i = 0; i < 5; i++) this.stainFloor(x + away.x * (1 + Math.random() * 2.2) + (Math.random() - 0.5), z + away.z * (1 + Math.random() * 2.2) + (Math.random() - 0.5), 0.2 + Math.random() * 0.5);
-          this.die(e.player, state);
+          const doll = this.die(e.player, state);
+          doll?.shove(away.x * 5.4, 1.5, away.z * 5.4, ['neck', 'head', 'shL', 'shR']);
+          doll?.shove(away.x * 1.8, 0.4, away.z * 1.8, ['hipL', 'hipR']);
           if (isYou(e.player)) {
             this.shake = 1;
             this.danger = 1;
@@ -231,7 +243,7 @@ export class YardArena extends Arena {
           this.spray(neck, 80, [0, 4.5, 0], 2.2);
           for (let i = 0; i < 5; i++) this.stainFloor(x + (Math.random() - 0.5) * 2.4, z + (Math.random() - 0.5) * 2.4, 0.3 + Math.random() * 0.9);
           this.people[e.player]?.person.loseHead();
-          this.die(e.player, state);
+          this.die(e.player, state)?.shove((Math.random() - 0.5) * 2.4, 1.6, (Math.random() - 0.5) * 2.4, ['neck', 'shL', 'shR']);
           this.flash = Math.max(this.flash, 0.5);
           this.shake = Math.max(this.shake, isYou(e.player) ? 1 : 0.6);
           break;
@@ -256,16 +268,7 @@ export class YardArena extends Arena {
     const state = session.state as LinhaState;
     const shooter = shooterOf(state);
     this.youRing.visible = false;
-    const pose = (over: Partial<PersonPose>): PersonPose => ({
-      speed: 0,
-      action: 'free',
-      holding: false,
-      fear: 0.6,
-      lunging: false,
-      tired: false,
-      stunned: false,
-      ...over,
-    });
+    const pose = (over: Partial<PersonPose>): PersonPose => ({ speed: 0, action: 'free', holding: false, fear: 0.6, lunging: false, tired: false, stunned: false, ...over });
     state.players.forEach((p, i) => {
       const v = this.people[i];
       if (!v) return;
@@ -275,21 +278,38 @@ export class YardArena extends Arena {
         root.visible = winner;
         v.shadow.visible = false;
         if (!winner) return;
-        if (v.mode !== 'alive') v.person.keepHead();
+        if (v.mode !== 'alive' || v.person.doll) v.person.stand();
         v.mode = 'alive';
-        // Quem venceu fica no alto da torre.
-        root.position.set(0, NEST_Y, EYE.z + 0.2);
-        root.rotation.set(0, 0.2, 0);
-        v.person.update(dt, pose({ action: 'won' }));
+        // Quem venceu fica no alto da torre, com o alçapão já fechado.
+        this.hatchAngle = 0;
+        root.position.set(0, NEST_Y, EYE.z - 0.1);
+        root.rotation.set(0, 0.12, 0);
+        v.person.update(dt, pose({ fear: 0 }));
+        // De fuzil atravessado no peito, dono do pátio.
+        this.rifle.position.set(-0.2, NEST_Y + 1.33, EYE.z + 0.2);
+        this.rifle.rotation.set(-0.5, 1.3, 0);
+        this.rifle.updateMatrixWorld();
+        v.person.reach('R', GRIP.right.clone().applyMatrix4(this.rifle.matrixWorld));
+        v.person.reach('L', GRIP.left.clone().applyMatrix4(this.rifle.matrixWorld));
         return;
       }
       if (i === shooter) {
         v.shadow.visible = false;
-        if (this.fall) return this.updateFall(i, dt);
         root.visible = !this.scoped;
-        root.position.set(EYE.x, NEST_Y, EYE.z - 0.12);
-        root.rotation.set(0, this.aim.yaw, 0);
-        v.person.update(dt, pose({ action: 'aim', fear: 0.2 }));
+        if (this.falling) return this.updateFall(i, dt);
+        const spooked = this.arrived >= 0 && this.ended > HATCH_OPEN + 0.22;
+        const saved = this.arrived < 0 && this.ended > 1.2;
+        root.position.set(EYE.x, NEST_Y, EYE.z - (saved ? 0.4 : 0.16));
+        // Ouve o alçapão, larga o fuzil e se vira: tarde demais.
+        const to = spooked ? Math.PI * 0.86 : saved ? 0.2 : this.aim.yaw;
+        const step = spooked ? 1 - Math.exp(-dt * 11) : saved ? 1 - Math.exp(-dt * 6) : 1;
+        root.rotation.set(0, root.rotation.y + (to - root.rotation.y) * step, 0);
+        v.person.update(dt, pose(spooked ? { fear: 1 } : saved ? { action: 'won' } : { action: 'aim', fear: 0.2 }));
+        if (!spooked && !saved) {
+          this.rifle.updateMatrixWorld();
+          v.person.reach('R', GRIP.right.clone().applyMatrix4(this.rifle.matrixWorld));
+          v.person.reach('L', GRIP.left.clone().applyMatrix4(this.rifle.matrixWorld));
+        }
         return;
       }
       if (i === this.arrived && this.ended >= 0) return this.updateArrival(i, session, dt);
@@ -299,13 +319,16 @@ export class YardArena extends Arena {
         if (v.missing > 0.6) this.die(i, state);
       }
       const { x, z } = this.placeOf(session, i);
-      root.visible = v.shadow.visible = true;
-      root.position.set(x, 0, z);
-      v.shadow.position.set(x, 0.012, z);
+      root.visible = true;
       if (v.mode === 'dead') {
-        v.person.update(dt, pose({ action: 'dead', fear: 0 }));
+        v.person.update(dt, pose({}));
+        this.landing(v.person, i);
+        v.shadow.visible = false;
         return;
       }
+      v.shadow.visible = true;
+      root.position.set(x, 0, z);
+      v.shadow.position.set(x, 0.012, z);
       const turn = Math.atan2(Math.sin(p.face - root.rotation.y), Math.cos(p.face - root.rotation.y));
       root.rotation.set(0, root.rotation.y + turn * (1 - Math.exp(-dt * 18)), 0);
       if ((session.roster[i]?.you ?? false) && !this.menu) {
@@ -315,70 +338,149 @@ export class YardArena extends Arena {
       const down = p.dive > 0 || p.down > 0.08;
       const lowered = down ? 1.4 : p.low * 0.75;
       this.heights[i] = (this.heights[i] ?? 0) + (lowered - (this.heights[i] ?? 0)) * Math.min(1, dt * 12);
-      v.person.update(dt, pose({ speed: down ? 0 : Math.hypot(p.walkX, p.walkZ), action: down ? 'dive' : 'free', low: p.low, fear: 0.7 }));
+      // O desenho corre entre um passo e outro da simulação.
+      const lag = session.alpha / SIM_HZ;
+      const dive = p.dive > 0 ? 1 - (p.dive - lag) / LINHA.DIVE_SECONDS : p.down > 0 ? 2 - (p.down - lag) / LINHA.DOWN_SECONDS : undefined;
+      v.person.update(dt, pose({ speed: down ? 0 : Math.hypot(p.walkX, p.walkZ), low: p.low, fear: 0.7, dive: dive === undefined ? undefined : Math.max(0, Math.min(2, dive)) }));
+      if (p.dive <= 0 && p.down > 0 && this.slid[i] !== true) {
+        this.slid[i] = true;
+        this.puff(x, z, 14, 2.2);
+      } else if (p.down <= 0) this.slid[i] = false;
     });
   }
+  /** Quem já levantou poeira neste mergulho. */
+  private readonly slid: boolean[] = [];
 
-  /** Entra pela porta, aparece atrás do atirador e o empurra. */
+  /** Mancha e poeira quando um corpo bate no chão. */
+  private landing(person: Person, index: number): void {
+    const doll = person.doll;
+    if (!doll || doll.impact < 2.2 || this.time - (this.thud[index] ?? 0) < 0.25) return;
+    this.thud[index] = this.time;
+    const { x, z } = doll.point('neck');
+    this.puff(x, z, 8, 1.6);
+    this.stainFloor(x, z, 0.5 + Math.random() * 0.5);
+  }
+  private readonly thud: number[] = [];
+  private readonly fellAt: number[] = [];
+
+  /** Corre até a porta, arromba, some lá dentro, sai pelo alçapão e empurra o atirador. */
   private updateArrival(index: number, session: PlaySession, dt: number): void {
     const v = this.people[index]!;
     const { root } = v.person;
     const t = this.ended;
     const base: PersonPose = { speed: 0, action: 'free', holding: false, fear: 0.2, lunging: false, tired: false, stunned: false };
-    v.shadow.visible = t < ENTER;
-    if (t < ENTER) {
+    const once = (at: number) => t >= at && t - dt < at;
+    v.shadow.visible = t < INSIDE;
+    if (once(KICK)) {
+      this.onBeat('door');
+      this.shake = Math.max(this.shake, 0.45);
+      this.puff(0, DOOR_Z + 0.3, 14, 2.4, 0.4);
+      this.burst(new THREE.Vector3(0.45, 1.2, DOOR_Z + 0.1), 12, SPARK, 3);
+    }
+    if (once(HATCH_OPEN)) {
+      this.onBeat('hatch');
+      this.puff(0, HATCH_Z, 10, 1.4, NEST_Y + 0.1);
+    }
+    if (t < REACH) {
       const { x, z } = this.placeOf(session, index);
-      const k = t / ENTER;
+      const k = t / REACH;
+      const goal = DOOR_Z + 0.95;
       root.visible = true;
-      root.position.set(x * (1 - k), 0, z + (DOOR_Z + 0.1 - z) * k);
-      root.rotation.set(0, Math.PI, 0);
+      root.position.set(x * (1 - k), 0, z + (goal - z) * k);
+      root.rotation.set(0, Math.atan2(-x, goal - z) * (1 - k * k) + Math.PI * k * k * (x > 0 ? -1 : 1), 0);
       v.shadow.position.set(root.position.x, 0.012, root.position.z);
       v.person.update(dt, { ...base, speed: 5 });
       return;
     }
-    root.visible = t > BEHIND;
-    if (!root.visible) return;
-    const k = ease((t - BEHIND) / (SHOVE - BEHIND));
-    root.position.set(EYE.x, NEST_Y, EYE.z - 1.35 + k * 0.6 + (this.fall ? 0.35 : 0));
+    if (t < INSIDE) {
+      const run = Math.max(0, (t - KICK - 0.18) / (INSIDE - KICK - 0.18));
+      root.position.set(0, run > 0 ? 0.05 : 0, DOOR_Z + 0.95 - run * 2.6);
+      root.rotation.set(0, Math.PI, 0);
+      v.shadow.position.set(0, 0.012, root.position.z);
+      v.person.update(dt, run > 0 ? { ...base, speed: 5 } : { ...base, action: 'kick', pull: Math.min(1, (t - REACH) / (KICK - REACH)) });
+      return;
+    }
+    if (t < HATCH_OPEN - 0.05) {
+      root.visible = false;
+      return;
+    }
+    root.visible = true;
+    const up = ease((t - HATCH_OPEN) / (UP - HATCH_OPEN));
+    const walk = ease((t - UP) / (SHOVE - UP));
+    const rim = HATCH_Z + 0.5;
+    root.position.set(EYE.x, NEST_Y - 2.05 * (1 - up), HATCH_Z - 0.05 + up * 0.5 + walk * 0.42);
     root.rotation.set(0, 0, 0);
-    if (t >= SHOVE && !this.fall) {
+    if (once(SHOVE) || (t > SHOVE && !this.falling)) {
       const shooter = this.people[shooterOf(session.state as LinhaState)]!;
-      this.fall = { velocity: new THREE.Vector3(0.1, 2.6, 3.5), spin: 0, landed: false };
+      this.falling = true;
+      this.landed = false;
       shooter.mode = 'victim';
       v.person.playLunge();
-      shooter.person.playHit();
+      const doll = shooter.person.fall(0, 0.4, 1.2);
+      doll.solids = [
+        { x: 0, z: DOOR_Z - 1.75, halfX: 1.95, halfZ: 1.95, height: NEST_Y },
+        // Tropeça nos sacos e vira por cima deles.
+        { x: 0, z: DOOR_Z, halfX: 1.6, halfZ: 0.12, height: PARAPET },
+      ];
+      // As mãos pegam no peito: o tronco vai antes das pernas.
+      doll.shove(0.15, 3.9, 3.3);
+      doll.shove(0, 1, 2.7, ['head', 'neck', 'shL', 'shR', 'elL', 'elR', 'wrL', 'wrR']);
       this.onBeat('shove');
       this.shake = Math.max(this.shake, 0.3);
     }
-    v.person.update(dt, { ...base, speed: this.fall ? 0 : 3, action: t > SHOVE + 0.7 ? 'won' : 'free' });
+    if (up < 1) {
+      v.person.update(dt, { ...base, action: 'climb', pull: up });
+      const hold = 1 - ease((up - 0.62) / 0.3);
+      for (const [side, x] of [['L', 0.34], ['R', -0.34]] as const) v.person.reach(side, new THREE.Vector3(x, NEST_Y + 0.05, rim), hold);
+    } else v.person.update(dt, { ...base, speed: walk < 1 ? 3.4 : 0, action: t > SHOVE + 1.5 ? 'won' : 'free', lunging: t > SHOVE - 0.1 && t < SHOVE + 0.35 });
   }
 
   private updateFall(index: number, dt: number): void {
     const v = this.people[index]!;
-    const fall = this.fall!;
-    const { root } = v.person;
-    root.visible = true;
-    const base: PersonPose = { speed: 0, action: 'hang', holding: false, fear: 1, lunging: false, tired: false, stunned: false };
-    if (!fall.landed) {
-      fall.velocity.y -= 13 * dt;
-      root.position.addScaledVector(fall.velocity, dt);
-      fall.spin += dt * 1.5;
-      root.rotation.set(fall.spin, 0, 0);
-      v.person.update(dt, base);
-      if (root.position.y > 0.15) return;
-      fall.landed = true;
-      v.mode = 'dead';
-      root.position.y = 0;
-      root.rotation.set(0, 0.7, 0);
-      const { x, z } = root.position;
-      this.spray(new THREE.Vector3(x, 0.3, z), 70, [0, 3.4, 0], 2.8);
-      this.stainFloor(x, z, 2.2);
-      for (let i = 0; i < 6; i++) this.stainFloor(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 0.2 + Math.random() * 0.7);
-      this.puff(x, z, 16, 3.4);
-      this.shake = 1;
-      this.onBeat('splat');
+    v.person.update(dt, { speed: 0, action: 'free', holding: false, fear: 1, lunging: false, tired: false, stunned: false });
+    const doll = v.person.doll!;
+    // Ficou enroscado nos sacos: o empurrão continua até cair.
+    if (doll.point('hipL').y > NEST_Y && this.ended > SHOVE + 0.7) doll.shove(0, 0.2, 0.35);
+    if (this.landed || doll.point('hipL').y > 0.7) return;
+    this.landed = true;
+    v.mode = 'dead';
+    const { x, z } = doll.point('neck');
+    this.spray(new THREE.Vector3(x, 0.3, z), 70, [0, 3.4, 0], 2.8);
+    this.stainFloor(x, z, 2.2);
+    for (let i = 0; i < 6; i++) this.stainFloor(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 0.2 + Math.random() * 0.7);
+    this.puff(x, z, 16, 3.4);
+    this.shake = 1;
+    this.onBeat('splat');
+  }
+
+  /** Porta e alçapão nas dobradiças. */
+  private swing(dt: number): void {
+    const t = this.arrived >= 0 ? this.ended : -1;
+    // Abre com o chute e volta batendo.
+    const open = t < KICK ? 0 : 1.95 * (1 - Math.exp(-(t - KICK) * 15) * Math.cos((t - KICK) * 15)) - 0.25 * Math.max(0, Math.min(1, (t - KICK - 0.3) * 1.2));
+    this.doorAngle = t < 0 ? this.doorAngle * Math.exp(-dt * 6) : open;
+    if (t >= HATCH_OPEN - 0.06) this.hatchAngle += (1.85 - this.hatchAngle) * (1 - Math.exp(-dt * 16));
+    else if (t < 0) this.hatchAngle *= Math.exp(-dt * 6);
+    this.yard.door.rotation.y = this.doorAngle;
+    this.yard.hatch.rotation.x = -this.hatchAngle;
+  }
+
+  /** A lua e os refletores acesos ficam onde a ação está. */
+  private updateLights(target: THREE.Vector3, dt: number): void {
+    this.focus.lerp(target, this.snap ? 1 : 1 - Math.exp(-dt * 7));
+    // Em passos inteiros, para a sombra não tremer.
+    const z = Math.round(this.focus.z);
+    this.moon.target.position.set(0, 0, z);
+    this.moon.position.set(-11, 20, z - 13);
+    const near = LAMPS.map((lamp, i) => ({ i, d: Math.abs(lamp.z - this.focus.z) })).sort((a, b) => a.d - b.d).slice(0, 3).map((l) => l.i);
+    const free = near.filter((i) => !this.lamps.some((l) => l.at === i));
+    for (const lamp of this.lamps) {
+      if (!near.includes(lamp.at)) lamp.at = free.shift() ?? lamp.at;
+      const { x, z: at } = LAMPS[lamp.at]!;
+      lamp.light.position.set(x, 4.6, at);
+      // Apaga antes de trocar de poste.
+      lamp.light.intensity = 40 * Math.max(0, Math.min(1, (16.5 - Math.abs(at - this.focus.z)) / 5));
     }
-    v.person.update(dt, { ...base, action: 'dead' });
   }
 
   private updateCamera(session: PlaySession, dt: number): void {
@@ -394,8 +496,8 @@ export class YardArena extends Arena {
     this.following = -1;
     if (this.menu) {
       const a = Math.sin(this.time * 0.06);
-      eye.set(this.narrow ? 1 + a : 4.6 + a * 0.8, 2.6, 14 + a);
-      look.set(this.narrow ? 0 : -4.6, this.narrow ? 4 : 2.2, -10);
+      eye.set(this.narrow ? 1 + a : 4.4 + a * 0.8, 2.4, -13.4 + a);
+      look.set(this.narrow ? 0 : -5.4, this.narrow ? 5 : 3.4, -36);
     } else if (this.scoped) {
       // Encostado na luneta: o coice levanta a mira e a recarga a deixa cair.
       const up = this.kick * 0.05;
@@ -405,21 +507,32 @@ export class YardArena extends Arena {
       fov = this.narrow ? 38 : 27;
       this.snap = true;
     } else if (state.phase === 'over') {
-      eye.set(0.9, 5.7, -14.6);
-      look.set(this.narrow ? 0 : 1, 5.75, -20);
-      fov = this.narrow ? 46 : 36;
+      // De baixo para cima, chegando devagar.
+      const push = ease(state.t / 3.2) * 0.5;
+      eye.set(1.25 - push * 0.4, NEST_Y + 0.95, EYE.z + 3.5 - push);
+      look.set(this.narrow ? 0 : 0.62, NEST_Y + 1.36, EYE.z);
+      fov = this.narrow ? 44 : 38;
       speed = 60;
+    } else if (this.ended >= 0 && this.arrived >= 0 && this.ended < LOOK_UP) {
+      // Ao lado de quem arromba a porta.
+      eye.set(2.5, 1.75, DOOR_Z + 5.2);
+      look.set(0, 1.25, DOOR_Z);
+      speed = this.ended < 0.05 ? 60 : 9;
+      fov = this.narrow ? 58 : 42;
     } else if (this.ended >= 0 && (this.arrived >= 0 || this.ended > 1.1)) {
-      // Entre as pilhas de caixas, para ver a guarita e o chão na frente dela.
-      eye.set(1.5, 1.9, -10.9);
-      const faller = this.fall ? this.people[shooter]!.person.root.position : null;
-      look.set(0, faller ? Math.max(1.6, faller.y * 0.72 + 0.8) : 4.2, DOOR_Z + 0.4);
-      speed = this.ended < 1.2 ? 60 : 7;
-      fov = this.narrow ? 66 : 50;
+      // Ao lado da guarita, vendo o alçapão; depois acompanha a queda até o chão.
+      const doll = this.falling ? this.people[shooter]!.person.doll : null;
+      eye.set(this.narrow ? -4.6 : -4.9, NEST_Y + 2.1, DOOR_Z + 4.1);
+      if (doll) look.copy(doll.point('neck'));
+      else look.set(0, NEST_Y + 0.85, EYE.z - 0.35);
+      speed = !this.falling && this.ended < (this.arrived < 0 ? 1.2 : LOOK_UP + 0.05) ? 60 : 9;
+      fov = this.narrow ? 54 : 38;
     } else {
       // Quem morreu acompanha quem está mais perto da torre.
       let follow = you;
-      if (you < 0 || you === shooter || (!state.players[you]!.alive && this.people[you]!.missing + this.danger < 0.9)) {
+      // Um instante olhando para o próprio corpo antes de seguir os outros.
+      const mourning = this.time - (this.fellAt[you] ?? -9) < 1.9;
+      if (you < 0 || you === shooter || (!state.players[you]!.alive && !mourning)) {
         let best = Infinity;
         state.players.forEach((p, i) => {
           if (i !== shooter && p.alive && p.z < best) {
@@ -429,11 +542,12 @@ export class YardArena extends Arena {
         });
       }
       this.following = follow;
-      const at = follow >= 0 && follow !== shooter ? this.placeOf(session, follow) : { x: 0, z: 0 };
+      const body = mourning && follow === you ? this.people[you]?.person.doll?.point('hipL') : null;
+      const at = body ?? (follow >= 0 && follow !== shooter ? this.placeOf(session, follow) : { x: 0, z: 0 });
       const back = this.narrow ? 7 : 6.3;
       eye.set(at.x * 0.86, this.narrow ? 4.6 : 3.7, at.z + back);
       // Perto da torre a câmera olha mais para cima, para o laser continuar à vista.
-      const close = Math.max(0, Math.min(1, (6 - at.z) / 22));
+      const close = Math.max(0, Math.min(1, (-12 - at.z) / 22));
       look.set(at.x * 0.55, 0.85 + close * 1.1, at.z - 7);
       fov = this.narrow ? 58 : 50;
       speed = 9;
@@ -488,8 +602,13 @@ export class YardArena extends Arena {
     const shooter = shooterOf(state);
     const live = state.phase === 'ready' || state.phase === 'run';
 
-    const to = rifleAim(state);
-    const smooth = this.snap ? 1 : 1 - Math.exp(-dt * 38);
+    // Largado, o fuzil tomba sobre os sacos de areia.
+    const dropped = this.ended >= 0 && (this.arrived < 0 ? this.ended > 1.2 : this.ended > HATCH_OPEN + 0.22);
+    const rest = this.ended < 0 ? 1 : 1 - Math.exp(-dt * 9);
+    this.rifle.position.y += ((dropped ? PARAPET + 0.13 : EYE.y) - this.rifle.position.y) * rest;
+    this.rifle.position.z += ((dropped ? EYE.z + 0.3 : EYE.z) - this.rifle.position.z) * rest;
+    const to = dropped ? { yaw: 0.35, pitch: -0.02 } : this.ended >= 0 && this.arrived >= 0 ? { yaw: this.aim.yaw, pitch: Math.max(-0.4, this.aim.pitch + dt) } : rifleAim(state);
+    const smooth = this.snap ? 1 : 1 - Math.exp(-dt * (this.ended >= 0 ? 9 : 70));
     this.aim.yaw += (to.yaw - this.aim.yaw) * smooth;
     this.aim.pitch += (to.pitch - this.aim.pitch) * smooth;
     this.kick = Math.max(0, this.kick - dt * 2.6);
@@ -499,7 +618,8 @@ export class YardArena extends Arena {
     this.updateCamera(session, dt);
     this.fadeCovers(dt);
     this.nest.visible = !this.scoped;
-    this.rifle.visible = !this.scoped && live;
+    this.rifle.visible = !this.scoped;
+    this.swing(dt);
 
     // O laser só acende com a arma carregada: apagado, dá para correr.
     const armed = state.phase === 'run' && state.reload <= 0;
@@ -514,7 +634,10 @@ export class YardArena extends Arena {
       this.dot.scale.setScalar(this.scoped ? 0.16 : 0.42 + Math.sin(this.time * 30) * 0.04);
     }
     this.beam.target.position.copy(end);
-    this.beam.intensity = live ? 780 : 220;
+    // Facho do mesmo tamanho e brilho no chão, perto ou longe.
+    const reach = Math.max(6, this.beam.position.distanceTo(end));
+    this.beam.angle = Math.max(0.055, Math.min(0.34, Math.atan(3.1 / reach)));
+    this.beam.intensity = (live ? 4.6 : 2) * reach ** 1.4;
     this.tracer.material.opacity = Math.max(0, this.tracer.material.opacity - dt * 7);
     this.tracer.visible = this.tracer.material.opacity > 0;
     this.muzzle.intensity = Math.max(0, this.muzzle.intensity - dt * 1500);
@@ -522,14 +645,18 @@ export class YardArena extends Arena {
     // No fim da vez, a luz vai para a guarita e o holofote para o chão na frente dela.
     const over = state.phase === 'over';
     const tower = this.ended >= 0 || over;
-    this.spot.intensity = over ? 190 : tower ? 330 : 0;
+    this.spot.intensity = over ? 150 : tower ? 190 : 0;
     if (over) this.doorLight.intensity = 6;
     if (tower) {
-      this.spot.position.set(3, over ? 7 : 8.2, -11);
-      this.spot.target.position.set(0, over ? 5.6 : 5, -19.6);
-      this.beam.target.position.set(0.3, 0, -15.6);
-      this.beam.intensity = 420;
+      this.spot.position.set(3.4, NEST_Y + 2.6, DOOR_Z + 8);
+      this.spot.target.position.set(0, NEST_Y + 0.9, EYE.z);
+      this.beam.target.position.set(0.3, 0, DOOR_Z + 2.6);
+      this.beam.angle = 0.34;
+      this.beam.intensity = 260;
     }
+
+    const watched = this.people[this.following]?.person.root.position;
+    this.updateLights(this.menu ? MENU_FOCUS : tower ? TOWER_FOCUS : this.scoped ? end : (watched ?? end), dt);
 
     // As coleiras piscam cada vez mais rápido.
     const left = state.duration - state.t;

@@ -5,6 +5,7 @@ import {
   type AnyEvent,
   type PlayerInput,
 } from '@juns/engine';
+import { packLook, readLook, type Look } from '../game/look';
 import { drawGames, type MatchPlan } from '../game/plan';
 import { botNames, contestant, type Contestant } from '../game/roster';
 import { Session, type PlaySession } from '../game/session';
@@ -41,6 +42,8 @@ interface Member {
   id: string;
   name: string;
   seat: number;
+  /** Nulo enquanto a pessoa não montou a própria aparência. */
+  look: Look | null;
   token: string;
   link: Link | null;
   queue: InputQueue;
@@ -68,13 +71,14 @@ export class HostRoom {
   constructor(
     private readonly network: Network,
     name: string,
+    look: Look | null,
     count: number,
     private plan: MatchPlan,
     private readonly listener: RoomListener,
   ) {
     this.wanted = count;
     this.members = [
-      { id: this.youId, name, seat: 0, token: '', link: null, queue: new InputQueue(), silence: 0, waited: 0 },
+      { id: this.youId, name, seat: 0, look, token: '', link: null, queue: new InputQueue(), silence: 0, waited: 0 },
     ];
   }
 
@@ -125,6 +129,10 @@ export class HostRoom {
     this.announce();
   }
 
+  setLook(look: Look): void {
+    this.members.find((m) => m.id === this.youId)!.look = look;
+  }
+
   // Entrada e saída de pessoas
 
   private accept(link: Link): void {
@@ -154,6 +162,8 @@ export class HostRoom {
         this.drop(link);
         link.close();
       }
+      // Vale a partir da próxima partida.
+      if (message.type === 'look') member.look = readLook(message.look);
       return;
     }
     if (message.type !== 'hello' || !this.strangers.has(link)) return;
@@ -167,6 +177,7 @@ export class HostRoom {
       known.link = null;
       old?.close();
       known.name = message.name;
+      known.look = readLook(message.look);
       this.admit(known, link);
       return;
     }
@@ -177,6 +188,7 @@ export class HostRoom {
       id: `p${this.nextId++}`,
       name: message.name,
       seat,
+      look: readLook(message.look),
       token: message.token,
       link: null,
       queue: new InputQueue(),
@@ -230,11 +242,11 @@ export class HostRoom {
     const bots = botNames(this.members.map((m) => m.name));
     const used = new Set(this.members.map((m) => m.seat));
     const free = Array.from({ length: MAX_PLAYERS }, (_, i) => i).filter((i) => !used.has(i));
-    const roster: Contestant[] = this.members.map((m) => contestant(m.id, m.name, m.seat, false, m.id === this.youId));
+    const roster: Contestant[] = this.members.map((m) => contestant(m.id, m.name, m.seat, false, m.id === this.youId, m.look ?? undefined));
     for (let i = 0; roster.length < this.count; i++) {
       roster.push(contestant(`bot-${free[i]!}`, bots[i]!, free[i]!, true, false));
     }
-    roster.sort((a, b) => a.hat - b.hat);
+    roster.sort((a, b) => a.seat - b.seat);
     const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
     this.session = new Session(roster, drawGames(this.plan, seed), seed, {
       poster: true,
@@ -268,7 +280,7 @@ export class HostRoom {
 
   private roundMessage(): ToGuest {
     const session = this.session!;
-    const seats: SeatInfo[] = session.roster.map((c) => ({ id: c.id, name: c.name, seat: c.hat, bot: c.bot }));
+    const seats: SeatInfo[] = session.roster.map((c) => ({ id: c.id, name: c.name, seat: c.seat, bot: c.bot, look: packLook(c.look) }));
     return {
       type: 'round',
       round: this.round,

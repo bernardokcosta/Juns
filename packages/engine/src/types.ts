@@ -40,7 +40,7 @@ export interface MinigameEvent {
   type: string;
 }
 
-export type MinigameId = 'eletroima' | 'linha';
+export type MinigameId = 'eletroima' | 'linha' | 'triagem';
 
 export interface Minigame<S extends MinigameState, E extends MinigameEvent, M> {
   id: MinigameId;

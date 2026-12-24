@@ -10,13 +10,14 @@ import {
   type PlayerInput,
 } from '@juns/engine';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { packLook, PARTS, presetLook, randomLook, readLook, type Look } from '../game/look';
 import type { PlaySession } from '../game/session';
 import { FakeNetwork } from './fakeNetwork';
 import { GuestRoom } from './guest';
 import { GuestSession } from './guestSession';
 import { HostRoom } from './host';
 import { InputQueue } from './inputQueue';
-import { cleanCode, cleanName, readInputs, readSnapshot, readToHost, writeInputs } from './protocol';
+import { cleanCode, cleanName, readInputs, readSeats, readSnapshot, readToHost, writeInputs } from './protocol';
 
 const DT = 1 / 60;
 const GOOD = { delay: 0.05, jitter: 0.03, loss: 0.05 };
@@ -43,13 +44,13 @@ class Table {
 
   constructor(options: ConstructorParameters<typeof FakeNetwork>[0], count: number, pool: MinigameId[] = ['eletroima']) {
     this.net = new FakeNetwork(options);
-    this.host = new HostRoom(this.net, 'Ana', count, { pool, rounds: { eletroima: 3, linha: 3 } }, this.watch());
+    this.host = new HostRoom(this.net, 'Ana', null, count, { pool, rounds: { eletroima: 3, linha: 3, triagem: 3 } }, this.watch());
   }
   private watch() {
     return { changed: () => {}, round: (_: PlaySession) => {} };
   }
-  async addGuest(name: string, token = `token-${name}`): Promise<GuestRoom> {
-    const guest = new GuestRoom(this.net, this.host.code, name, token, this.watch());
+  async addGuest(name: string, token = `token-${name}`, look: Look | null = null): Promise<GuestRoom> {
+    const guest = new GuestRoom(this.net, this.host.code, name, look, token, this.watch());
     this.guests.push(guest);
     await guest.open();
     return guest;
@@ -122,9 +123,32 @@ describe('sala', () => {
     expect(caio.end).toBe('host-left');
   });
 
+  it('cada um aparece para todos com a própria aparência', async () => {
+    const t = new Table(GOOD, 4);
+    await t.host.open();
+    const mine = { ...presetLook(3), hat: 6, print: 5 };
+    const bia = await t.addGuest('Bia', undefined, mine);
+    const caio = await t.addGuest('Caio');
+    await t.run(1);
+    const changed = { ...mine, mask: 10 };
+    bia.setLook(changed);
+    t.host.setLook(presetLook(8));
+    await t.run(1);
+    t.host.start();
+    await t.run(1);
+    for (const room of [t.host, bia, caio]) {
+      const { roster } = room.session!;
+      expect(roster.find((c) => c.name === 'Bia')!.look).toEqual(changed);
+      expect(roster.find((c) => c.name === 'Ana')!.look).toEqual(presetLook(8));
+      // Quem nunca montou a sua usa a do lugar na mesa.
+      const plain = roster.find((c) => c.name === 'Caio')!;
+      expect(plain.look).toEqual(presetLook(plain.seat));
+    }
+  });
+
   it('entrar em sala que não existe falha', async () => {
     const t = new Table(GOOD, 4);
-    const guest = new GuestRoom(t.net, 'NADA1', 'Bia', 'token-bia', { changed() {}, round() {} });
+    const guest = new GuestRoom(t.net, 'NADA1', 'Bia', null, 'token-bia', { changed() {}, round() {} });
     await expect(guest.open()).rejects.toMatchObject({ reason: 'no-room' });
   });
 });
@@ -140,6 +164,9 @@ describe('partida pela rede', () => {
     ['linha', 'boa', GOOD],
     ['linha', 'ruim', BAD],
     ['linha', 'lenta', SLOW],
+    ['triagem', 'boa', GOOD],
+    ['triagem', 'ruim', BAD],
+    ['triagem', 'lenta', SLOW],
   ] as const)('%s em rede %s: o convidado vê a mesma partida até o placar final', async (minigame, _, options) => {
     const t = new Table(options, 4, [minigame]);
     await t.host.open();
@@ -186,7 +213,7 @@ describe('partida pela rede', () => {
         if (me.alive && !s.settled) pendingChecks.push({ round, tick: s.state.tick, x: me.x, z: me.z });
         s.state.players.forEach((p, i) => {
           // Morte nunca aparece no convidado antes de acontecer no anfitrião.
-          if (minigame === 'eletroima' && !p.alive && h.match.finished === s.match.finished && !s.settled && h.state.players[i]!.alive) early++;
+          if (minigame !== 'linha' && !p.alive && h.match.finished === s.match.finished && !s.settled && h.state.players[i]!.alive) early++;
         });
       },
     );
@@ -202,11 +229,20 @@ describe('partida pela rede', () => {
     expect(t.net.fastBytes).toBeLessThan(1200);
     // Mortes e vitória chegam ao convidado exatamente uma vez.
     const count = (room: object, type: string) => t.events.get(room)!.filter((e) => e.type === type).length;
-    const decisive = minigame === 'linha' ? ['hit', 'boom', 'arrive', 'cleared', 'win'] : ['pass', 'caught', 'win'];
+    const decisive = { eletroima: ['pass', 'caught', 'win'], linha: ['hit', 'boom', 'arrive', 'cleared', 'win'], triagem: ['doom', 'win'] }[minigame];
     for (const type of decisive) expect([type, count(bia, type)]).toEqual([type, count(t.host, type)]);
     expect(count(bia, decisive[0]!)).toBeGreaterThan(5);
     expect(count(bia, 'phase')).toBe(count(t.host, 'phase'));
     expect(early).toBe(0);
+    if (minigame === 'triagem') {
+      // O que o convidado viu cair no fogo ao apertar é o que o anfitrião queimou.
+      const burnt = (room: object) => t.events.get(room)!.flatMap((e) => (e.type === 'burn' && e.player === you ? [e.item] : []));
+      const [seen, real] = [burnt(bia), burnt(t.host)];
+      const same = seen.filter((item) => real.includes(item)).length;
+      if (process.env.REPORT) console.log(`triagem: ${same} de ${seen.length} queimas iguais nos dois lados, ${real.length} no anfitrião`);
+      expect(real.length).toBeGreaterThan(3);
+      expect(same / seen.length).toBeGreaterThan(options === GOOD ? 0.95 : 0.8);
+    }
   }, 60_000);
 
   it('o plano do anfitrião vale para todos, e o sorteio passa por todos os minijogos', async () => {
@@ -214,7 +250,7 @@ describe('partida pela rede', () => {
     await t.host.open();
     const bia = await t.addGuest('Bia');
     await t.run(1);
-    const plan = { pool: [...MINIGAME_IDS], rounds: { eletroima: 1, linha: 4 } };
+    const plan = { pool: [...MINIGAME_IDS], rounds: { eletroima: 1, linha: 4, triagem: 2 } };
     t.host.setPlan(plan);
     await t.run(0.5);
     expect(bia.room!.plan).toEqual(plan);
@@ -317,6 +353,19 @@ describe('dados que chegam de fora', () => {
     expect(readSnapshot('[1,2]')).toBeNull();
   });
 
+  it('aparência inválida é trocada pela do lugar', () => {
+    const good = packLook(presetLook(2));
+    expect(readLook(good)).toEqual(presetLook(2));
+    for (let i = 0; i < 50; i++) expect(readLook(packLook(randomLook()))).not.toBeNull();
+    for (const bad of [null, 'x', [], good.slice(1), [...good, 0], good.map(() => -1), good.map(() => 1.5), good.map(() => '1'), good.map(() => PARTS.main)]) {
+      expect(readLook(bad)).toBeNull();
+      expect(readToHost({ type: 'look', look: bad })).toBeNull();
+      expect(readToHost({ type: 'hello', version: 1, token: 'comprido', name: 'x', look: bad })).toMatchObject({ look: null });
+      const seats = [0, 1].map((seat) => ({ id: `p${seat}`, name: 'x', seat, bot: false, look: bad }));
+      expect(readSeats(seats)?.map((s) => s.look)).toEqual([presetLook(0), presetLook(1)]);
+    }
+  });
+
   it('entradas repetidas viajam encolhidas e voltam iguais', () => {
     const go = packInput({ ...IDLE_INPUT, moveX: 1 });
     const hit = packInput({ ...IDLE_INPUT, moveX: 1, action: true });
@@ -330,7 +379,7 @@ describe('dados que chegam de fora', () => {
 });
 
 it('prever o sorteio com alguém encostado não deixa o peso sem dono', () => {
-  const roster = ['a', 'b'].map((id, i) => ({ id, name: id, color: '#fff', hat: i, bot: false, you: i === 0 }));
+  const roster = ['a', 'b'].map((id, i) => ({ id, name: id, color: '#fff', seat: i, look: presetLook(i), bot: false, you: i === 0 }));
   const s = new GuestSession(1, 'eletroima', roster, createMatch(['a', 'b'], [{ id: 'eletroima', rounds: 1 }]), 'x', false, 0, () => true);
   Object.assign(s.state, { phase: 'pick', picked: 1, t: 1, duration: 1.05 });
   s.state.players.forEach((p, i) => Object.assign(p, { x: i * 0.85, z: 0 }));

@@ -1,6 +1,7 @@
 import type { MinigameId } from '@juns/engine';
 import eletroima from '../assets/eletroima.webp';
 import linha from '../assets/linha.webp';
+import triagem from '../assets/triagem.webp';
 import type { TextKey } from '../i18n';
 
 /** Uma letra do teclado ou um texto a traduzir. */
@@ -44,5 +45,11 @@ export const INFO: Readonly<Record<MinigameId, MinigameInfo>> = {
       { role: 'roleGun', keys: ['mouse'], touch: 'touchDrag', does: 'aim' },
       { role: 'roleGun', keys: ['click'], touch: 'touchButton', does: 'shoot' },
     ],
+  },
+  triagem: {
+    name: 'triName',
+    rule: 'triRule',
+    image: triagem,
+    controls: [{ keys: ['space'], touch: 'touchButton', does: 'burnHint' }],
   },
 };

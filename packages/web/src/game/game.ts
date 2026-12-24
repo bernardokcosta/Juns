@@ -1,5 +1,6 @@
 import {
   dread,
+  itemAt,
   closedGame,
   gameStandings,
   IDLE_INPUT,
@@ -10,14 +11,18 @@ import {
   shooterOf,
   spotOf,
   standings,
+  surgeAt,
   totalRounds,
   trace,
+  TRIAGEM,
   type AnyEvent,
   type EletroimaEvent,
   type EletroimaState,
   type LinhaEvent,
   type LinhaState,
   type MinigameId,
+  type TriagemEvent,
+  type TriagemState,
 } from '@juns/engine';
 import { floorFont, t, useLanguage, type TextKey } from '../i18n';
 import { useHud, type HudPlayer, type HudState } from '../store';
@@ -30,10 +35,12 @@ import type { Graphics } from '../three/quality';
 import { GameView } from '../three/view';
 import { Sfx } from './audio';
 import { InputHub } from './input';
+import type { Look } from './look';
 import { drawGames, type MatchPlan } from './plan';
-import { buildRoster } from './roster';
+import { buildRoster, COLORS } from './roster';
 import { REEL_SECONDS, Session, type PlaySession } from './session';
 import { remember, tabToken } from './storage';
+import { aimFactor, savedLook, saveLook } from './settings';
 import { startTicker } from './ticker';
 
 const END_NOTICES: Record<GuestEnd, TextKey> = {
@@ -53,6 +60,7 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 const AIMED_NEAR = 2.8;
 const AIMED_FAR = 4.4;
 const NEWS_SECONDS = 2.2;
+const WRONG_SECONDS = 1.1;
 
 /** Junta simulação, desenho, som e controles, e resume tudo para o React. */
 export class Game {
@@ -73,6 +81,9 @@ export class Game {
   private plan: MatchPlan | null = null;
   private news: { text: string; left: number } | null = null;
   private wasArmed = false;
+  /** Último erro seu na Triagem, enquanto está na tela. */
+  private wrong: { kind: 'tool' | 'art'; left: number } | null = null;
+  private surging = false;
   private aimedAt = false;
   private lastBeep = 0;
 
@@ -88,6 +99,7 @@ export class Game {
       const index = this.youIndex;
       return index < 0 ? null : this.view.aimFrom(index, x, y);
     };
+    this.input.speed = aimFactor(useHud.getState().aimSpeed);
     this.input.onTouch = () => useHud.setState({ touch: true });
     this.input.onKeyboard = () => {
       if (useHud.getState().touch) useHud.setState({ touch: false });
@@ -133,7 +145,7 @@ export class Game {
     this.sfx.click();
     this.plan = plan;
     const seed = newSeed();
-    this.session = new Session(buildRoster(name, count), drawGames(plan, seed), seed, { poster: true });
+    this.session = new Session(buildRoster(name, count, savedLook()), drawGames(plan, seed), seed, { poster: true });
     useHud.setState({ notice: null });
     this.beginRound();
   }
@@ -142,6 +154,34 @@ export class Game {
     this.sfx.unlock();
     this.sfx.click();
     useHud.setState({ screen: open ? 'setup' : 'menu', notice: null });
+  }
+
+  // Vestiário
+
+  openWardrobe(look: Look): void {
+    this.sfx.unlock();
+    this.sfx.click();
+    this.show(look);
+    useHud.setState({ dressing: true, settings: false, notice: null });
+  }
+
+  /** Experimenta e já guarda: não há o que confirmar. */
+  wear(look: Look): void {
+    this.sfx.click();
+    saveLook(look);
+    this.room?.setLook(look);
+    this.show(look);
+  }
+
+  private show(look: Look): void {
+    const { room } = useHud.getState();
+    const seat = room?.members.find((m) => m.id === room.youId)?.seat ?? 0;
+    this.view.dressUp(look, { color: COLORS[seat]!, number: seat + 1 });
+  }
+
+  closeWardrobe(): void {
+    this.view.leaveWardrobe();
+    useHud.setState({ dressing: false });
   }
 
   /** Quem joga sozinho não precisa esperar o cartaz. */
@@ -203,12 +243,12 @@ export class Game {
   }
 
   createRoom(name: string, count: number, plan: MatchPlan): Promise<void> {
-    const room: HostRoom = new HostRoom(peerNetwork, name, count, plan, this.listener(() => this.room === room));
+    const room: HostRoom = new HostRoom(peerNetwork, name, savedLook(), count, plan, this.listener(() => this.room === room));
     return this.enter(room);
   }
 
   joinRoom(name: string, code: string): Promise<void> {
-    const room: GuestRoom = new GuestRoom(peerNetwork, code, name, tabToken(), this.listener(() => this.room === room));
+    const room: GuestRoom = new GuestRoom(peerNetwork, code, name, savedLook(), tabToken(), this.listener(() => this.room === room));
     return this.enter(room);
   }
 
@@ -271,11 +311,14 @@ export class Game {
 
   private beginRound(): void {
     const { session } = this;
+    this.closeWardrobe();
     this.view.reset(session, false);
     this.input.clear();
     this.sfx.quiet();
     this.news = null;
     this.wasArmed = false;
+    this.wrong = null;
+    this.surging = false;
     const { games, finished } = session.match;
     // Quem chega depois da última rodada ainda recebe a partida inteira.
     const at = spotOf(session.match, Math.min(finished, totalRounds(session.match) - 1));
@@ -302,6 +345,7 @@ export class Game {
 
   toMenu(): void {
     useHud.setState({ settings: false });
+    this.closeWardrobe();
     this.leaveRoom();
     this.sfx.click();
     this.sfx.quiet();
@@ -315,6 +359,9 @@ export class Game {
     this.input.clear();
     this.sfx.quiet();
     useHud.setState({ paused: !paused });
+    this.input.paused = !paused;
+    if (paused) this.input.grab();
+    else this.input.free();
   }
 
   /** Sozinho, abrir os ajustes no meio do jogo também pausa. */
@@ -330,6 +377,12 @@ export class Game {
     this.view.setGraphics(graphics);
   }
 
+  setAimSpeed(speed: number): void {
+    remember('aim', String(speed));
+    useHud.setState({ aimSpeed: speed });
+    this.input.speed = aimFactor(speed);
+  }
+
   setVolume(volume: number): void {
     this.sfx.unlock();
     this.sfx.setVolume(volume);
@@ -341,6 +394,12 @@ export class Game {
   toggleMute(): void {
     this.sfx.unlock();
     const { muted: was, volume } = useHud.getState();
+    if (volume === 0) {
+      // Zerado no controle: ligar o som precisa devolver algum volume.
+      this.setVolume(1);
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
     const muted = !was;
     this.sfx.setVolume(muted ? 0 : volume);
     remember('muted', muted ? '1' : '0');
@@ -405,7 +464,7 @@ export class Game {
       const state = session.state as LinhaState;
       on = shooterOf(state) === this.youIndex && (state.phase === 'ready' || state.phase === 'run') && !session.settled;
       // Sem mouse, começa olhando para o meio do pátio.
-      this.input.setAiming(on, state.yaw, Math.min(state.pitch, -0.24));
+      this.input.setAiming(on, state.yaw, state.pitch);
     } else this.input.setAiming(false);
     const cursor = on && session.hold <= 0 && !useHud.getState().paused ? 'none' : '';
     if (this.view.canvas.style.cursor !== cursor) this.view.canvas.style.cursor = cursor;
@@ -413,8 +472,19 @@ export class Game {
 
   private gatherNews(events: readonly AnyEvent[], dt: number): void {
     if (this.news && (this.news.left -= dt) <= 0) this.news = null;
-    if (this.session.minigame !== 'linha') return;
+    if (this.wrong && (this.wrong.left -= dt) <= 0) this.wrong = null;
     const name = (i: number) => this.session.roster[i]?.name ?? '';
+    if (this.session.minigame === 'triagem') {
+      for (const e of events as readonly TriagemEvent[]) {
+        if (e.type === 'doom') {
+          if (e.player !== this.youIndex) this.news = { text: t('roasted', { name: name(e.player) }), left: NEWS_SECONDS };
+        } else if ((e.type === 'burn' && !e.ok) || e.type === 'miss') {
+          if (e.player === this.youIndex) this.wrong = { kind: e.type === 'burn' ? 'tool' : 'art', left: WRONG_SECONDS };
+        }
+      }
+      return;
+    }
+    if (this.session.minigame !== 'linha') return;
     for (const e of events as readonly LinhaEvent[]) {
       if (e.type === 'hit') this.news = { text: t('wasShot', { name: name(e.player) }), left: NEWS_SECONDS };
       else if (e.type === 'phase' && e.phase === 'ready') this.news = null;
@@ -423,6 +493,7 @@ export class Game {
 
   private playSounds(events: readonly AnyEvent[], dt: number): void {
     if (this.session.minigame === 'linha') this.linhaSounds(events as readonly LinhaEvent[], dt);
+    else if (this.session.minigame === 'triagem') this.triSounds(events as readonly TriagemEvent[], dt);
     else this.imaSounds(events as readonly EletroimaEvent[], dt);
   }
 
@@ -452,6 +523,31 @@ export class Game {
       chain: 0,
       heart: inside && you !== shooterOf(state) ? (this.aimedAt ? 1 : 0.35) : 0,
     });
+  }
+
+  private triSounds(events: readonly TriagemEvent[], dt: number): void {
+    const state = this.session.state as TriagemState;
+    const s = this.sfx;
+    const you = this.youIndex;
+    const me = state.players[you];
+    for (const e of events) {
+      if (e.type === 'phase' && e.phase === 'run') s.power();
+      else if (e.type === 'win') s.survive();
+      else if (e.type === 'phase' || e.type === 'doom') continue;
+      // Seis esteiras ao mesmo tempo viram barulho: a dos outros só se ouve quando a sua parou.
+      else if (e.player === you || !me?.alive) {
+        const near = e.player === you ? 1 : 0.3;
+        if (e.type !== 'miss') s.trapdoor(near);
+        if (e.type === 'burn') s.ignite(near, itemAt(state.rng, e.item).burn);
+        if (e.player === you && (e.type === 'miss' || (e.type === 'burn' && !e.ok))) s.wrong();
+      }
+    }
+    const running = state.phase === 'run';
+    const surging = running && surgeAt(state.t) > 0;
+    if (surging && !this.surging) s.siren();
+    this.surging = surging;
+    const fear = me?.alive ? me.errors / TRIAGEM.MAX_ERRORS : 0;
+    s.ambience(dt, { dread: running ? Math.min(1, 0.4 + state.t / 90 + fear * 0.3) : 0.2, chain: 0, heart: running ? fear : 0 });
   }
 
   private imaSounds(events: readonly EletroimaEvent[], dt: number): void {
@@ -484,6 +580,23 @@ export class Game {
       const state = session.state as EletroimaState;
       const holder = state.phase === 'chase' || state.phase === 'strike' ? state.holder : -1;
       return { holderId: id(holder), scoped: false, armed: false, aimedAt: false, arrivedId: null, turns: 1 };
+    }
+    if (session.minigame === 'triagem') {
+      const state = session.state as TriagemState;
+      const me = state.players[this.youIndex];
+      const next = me?.next ?? 0;
+      const cue = this.wrong?.kind ?? (next === 0 ? 'burn' : next === 1 ? 'let' : surgeAt(state.t) > 0 ? 'faster' : null);
+      return {
+        holderId: null,
+        scoped: false,
+        armed: false,
+        aimedAt: false,
+        arrivedId: null,
+        turns: 1,
+        clock: 0,
+        cue: state.phase === 'run' ? cue : null,
+        errors: me?.errors ?? 0,
+      };
     }
     const state = session.state as LinhaState;
     const shooter = shooterOf(state);

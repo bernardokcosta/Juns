@@ -11,23 +11,19 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
 };
 const ACTION_KEYS = new Set(['Space', 'KeyJ', 'KeyE']);
-/** Radianos por segundo da mira no teclado e no controle, e por pixel no toque. */
+/** Radianos por segundo da mira no teclado e no controle, e por pixel no toque e no mouse. */
 const KEY_LOOK = 0.42;
 const DRAG_LOOK = 0.0019;
+const MOUSE_LOOK = 0.0009;
+/** Com o cursor solto e encostado na borda, a mira continua girando. */
+const EDGE = 0.035;
+const EDGE_LOOK = 0.85;
 
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 
-/**
- * Mira pela posição do cursor: o meio da tela é fino e as bordas alcançam as laterais.
- * Não prende o mouse, porque dentro do Veyvox o iframe pode não deixar.
- */
-export function lookAtCursor(x: number, y: number): { yaw: number; tilt: number } {
-  const side = clamp(x * 2 - 1, -1, 1);
-  const down = clamp(y, 0, 1);
-  return {
-    yaw: -(0.36 * side + (LINHA.YAW_LIMIT - 0.36) * side ** 3),
-    tilt: LINHA.PITCH_MAX - 0.42 * down - (LINHA.PITCH_MAX - LINHA.PITCH_MIN - 0.42) * down ** 3,
-  };
+/** Quanto a mira gira a mais, fora da tela, perto de cada borda: de -1 a 1. */
+export function edgePush(v: number): number {
+  return v < EDGE ? -1 + Math.max(0, v) / EDGE : v > 1 - EDGE ? 1 - Math.max(0, 1 - v) / EDGE : 0;
 }
 
 /** Teclado, mouse, controle e toque, todos virando o mesmo PlayerInput. */
@@ -43,7 +39,12 @@ export class InputHub {
   /** Com o fuzil na mão, os mesmos controles movem a mira. */
   private aiming = false;
   private readonly look = { yaw: 0, tilt: -0.2 };
-  private cursor: { x: number; y: number } | null = null;
+  private cursor: { x: number; y: number; px: number; py: number } | null = null;
+  private locked = false;
+  /** Velocidade da mira escolhida nos ajustes: 1 é o normal. */
+  speed = 1;
+  /** Com o jogo pausado o mouse não mexe na mira. */
+  paused = false;
 
   private readonly keys = new Set<string>();
   /** Toques de ação ainda não lidos pela simulação. */
@@ -59,6 +60,31 @@ export class InputHub {
     window.addEventListener('pointermove', this.pointermove);
     surface.addEventListener('pointerdown', this.pointerdown);
     surface.addEventListener('contextmenu', this.block);
+    document.addEventListener('pointerlockchange', this.lockchange);
+  }
+
+  /** Prende o mouse na tela para a mira não ter borda. Onde não for permitido, segue solto. */
+  grab(): void {
+    if (!this.aiming || this.locked || !this.cursor) return;
+    try {
+      void Promise.resolve(this.surface.requestPointerLock?.()).catch(() => {});
+    } catch {
+      // O iframe pode não deixar: a borda da tela continua girando a mira.
+    }
+  }
+
+  private readonly lockchange = (): void => {
+    const was = this.locked;
+    this.locked = document.pointerLockElement === this.surface;
+    // Escape com o mouse preso só solta o mouse: a pausa precisa vir junto.
+    if (was && !this.locked && this.aiming && !this.paused) this.onPause();
+  };
+  /** Solta o mouse para usar os botões da tela. */
+  free(): void {
+    this.release();
+  }
+  private release(): void {
+    if (this.locked) document.exitPointerLock();
   }
 
   /** Liga ou desliga a mira em primeira pessoa, partindo de onde a arma já aponta. */
@@ -66,8 +92,8 @@ export class InputHub {
     if (on === this.aiming) return;
     this.aiming = on;
     this.presses = [];
-    if (!on) return;
-    Object.assign(this.look, this.cursor ? lookAtCursor(this.cursor.x, this.cursor.y) : { yaw, tilt });
+    if (on) Object.assign(this.look, { yaw, tilt });
+    else this.release();
   }
 
   /** Arrastar o dedo na tela. */
@@ -111,8 +137,15 @@ export class InputHub {
   private readonly pointermove = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') return;
     const rect = this.surface.getBoundingClientRect();
-    this.cursor = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-    if (this.aiming) Object.assign(this.look, lookAtCursor(this.cursor.x, this.cursor.y));
+    const before = this.cursor;
+    this.cursor = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height, px: e.clientX, py: e.clientY };
+    if (!this.aiming || this.paused) return;
+    // Sempre o quanto o mouse andou, nunca onde ele está: a mira responde igual em qualquer canto.
+    const dx = this.locked ? e.movementX : before ? e.clientX - before.px : 0;
+    const dy = this.locked ? e.movementY : before ? e.clientY - before.py : 0;
+    // Alguns navegadores soltam um salto falso ao prender o mouse.
+    if (Math.abs(dx) > 400 || Math.abs(dy) > 400) return;
+    this.turn(-dx * MOUSE_LOOK * this.speed, -dy * MOUSE_LOOK * this.speed);
   };
 
   private readonly pointerdown = (e: PointerEvent): void => {
@@ -122,7 +155,8 @@ export class InputHub {
       this.onTouch();
       return;
     }
-    if (e.button === 0) this.press(this.aimAt(e.clientX, e.clientY));
+    if (e.button === 0) this.press(this.aiming ? null : this.aimAt(e.clientX, e.clientY));
+    this.grab();
     this.onKeyboard();
   };
 
@@ -160,6 +194,7 @@ export class InputHub {
     this.released = !action;
     if (this.aiming) {
       this.turn(-x * KEY_LOOK * SIM_DT, -z * KEY_LOOK * SIM_DT);
+      if (this.cursor && !this.locked) this.turn(-edgePush(this.cursor.x) * EDGE_LOOK * SIM_DT, -edgePush(this.cursor.y) * EDGE_LOOK * SIM_DT);
       return { moveX: 0, moveZ: 0, aim: this.look.yaw, tilt: this.look.tilt, action };
     }
     const length = Math.hypot(x, z);
@@ -171,6 +206,8 @@ export class InputHub {
   }
 
   dispose(): void {
+    this.release();
+    document.removeEventListener('pointerlockchange', this.lockchange);
     window.removeEventListener('keydown', this.keydown);
     window.removeEventListener('keyup', this.keyup);
     window.removeEventListener('blur', this.clear);

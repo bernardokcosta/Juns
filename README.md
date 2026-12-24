@@ -5,7 +5,7 @@ Jogo de festa 3D com minijogos curtos, para os canais de voz do
 
 **Jogar agora:** https://bernardokcosta.github.io/Juns/
 
-**Estado:** protótipo. Dá para jogar dois minijogos contra bots ou com até 6 pessoas por código de sala.
+**Estado:** protótipo. Dá para jogar três minijogos contra bots ou com até 6 pessoas por código de sala.
 O plugin do Veyvox ainda não existe.
 
 Contém violência e sangue.
@@ -13,11 +13,17 @@ Contém violência e sangue.
 ## A partida
 
 Jogue um minijogo só ou marque vários. **Cada um sai uma vez por partida**, em ordem sorteada, com o próprio
-número de rodadas: 3 no Eletroímã e 2 na Linha de Tiro, ou de 1 a 5, à sua escolha.
+número de rodadas: 3 no Eletroímã, 2 na Linha de Tiro e 3 na Triagem, ou de 1 a 5, à sua escolha.
 
 As rodadas de um minijogo somam pontos entre si. Quando ele acaba, a colocação paga XP, de 100 para o primeiro
 a 10 para o último, e todos os minijogos valem o mesmo. Quem somar mais XP no fim vence. O XP vale só para
 aquela partida.
+
+## Personagem
+
+O botão **Personagem**, no menu e na sala, abre o vestiário: 9 roupas, 12 opções para a cabeça, 12 máscaras,
+luvas, botas, 7 equipamentos, 8 estampas, 3 corpos e a cor de cada parte. Arraste a pessoa para girar.
+A aparência fica salva no navegador, e todos na sala veem a sua. Quem não monta a própria usa a do lugar.
 
 ## Ajustes
 
@@ -55,9 +61,19 @@ um atira uma vez, e quem somar mais pontos vence.
 
 - **O laser aceso** avisa que o fuzil está carregado. Depois de cada tiro há uma recarga: é a hora de correr.
 - **Parado, você se abaixa** e cabe atrás das coberturas baixas. O mergulho cruza um vão mais depressa.
-- **Em 40 segundos** as coleiras de quem ficou no pátio explodem.
+- **Em 60 segundos** as coleiras de quem ficou no pátio explodem.
 - **Pontos:** 3 para quem chegar primeiro e 1 para quem ainda estiver vivo. Para o atirador, 2 por pessoa
   baleada e mais 2 se ninguém chegar.
+
+## Triagem
+
+Cada um está acorrentado à própria esteira, ao lado de uma fornalha. **Queime os quadros. Deixe as ferramentas
+passarem. No terceiro erro, quem queima é você.** O último vivo vence.
+
+- **Todos recebem as mesmas peças**, na mesma ordem. A esteira só acelera e, de tempos em tempos, dispara.
+- **Cada erro** acende uma lâmpada e encurta a corrente. Apertar sem nada na fornalha não conta como erro.
+- **Pegadinhas:** um martelo pintado é quadro; uma ferramenta com uma mão decepada agarrada é ferramenta.
+- **Ninguém errou em 100 segundos?** Vence quem errou menos e, no empate, quem queimou mais rápido.
 
 ## Controles
 
@@ -65,6 +81,7 @@ um atira uma vez, e quem somar mais pontos vence.
 |---|---|---|---|
 | Correr | WASD ou setas | Alavanca esquerda | Lado esquerdo da tela |
 | Dar o bote, mergulhar | Espaço ou clique | A ou X | Botão vermelho |
+| Queimar | Espaço ou clique | A ou X | Botão vermelho ou qualquer lugar da tela |
 | Mirar o fuzil | Mouse | Alavanca | Arrastar o dedo |
 | Atirar | Clique ou Espaço | A ou X | Botão vermelho |
 
@@ -94,13 +111,16 @@ packages/engine/  regras puras e determinísticas, bots e pontuação (@juns/eng
   src/match.ts      sorteio das rodadas, XP e classificação
   src/eletroima/    constants.ts (números de equilíbrio), sim.ts, bot.ts, wire.ts
   src/linha/        a mesma divisão, para a Linha de Tiro
+  src/triagem/      a mesma divisão, para a Triagem
   tools/            relatórios de equilíbrio, um por minijogo
 packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
   src/game/         sessão, plano da partida, ajustes, controles e sons
   src/i18n/         idiomas: um JSON por língua, carregado só quando usado
   src/net/          salas, previsão de movimento e transporte WebRTC
   src/three/        view.ts (renderização), quality.ts (níveis gráficos) e uma arena por minijogo
-  src/components/   menu, escolha dos minijogos, sala, ajustes, sorteio e telas
+                    person.ts, outfits.ts, gear.ts e ragdoll.ts: corpo, roupas, equipamento e quedas
+  src/components/   menu, vestiário, escolha dos minijogos, sala, ajustes, sorteio e telas
+  tools/            wardrobeSheet.ts: tira as fotos das peças do vestiário
 ```
 
 ## Licença

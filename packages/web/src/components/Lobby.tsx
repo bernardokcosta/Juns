@@ -7,6 +7,7 @@ import { useT } from '../i18n';
 import { useHud } from '../store';
 import { CountPicker } from './CountPicker';
 import { GamePicker } from './GamePicker';
+import { WardrobeButton } from './Wardrobe';
 
 function inviteLink(code: string): string {
   return `${location.origin}${location.pathname}#sala=${code}`;
@@ -68,6 +69,7 @@ export function Lobby({ game }: { game: Game }) {
               </li>
             )}
           </ul>
+          <WardrobeButton game={game} />
           {room.host && (
             <CountPicker
               count={room.count}

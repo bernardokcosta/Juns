@@ -3,7 +3,7 @@ import { LINHA, linha, shooterOf, SIM_HZ } from '../src';
 
 /** Relatório de equilíbrio: pnpm --filter @juns/engine balance */
 it.each([2, 3, 4, 6].filter((n) => !process.env.N || Number(process.env.N) === n))('linha de tiro com %i', (n) => {
-  const runs = 60;
+  const runs = Number(process.env.RUNS ?? 60);
   const total: number[] = [];
   const turns: number[] = [];
   const count: Record<string, number> = {};

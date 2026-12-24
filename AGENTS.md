@@ -20,8 +20,9 @@ Comandos e estrutura: `README.md`.
 - **Bots devolvem o mesmo `PlayerInput` de uma pessoa.** Nada de atalho nas regras.
 - **Mudou número de equilíbrio? Rode `balance`.** Medianas com 2, 3, 4 e 6 bots:
   - Eletroímã: 25, 40, 55 e 85 s. Ninguém deve morrer sem o peso ter trocado de mãos ao menos uma vez.
-  - Linha de Tiro: 45, 70, 90 e 130 s, com cerca de metade dos corredores baleados. Com 2, cada lado vence
-    perto de metade das vezes.
+  - Linha de Tiro: 65, 100, 140 e 225 s, com cerca de dois terços dos corredores baleados. Com 2, cada lado
+    vence perto de metade das vezes.
+  - Triagem: 34, 38, 40 e 43 s, com a primeira morte perto de 25 s.
 - **Tom: 16+, sombrio e pesado, nada de brinquedo.** O que fazer tem de estar claro nos primeiros segundos, sem
   ler instruções: uma regra por minijogo, poucas ações e a ordem do momento em letras enormes.
 - **Rede:** o anfitrião decide tudo; o convidado roda a mesma engine alguns passos à frente e se corrige a
@@ -31,8 +32,14 @@ Comandos e estrutura: `README.md`.
   - `src/net` só conhece `Link` e `Network` (`link.ts`). O WebRTC fica em `peer.ts`; o Veyvox terá o dele.
   - Mudou mensagem ou regra que afete a previsão? Suba `PROTOCOL` em `protocol.ts`.
   - Mudou a rede? Os testes usam `fakeNetwork.ts`, com atraso, tremor e perda. `REPORT=1 pnpm test` mostra o erro.
+- **Aparência** (`game/look.ts`) é uma lista curta de números, validada por `readLook`. Peça nova entra **no fim**
+  da lista dela, senão muda a roupa de quem já salvou, e pede `PROTOCOL` novo. Depois gere de novo
+  `assets/wardrobe.webp` com `tools/wardrobeSheet.ts`, no navegador com `pnpm dev` aberto.
+- **Nada surge nem some de repente.** Porta abre, peça sai pela cortina, corpo cai com `ragdoll.ts`. Confira de
+  perto se algo atravessa parede, roupa ou cenário.
 - **Nada de `fetch` em `packages/web`.** O iframe de jogos do Veyvox usa `connect-src 'none'`: carregar GLB,
   som ou JSON por rede falha lá. Texturas são desenhadas em canvas e modelos são montados em código.
 - **URLs de assets relativas** (`base: './'`), para servir no Pages e no Veyvox.
-- **Sons:** hoje sintetizados com WebAudio. No Veyvox terão de passar pela ponte `game:audio_*`, que só toca
-  arquivos do pacote, para respeitar o volume e o "ensurdecer" da chamada.
+- **Sons:** hoje sintetizados com WebAudio. No iframe do Veyvox eles tocam, mas ignoram o aparelho de saída, o
+  volume e o "ensurdecer" da chamada. A ponte `game:audio_*` resolve isso, mas só toca arquivos do pacote.
+  O que falta no Veyvox está em `docs/pedido-para-o-veyvox.md`.

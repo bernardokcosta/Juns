@@ -7,7 +7,7 @@ import type { Quality } from './quality';
 import { Person } from './person';
 
 /** Momentos do desenho que têm som próprio. */
-export type Beat = 'slam' | 'yank' | 'drop' | 'grind' | 'shove' | 'splat';
+export type Beat = 'slam' | 'yank' | 'drop' | 'grind' | 'shove' | 'splat' | 'roast' | 'door' | 'hatch';
 
 export interface PersonView {
   person: Person;
@@ -29,7 +29,7 @@ export interface Shared {
   pixelsPerMeter: number;
 }
 
-export const BLOOD = new THREE.Color(0.3, 0.008, 0.006);
+export const BLOOD = new THREE.Color(0.13, 0.004, 0.003);
 export const SPARK = new THREE.Color(1, 0.62, 0.25);
 const DUST = new THREE.Color(0.2, 0.19, 0.17);
 const FLOOR_UP = new THREE.Vector3(0, 1, 0);
@@ -153,7 +153,7 @@ export abstract class Arena {
       this.freshMatch = match;
     }
     this.people = session.roster.map((c) => {
-      const person = new Person(this.kit, c.color, c.hat, this.quality === 'low');
+      const person = new Person(this.kit, c.look, { color: c.color, number: c.seat + 1 }, this.quality === 'low');
       this.scene.add(person.root);
       const shadow = new THREE.Mesh(this.shadowPlane, this.shadowMaterial);
       shadow.position.y = 0.012;
@@ -219,7 +219,8 @@ export abstract class Arena {
       const r = () => (Math.random() - 0.5) * 2 * spread;
       this.blood.emit(at.x + r() * 0.12, at.y, at.z + r() * 0.12, [push[0] + r(), push[1] * (0.4 + Math.random() * 0.8) + r() * 0.3, push[2] + r()], {
         life: 0.5 + Math.random() * 0.6,
-        size: 0.07 + Math.random() * 0.19,
+        // Muitas gotas miúdas e poucos coágulos.
+        size: 0.03 + Math.random() ** 3 * 0.17,
         color: BLOOD,
         alpha: 0.95,
         gravity: 12,

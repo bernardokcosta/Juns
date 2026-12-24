@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { LINHA } from '@juns/engine';
 import { t } from '../i18n';
-import { box, merge, strut, type Kit } from './kit';
-import { planks, seeded, YARD, yardFloor, type SurfaceMaps } from './textures';
+import { box, merge, slab, strut, type Kit } from './kit';
+import { noise3 } from './sdf';
+import { asphalt, finishLine, planks, puddle, seeded, softDot, splat, YARD, yardArrow, yardWord } from './textures';
 
 const { COVERS, EYE, GOAL_Z } = LINHA;
 type Cover = (typeof COVERS)[number];
@@ -11,8 +12,17 @@ type Cover = (typeof COVERS)[number];
 export const NEST_Y = EYE.y - 1.86;
 /** Frente da torre, onde fica a porta. */
 export const DOOR_Z = EYE.z + 1;
-const WALL_X = 7.6;
+/** Centro do alçapão, atrás do atirador, e metade do lado dele. */
+export const HATCH_Z = EYE.z - 1.62;
+const HATCH = 0.46;
+/** Holofote que segue a mira. */
+export const BEAM = { x: 1.25, y: NEST_Y + 2.5, z: DOOR_Z + 0.55 } as const;
+/** Altura dos sacos de areia. */
+export const PARAPET = NEST_Y + 0.9;
+export const WALL_X = 9.3;
 const WALL_H = 5.4;
+/** Refletores dos muros, alternando os lados. */
+export const LAMPS: readonly { x: number; z: number }[] = Array.from({ length: 7 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (WALL_X - 0.75), z: 34 - i * 11 }));
 
 /** Cobertura alta: some um pouco quando fica entre a câmera e quem está jogando. */
 export interface Tall {
@@ -21,11 +31,15 @@ export interface Tall {
   opacity: number;
 }
 
-export const paintedYard = (pixelsPerMeter: number): SurfaceMaps => yardFloor(Math.round(pixelsPerMeter * 0.72), GOAL_Z, t('oRun'));
+const quality = (pixelsPerMeter: number) => (pixelsPerMeter > 60 ? 1024 : 512);
 
 export interface Yard {
   root: THREE.Group;
-  floor: THREE.MeshStandardMaterial;
+  /** A ordem pintada no chão, refeita quando o idioma muda. */
+  words: THREE.MeshStandardMaterial;
+  /** Porta da torre e tampa do alçapão, já com o eixo na dobradiça. */
+  door: THREE.Group;
+  hatch: THREE.Group;
   /** Partes da torre que ficariam na frente dos olhos do atirador. */
   nest: THREE.Group;
   tall: Tall[];
@@ -46,9 +60,55 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
 
   // ── Chão e muros ────────────────────────────────────────────────────────
   const { width, depth, z: middle } = YARD;
-  const floor = new THREE.MeshStandardMaterial({ ...paintedYard(pixelsPerMeter), color: 0xb9b8b2, roughness: 0.95, metalness: 0.05, bumpScale: 1.6 });
-  add(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(0, 0, middle), floor, root, false);
-  add(new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2).translate(0, -0.03, 0), kit.black, root, false);
+  const from = middle - depth / 2;
+  const to = middle + depth / 2;
+  const tar = asphalt(quality(pixelsPerMeter));
+  const floor = new THREE.MeshStandardMaterial({ ...tar, vertexColors: true, color: 0xb9b8b2, roughness: 0.95, metalness: 0.05, bumpScale: 1 });
+  {
+    const g = new THREE.PlaneGeometry(width, depth, 24, 104).rotateX(-Math.PI / 2).translate(0, 0, middle);
+    const p = g.attributes.position!;
+    const uv = g.attributes.uv!;
+    const tone: number[] = [];
+    for (let i = 0; i < p.count; i++) {
+      const [x, z] = [p.getX(i), p.getZ(i)];
+      uv.setXY(i, x / 5.5, z / 5.5);
+      // Manchas grandes, para o mosaico não aparecer, e sujeira junto dos muros.
+      const v = 0.62 + noise3(x * 0.22 + 7, 0, z * 0.22) * 0.55 + noise3(x * 0.8, 3, z * 0.8) * 0.2;
+      const edge = 1 - 0.55 * Math.max(0, (Math.abs(x) - WALL_X + 1.6) / 1.6);
+      tone.push(v * edge, v * edge * 0.985, v * edge * 0.95);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(tone, 3));
+    add(g, floor, root, false);
+  }
+  add(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2).translate(0, -0.03, 0), kit.black, root, false);
+
+  // Tinta, poças e sangue velho são decalques: nítidos de perto e baratos.
+  const flat = (w: number, d: number, x: number, z: number, turn = 0) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).rotateY(turn).translate(x, 0.004, z);
+  const decal = (geometry: THREE.BufferGeometry, material: THREE.Material, order: number) => {
+    const mesh = add(geometry, material, root, false);
+    mesh.renderOrder = order;
+    return mesh;
+  };
+  const onFloor = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 } as const;
+  const words = new THREE.MeshStandardMaterial({ map: yardWord(t('oRun')), roughness: 0.95, ...onFloor });
+  decal(merge([flat(10, 3.2, 0, 30.6), flat(10, 3.2, 0, -11)]), words, 1);
+  const arrows = new THREE.MeshStandardMaterial({ map: yardArrow(), roughness: 0.95, ...onFloor });
+  decal(merge([[-2.6, 21], [2, 10], [-2, -1.2], [2.4, -9], [-2.6, -20.4], [2.8, -26.6]].map(([x, z]) => flat(1.7, 2.1, x!, z!))), arrows, 1);
+  const line = new THREE.MeshStandardMaterial({ map: finishLine(), roughness: 0.95, ...onFloor });
+  decal(flat(WALL_X * 2, 0.7, 0, GOAL_Z), line, 1);
+  const pools: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 34; i++) {
+    const s = 1.6 + random() * 3.6;
+    pools.push(flat(s, s * (0.6 + random() * 0.5), (random() - 0.5) * width * 0.92, from + random() * depth, random() * 6));
+  }
+  decal(merge(pools), new THREE.MeshStandardMaterial({ alphaMap: puddle(), color: 0x23282c, roughness: 0.1, metalness: 0.1, envMapIntensity: 2.6, opacity: 0.72, ...onFloor }), 2);
+  const gore: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 30; i++) {
+    const s = 0.7 + random() * 2.1;
+    gore.push(flat(s, s, (random() - 0.5) * 13, GOAL_Z - 1 + random() * random() * 60, random() * 6));
+  }
+  decal(merge(gore), new THREE.MeshStandardMaterial({ map: splat(5), color: 0x3a0a06, roughness: 0.75, opacity: 0.8, ...onFloor }), 2);
+
   const wall = (w: number, turn: number, x: number, z: number) => {
     const g = new THREE.PlaneGeometry(w, WALL_H);
     const uv = g.attributes.uv!;
@@ -56,8 +116,6 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
     return g.translate(0, WALL_H / 2, 0).rotateY(turn).translate(x, 0, z);
   };
   const concrete = new THREE.MeshStandardMaterial({ ...kit.wallMaps, color: 0xb8b9b4, roughness: 1, bumpScale: 2 });
-  const from = middle - depth / 2;
-  const to = middle + depth / 2;
   add(
     merge([wall(depth, Math.PI / 2, -WALL_X, middle), wall(depth, -Math.PI / 2, WALL_X, middle), wall(width, 0, 0, from), wall(width, Math.PI, 0, to)]),
     concrete,
@@ -66,14 +124,16 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
   );
   const posts: THREE.BufferGeometry[] = [];
   const wires: THREE.BufferGeometry[] = [];
+  const caps: THREE.BufferGeometry[] = [];
   for (const s of [-1, 1]) {
     const x = s * WALL_X;
-    for (let z = from; z <= to; z += 4) {
-      posts.push(box(0.34, WALL_H + 0.1, 0.5, s * (WALL_X - 0.08), WALL_H / 2, z));
+    caps.push(box(0.42, 0.14, depth, x + s * 0.1, WALL_H + 0.04, middle), box(0.12, 0.3, depth, x - s * 0.04, 0.15, middle));
+    for (let z = from; z <= to; z += 4.1) {
+      posts.push(box(0.3, WALL_H, 0.5, s * (WALL_X - 0.06), WALL_H / 2, z), box(0.44, 0.5, 0.64, s * (WALL_X - 0.06), 0.25, z));
       posts.push(strut(new THREE.Vector3(x, WALL_H, z), new THREE.Vector3(x - s * 0.55, WALL_H + 0.75, z), 0.06));
     }
     // Concertina no alto do muro.
-    const turns = depth * 2.4;
+    const turns = depth * 1.7;
     const coil = new THREE.CatmullRomCurve3(
       Array.from({ length: Math.round(turns * 5) }, (_, i) => {
         const k = i / (turns * 5);
@@ -83,8 +143,29 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
     );
     wires.push(new THREE.TubeGeometry(coil, Math.round(turns * 5), 0.014, 3));
   }
-  add(merge(posts), kit.paintOf(0x55534c, 0.95, 0.2));
+  add(merge([...posts, ...caps]), kit.paintOf(0x55534c, 0.95, 0.2));
   add(merge(wires), kit.steel, root, false);
+
+  // Refletores de sódio: braço, refletor, lente e uma poça de luz pintada no chão.
+  const arms: THREE.BufferGeometry[] = [];
+  const lenses: THREE.BufferGeometry[] = [];
+  const glows: THREE.BufferGeometry[] = [];
+  LAMPS.forEach(({ x, z }) => {
+    const s = Math.sign(x);
+    const wallX = s * WALL_X;
+    arms.push(
+      strut(new THREE.Vector3(wallX, 4.3, z), new THREE.Vector3(x + s * 0.15, 4.95, z), 0.07),
+      box(0.12, 0.6, 0.34, wallX - s * 0.05, 4.4, z),
+      box(0.62, 0.2, 0.42, 0, 0, 0).rotateZ(s * 0.42).translate(x + s * 0.02, 4.95, z),
+      box(0.72, 0.03, 0.52, 0, 0.12, 0).rotateZ(s * 0.42).translate(x + s * 0.02, 4.95, z),
+    );
+    lenses.push(box(0.5, 0.03, 0.32, 0, -0.105, 0).rotateZ(s * 0.42).translate(x + s * 0.02, 4.95, z));
+    glows.push(flat(8.5, 9, x - s * 1.6, z));
+  });
+  add(merge(arms), kit.paintOf(0x37362f, 0.8, 0.5));
+  add(merge(lenses), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9) }), root, false);
+  const pool = decal(merge(glows), new THREE.MeshBasicMaterial({ map: softDot(), color: 0xff9a45, opacity: 0.17, blending: THREE.AdditiveBlending, ...onFloor }), 3);
+  pool.receiveShadow = false;
 
   // ── Coberturas ──────────────────────────────────────────────────────────
   const wood = new THREE.MeshStandardMaterial({ map: planks(), color: 0xb5a78e, roughness: 0.95 });
@@ -161,40 +242,87 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
 
   // ── Torre ───────────────────────────────────────────────────────────────
   const towerWall = new THREE.MeshStandardMaterial({ ...kit.wallMaps, color: 0x9d9c95, roughness: 1, bumpScale: 2 });
-  const body = new THREE.BoxGeometry(3.4, NEST_Y, 3).translate(0, NEST_Y / 2, DOOR_Z - 1.5);
-  add(body, towerWall, nest);
-  add(merge([box(3.9, 0.2, 3.4, 0, NEST_Y - 0.1, DOOR_Z - 1.5), box(1.5, 0.14, 0.7, 0, 0.07, DOOR_Z + 0.35)]), kit.paintOf(0x4a4943, 0.95, 0.3), nest);
-  add(box(1.16, 2.25, 0.1, 0, 1.2, DOOR_Z + 0.02), kit.paintOf(0x5e2418, 0.8, 0.5), nest);
+  const [W, D] = [3.4, 3.5];
+  const [doorW, doorH] = [1.2, 2.3];
+  const jamb = (W - doorW) / 2;
+  const back = DOOR_Z - D;
   add(
-    merge([box(1.42, 0.13, 0.2, 0, 2.4, DOOR_Z + 0.05), box(0.13, 2.4, 0.2, -0.65, 1.2, DOOR_Z + 0.05), box(0.13, 2.4, 0.2, 0.65, 1.2, DOOR_Z + 0.05)]),
+    merge([
+      ...[-1, 1].map((s) => slab(jamb, NEST_Y, 0.28).translate(s * (doorW / 2 + jamb / 2), NEST_Y / 2, DOOR_Z - 0.14)),
+      slab(doorW, NEST_Y - doorH, 0.28).translate(0, (NEST_Y + doorH) / 2, DOOR_Z - 0.14),
+      ...[-1, 1].map((s) => slab(0.24, NEST_Y, D - 0.28).translate(s * (W / 2 - 0.12), NEST_Y / 2, DOOR_Z - 0.28 - (D - 0.28) / 2)),
+      slab(W, NEST_Y, 0.24).translate(0, NEST_Y / 2, back + 0.12),
+    ]),
+    towerWall,
+    nest,
+  );
+  // Lá dentro: chão, escada de marinheiro e quase nenhuma luz.
+  add(box(W - 0.4, 0.04, D - 0.4, 0, 0.03, DOOR_Z - D / 2), kit.darkSteel, nest, false);
+  const ladder: THREE.BufferGeometry[] = [];
+  for (const s of [-1, 1]) ladder.push(box(0.05, NEST_Y, 0.05, s * 0.26, NEST_Y / 2, HATCH_Z - 0.34));
+  for (let y = 0.35; y < NEST_Y; y += 0.33) ladder.push(box(0.52, 0.035, 0.035, 0, y, HATCH_Z - 0.34));
+  add(merge(ladder), kit.paintOf(0x7a5a2c, 0.8, 0.5), nest);
+
+  // Laje da guarita com o buraco do alçapão.
+  const [x0, z0, z1] = [W / 2 + 0.25, back - 0.2, DOOR_Z + 0.2];
+  const [h0, h1] = [HATCH_Z - HATCH, HATCH_Z + HATCH];
+  const deck = (xa: number, xb: number, za: number, zb: number) => box(xb - xa, 0.2, zb - za, (xa + xb) / 2, NEST_Y - 0.1, (za + zb) / 2);
+  add(
+    merge([deck(-x0, -HATCH, z0, z1), deck(HATCH, x0, z0, z1), deck(-HATCH, HATCH, z0, h0), deck(-HATCH, HATCH, h1, z1), box(1.7, 0.14, 0.8, 0, 0.07, DOOR_Z + 0.4)]),
+    kit.paintOf(0x4a4943, 0.95, 0.3),
+    nest,
+  );
+  const hatch = new THREE.Group();
+  hatch.position.set(0, NEST_Y + 0.02, h0);
+  add(merge([box(HATCH * 2 + 0.1, 0.05, HATCH * 2 + 0.06, 0, 0, HATCH), box(0.3, 0.05, 0.05, 0, 0.05, HATCH * 1.7), box(0.09, 0.03, HATCH * 2, 0.3, 0.03, HATCH), box(0.09, 0.03, HATCH * 2, -0.3, 0.03, HATCH)]), kit.paintOf(0x5a4a2c, 0.8, 0.5), hatch);
+  nest.add(hatch);
+
+  const door = new THREE.Group();
+  door.position.set(-doorW / 2 + 0.03, 0.14, DOOR_Z - 0.06);
+  add(
+    merge([box(doorW - 0.06, doorH - 0.18, 0.06, doorW / 2 - 0.03, doorH / 2 - 0.09, 0), ...[0.3, 1.05, 1.8].map((y) => box(doorW - 0.1, 0.09, 0.03, doorW / 2 - 0.03, y, 0.04))]),
+    kit.paintOf(0x6e2a1a, 0.8, 0.5),
+    door,
+  );
+  add(merge([box(0.05, 0.26, 0.07, doorW - 0.2, 1.08, 0.07), ...[0.35, 1.75].map((y) => box(0.1, 0.16, 0.1, 0, y, 0.02)), box(0.4, 0.16, 0.012, doorW / 2 - 0.03, 1.5, 0.04)]), kit.darkSteel, door);
+  nest.add(door);
+  add(
+    merge([box(doorW + 0.3, 0.15, 0.2, 0, doorH + 0.07, DOOR_Z + 0.04), ...[-1, 1].map((s) => box(0.15, doorH, 0.2, s * (doorW / 2 + 0.07), doorH / 2, DOOR_Z + 0.04))]),
     kit.hazardMaterial,
     nest,
   );
   const cabin: THREE.BufferGeometry[] = [];
-  for (const sx of [-1, 1]) for (const z of [DOOR_Z - 0.12, DOOR_Z - 2.8]) cabin.push(box(0.12, 2.75, 0.12, sx * 1.72, NEST_Y + 1.37, z));
-  cabin.push(box(4.4, 0.12, 3.8, 0, NEST_Y + 2.78, DOOR_Z - 1.45), box(3.5, 0.06, 0.06, 0, NEST_Y + 0.95, DOOR_Z - 2.8));
-  for (const sx of [-1, 1]) cabin.push(box(0.06, 0.06, 2.7, sx * 1.72, NEST_Y + 0.95, DOOR_Z - 1.45), box(0.05, 0.9, 2.7, sx * 1.72, NEST_Y + 0.45, DOOR_Z - 1.45));
+  const [front, rear] = [DOOR_Z - 0.12, back + 0.12];
+  const roofZ = (front + rear) / 2;
+  for (const sx of [-1, 1]) for (const z of [front, rear]) cabin.push(box(0.12, 2.75, 0.12, sx * 1.72, NEST_Y + 1.37, z));
+  cabin.push(box(4.4, 0.1, D + 0.9, 0, NEST_Y + 2.78, roofZ), box(3.5, 0.06, 0.06, 0, NEST_Y + 0.95, rear), box(3.5, 0.9, 0.04, 0, NEST_Y + 0.45, rear));
+  for (let i = 0; i < 9; i++) cabin.push(box(0.05, 0.05, D + 0.9, -2 + i * 0.5, NEST_Y + 2.85, roofZ));
+  for (const sx of [-1, 1]) {
+    cabin.push(box(0.06, 0.06, front - rear, sx * 1.72, NEST_Y + 0.95, roofZ), box(0.05, 0.9, front - rear, sx * 1.72, NEST_Y + 0.45, roofZ));
+    cabin.push(strut(new THREE.Vector3(sx * 1.72, NEST_Y + 2.1, front), new THREE.Vector3(sx * 1.1, NEST_Y + 2.74, front), 0.07));
+  }
   add(merge(cabin), kit.paintOf(0x3d3f3a, 0.85, 0.5), nest);
+  // Sacos de areia até a cintura.
   const bags: THREE.BufferGeometry[] = [];
-  for (let row = 0; row < 2; row++) {
-    for (let i = 0; i < 7 - row; i++) {
-      bags.push(
-        new THREE.SphereGeometry(0.26, 12, 8)
-          .scale(1, 0.42, 0.62)
-          .rotateY((random() - 0.5) * 0.3)
-          .translate(-1.5 + i * 0.5 + row * 0.25, NEST_Y + 0.1 + row * 0.19, DOOR_Z + 0.02),
-      );
+  for (let row = 0; row < 5; row++) {
+    for (let i = 0; i < 6 - (row % 2); i++) {
+      const x = -1.42 + i * 0.57 + (row % 2) * 0.285;
+      bags.push(sandbag(random).rotateY((random() - 0.5) * 0.2).rotateX((random() - 0.5) * 0.08).translate(x, NEST_Y + 0.105 + row * 0.175, DOOR_Z + 0.02 + (random() - 0.5) * 0.05));
     }
   }
-  add(merge(bags), kit.burlap, nest);
+  // Holofote no beiral, de onde sai o facho.
+  add(merge([new THREE.CylinderGeometry(0.2, 0.15, 0.34, 18).rotateX(Math.PI / 2 - 0.35).translate(BEAM.x, BEAM.y, BEAM.z - 0.16), box(0.05, 0.3, 0.05, BEAM.x, BEAM.y + 0.2, BEAM.z - 0.2)]), kit.darkSteel, nest);
+  add(new THREE.CircleGeometry(0.17, 20).rotateX(0.35).translate(BEAM.x, BEAM.y - 0.055, BEAM.z + 0.02), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 5.2, 3.6) }), nest, false);
+  const sack = new THREE.MeshStandardMaterial({ color: 0x6b5e45, roughness: 1, bumpMap: kit.weave, bumpScale: 0.7, vertexColors: true });
+  add(merge(bags), sack, nest);
   root.add(nest);
 
   // ── Restos ──────────────────────────────────────────────────────────────
   kit.scrap.forEach(({ geometry, material }) => {
     const placed: THREE.Matrix4[] = [];
     const o = new THREE.Object3D();
-    for (let i = 0; i < 26; i++) {
-      o.position.set((random() < 0.5 ? -1 : 1) * (6.3 + random() * 1.1), 0.05 + random() * 0.06, from + 2 + random() * (depth - 4));
+    for (let i = 0; i < 40; i++) {
+      o.position.set((random() < 0.5 ? -1 : 1) * (WALL_X - 1.4 + random() * 1.1), 0.05 + random() * 0.06, from + 2 + random() * (depth - 4));
       o.rotation.set(random() * 6, random() * 6, random() * 6);
       o.scale.setScalar(0.4 + random() * 0.5);
       o.updateMatrix();
@@ -205,7 +333,7 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
     mesh.castShadow = mesh.receiveShadow = true;
     root.add(mesh);
   });
-  return { root, floor, nest, tall };
+  return { root, words, door, hatch, nest, tall };
 }
 
 /** Caixa de chapa ondulada. */
@@ -264,9 +392,48 @@ function wreck(kit: Kit, b: Cover, color: number): THREE.Group {
   const wheels: THREE.BufferGeometry[] = [];
   for (const x of [-0.3, 0.31]) for (const s of [-1, 1]) wheels.push(new THREE.TorusGeometry(0.25, 0.1, 8, 20).translate(x * L, 0.32, s * (W / 2 - 0.12)));
   add(merge(wheels), kit.rubber);
+  const rims: THREE.BufferGeometry[] = [];
+  for (const x of [-0.3, 0.31]) {
+    for (const s of [-1, 1]) {
+      const at = (g: THREE.BufferGeometry, out: number) => g.rotateX(Math.PI / 2).translate(x * L, 0.32, s * (W / 2 - 0.12 + out));
+      rims.push(at(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 18), 0), at(new THREE.CylinderGeometry(0.06, 0.08, 0.07, 10), 0.02));
+    }
+  }
+  add(merge(rims), kit.paintOf(0x4a3a2c, 0.8, 0.6));
   add(merge([box(0.1, 0.13, W * 0.92, L / 2 - 0.01, H * 0.3, 0), box(0.1, 0.13, W * 0.92, -L / 2 + 0.01, H * 0.32, 0)]), kit.darkSteel);
   return car;
 }
+
+/** Saco de areia: cheio no meio, com as pontas costuradas e o tecido vincado. */
+function sandbag(random: () => number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 20, 12).rotateZ(Math.PI / 2);
+  const p = g.attributes.position!;
+  const uv = g.attributes.uv!;
+  const tone: number[] = [];
+  const seed = random() * 40;
+  const shade = 0.75 + random() * 0.35;
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const round = (v: number, k: number) => Math.sign(v) * Math.abs(v) ** k;
+    const end = Math.abs(x) ** 6;
+    const n = noise3(x * 2.4 + seed, y * 2.4, z * 2.4) - 0.5;
+    const fold = Math.abs(x) > 0.6 ? Math.sin(Math.atan2(y, z) * 9) * 0.05 * (Math.abs(x) - 0.6) : 0;
+    const full = 1 + n * 0.16 + fold;
+    const px = round(x, 0.72) * 0.29;
+    const py = round(y, 0.62) * 0.1 * full * (1 - end * 0.3);
+    const pz = round(z, 0.7) * 0.18 * full;
+    p.setXYZ(i, px, py, pz);
+    uv.setXY(i, px * 7, (pz + py) * 7);
+    const c = shade * (0.62 + 0.38 * Math.max(0, y * 0.6 + 0.5)) * (0.86 + n * 0.5);
+    tone.push(c, c * 0.97, c * 0.9);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(tone, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Onde as mãos seguram o fuzil, a partir do olho. */
+export const GRIP = { right: new THREE.Vector3(0.0, -0.235, 0.1), left: new THREE.Vector3(0.0, -0.2, 0.56) } as const;
 
 /** O fuzil, apontando para +Z a partir do olho. */
 export function buildRifle(kit: Kit): THREE.Group {
@@ -276,9 +443,38 @@ export function buildRifle(kit: Kit): THREE.Group {
     mesh.castShadow = true;
     rifle.add(mesh);
   };
-  const tube = (r: number, length: number, y: number, z: number) => new THREE.CylinderGeometry(r, r, length, 14).rotateX(Math.PI / 2).translate(0, y, z);
-  add(merge([tube(0.022, 1.0, -0.1, 0.95), tube(0.036, 0.2, -0.1, 1.48), box(0.06, 0.09, 0.5, 0, -0.11, 0.3), box(0.02, 0.02, 0.12, 0.06, -0.08, 0.2)]), kit.darkSteel);
-  add(merge([tube(0.035, 0.36, 0, 0.25), tube(0.05, 0.1, 0, 0.46), tube(0.045, 0.08, 0, 0.06)]), kit.rubber);
-  add(merge([box(0.055, 0.12, 0.42, 0, -0.19, -0.12), box(0.05, 0.06, 0.5, 0, -0.16, 0.55), box(0.045, 0.16, 0.06, 0, -0.24, 0.12)]), kit.leather);
+  const tube = (r: number, length: number, y: number, z: number, r2 = r) => new THREE.CylinderGeometry(r2, r, length, 18).rotateX(Math.PI / 2).translate(0, y, z);
+  const shape = (points: [number, number][], width: number) =>
+    new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y))), { depth: width - 0.012, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 2 })
+      .translate(0, 0, -(width - 0.012) / 2)
+      .rotateY(-Math.PI / 2);
+  // Cano, freio de boca, ferrolho, gatilho e trilho.
+  add(
+    merge([
+      tube(0.021, 1.02, -0.1, 0.98, 0.017), tube(0.031, 0.17, -0.1, 1.53), tube(0.036, 0.02, -0.1, 1.46), tube(0.036, 0.02, -0.1, 1.55),
+      box(0.05, 0.062, 0.44, 0, -0.105, 0.27), box(0.026, 0.02, 0.4, 0, -0.066, 0.27),
+      new THREE.CylinderGeometry(0.008, 0.008, 0.09, 8).rotateZ(1.1).translate(-0.06, -0.115, 0.14), new THREE.SphereGeometry(0.016, 10, 8).translate(-0.102, -0.137, 0.14),
+      new THREE.TorusGeometry(0.03, 0.005, 6, 14, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2).translate(0, -0.175, 0.19), box(0.006, 0.03, 0.008, 0, -0.18, 0.19),
+      box(0.034, 0.1, 0.075, 0, -0.18, 0.3),
+      // Pés dobrados ao longo do cano.
+      ...[-1, 1].map((s) => strut(new THREE.Vector3(s * 0.02, -0.135, 0.8), new THREE.Vector3(s * 0.028, -0.14, 1.08), 0.013)),
+    ]),
+    kit.darkSteel,
+  );
+  // Luneta com torres de ajuste e anéis.
+  add(
+    merge([tube(0.018, 0.3, 0, 0.25), tube(0.021, 0.12, 0, 0.44, 0.034), tube(0.034, 0.05, 0, 0.52), tube(0.029, 0.09, 0, 0.09, 0.02), tube(0.029, 0.035, 0, 0.03), new THREE.CylinderGeometry(0.014, 0.014, 0.034, 12).translate(0, 0.03, 0.26), new THREE.CylinderGeometry(0.014, 0.014, 0.034, 12).rotateZ(Math.PI / 2).translate(-0.03, 0, 0.26), box(0.024, 0.05, 0.025, 0, -0.035, 0.17), box(0.024, 0.05, 0.025, 0, -0.035, 0.35)]),
+    kit.rubber,
+  );
+  add(tube(0.03, 0.004, 0, 0.546), kit.glass);
+  // Coronha de madeira com apoio de rosto e fita enrolada.
+  add(
+    merge([
+      shape([[-0.34, -0.09], [-0.34, -0.24], [-0.31, -0.245], [-0.06, -0.19], [0.05, -0.18], [0.075, -0.27], [0.13, -0.262], [0.13, -0.15], [0.66, -0.15], [0.7, -0.128], [0.7, -0.112], [0.02, -0.112], [-0.08, -0.13], [-0.13, -0.085]], 0.05),
+    ]),
+    new THREE.MeshStandardMaterial({ ...kit.paint, color: 0x6a4526, roughness: 0.62, bumpScale: 0.3 }),
+  );
+  add(merge([box(0.052, 0.17, 0.022, 0, -0.166, -0.345), box(0.056, 0.05, 0.13, 0, -0.092, -0.21)]), kit.rubber);
+  add(merge([0.5, 0.53, 0.56, 0.6].map((z) => box(0.058, 0.048, 0.026, 0, -0.133, z))), kit.bandage);
   return rifle;
 }

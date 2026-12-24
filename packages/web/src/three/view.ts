@@ -6,23 +6,27 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import type { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { AnyEvent, MinigameId } from '@juns/engine';
+import type { Look } from '../game/look';
 import type { PlaySession } from '../game/session';
 import type { Arena, Beat, Shared } from './arena';
 import { gradePass } from './grade';
 import { Kit } from './kit';
 import { guessQuality, LADDER, Pacer, rungOf, type Graphics, type Quality } from './quality';
+import { FurnaceArena } from './furnaceArena';
 import { ShedArena } from './shedArena';
 import { softDot } from './textures';
+import { Wardrobe, type Framing } from './wardrobe';
 import { YardArena } from './yardArena';
 
 const ARENAS: Readonly<Record<MinigameId, new (shared: Shared) => Arena>> = {
   eletroima: ShedArena,
   linha: YardArena,
+  triagem: FurnaceArena,
 };
 
 /** A tela 3D. Cada minijogo tem o próprio cenário, montado na primeira vez em que aparece. */
 export class GameView {
-  readonly camera = new THREE.PerspectiveCamera(34, 1, 0.3, 90);
+  readonly camera = new THREE.PerspectiveCamera(34, 1, 0.3, 130);
   onBeat: (beat: Beat) => void = () => {};
   private readonly renderer: THREE.WebGLRenderer;
   private readonly composer: EffectComposer;
@@ -32,6 +36,9 @@ export class GameView {
   private readonly shared: Shared;
   private readonly built = new Map<MinigameId, Arena>();
   private arena: Arena;
+  private wardrobe: Wardrobe | null = null;
+  /** Com o vestiário aberto, o jogo ao fundo não é desenhado. */
+  private dressing = false;
   private inMenu = true;
   private time = 0;
   private width = 1;
@@ -132,10 +139,38 @@ export class GameView {
     this.pacer?.rest();
   }
 
+  /** Abre o vestiário, ou troca a roupa de quem já está nele. */
+  dressUp(look: Look, badge: { color: string; number: number }): void {
+    this.wardrobe ??= new Wardrobe(this.shared);
+    if (!this.dressing) {
+      this.wardrobe.setQuality(this.quality);
+      this.wardrobe.snapCamera();
+      this.dressing = true;
+      this.scenePass.scene = this.wardrobe.scene;
+    }
+    this.wardrobe.dressUp(look, badge);
+  }
+
+  frameWardrobe(framing: Framing, aside: { x: number; y: number }): void {
+    this.wardrobe?.frame(framing, aside);
+  }
+
+  turnWardrobe(radians: number): void {
+    this.wardrobe?.turn(radians);
+  }
+
+  leaveWardrobe(): void {
+    if (!this.dressing) return;
+    this.dressing = false;
+    this.wardrobe?.leave();
+    this.scenePass.scene = this.arena.scene;
+    this.arena.snapCamera();
+  }
+
   private applyQuality(): void {
     const { quality, ratio, samples } = LADDER[this.rung]!;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, ratio));
-    for (const arena of this.built.values()) arena.setQuality(quality);
+    for (const arena of [...this.built.values(), ...(this.wardrobe ? [this.wardrobe] : [])]) arena.setQuality(quality);
     this.bloom.enabled = quality !== 'low';
     for (const target of [this.composer.renderTarget1, this.composer.renderTarget2]) {
       if (target.samples === samples) continue;
@@ -169,11 +204,13 @@ export class GameView {
   render(session: PlaySession, dt: number): void {
     this.resize();
     this.time += dt;
-    this.arena.update(session, dt);
+    const shown = this.dressing && this.wardrobe ? this.wardrobe : this.arena;
+    if (shown === this.wardrobe) shown.resize(this.height * this.renderer.getPixelRatio());
+    shown.update(session, dt);
     const u = this.grade.uniforms;
     u.time!.value = this.time % 10;
-    u.flash!.value = this.arena.flash * this.shared.calm;
-    u.danger!.value = this.arena.danger;
+    u.flash!.value = shown.flash * this.shared.calm;
+    u.danger!.value = shown.danger;
     if (this.quality === 'low') this.renderer.shadowMap.needsUpdate = ++this.frames % 2 === 0;
     this.composer.render(dt);
     if (!document.hidden && this.pacer?.frame(dt)) {

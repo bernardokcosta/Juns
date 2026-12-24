@@ -8,6 +8,7 @@ import { useT } from '../i18n';
 import { useHud } from '../store';
 import { CountPicker } from './CountPicker';
 import { GamePicker } from './GamePicker';
+import { WardrobeButton } from './Wardrobe';
 
 /** Código que veio no convite. Fica depois do #, que o navegador não manda para o servidor. */
 function invitedCode(): string {
@@ -35,16 +36,19 @@ export function Menu({ game }: { game: Game }) {
       <h1 className="logo">JUNS</h1>
       <p className="pitch">{t('pitch')}</p>
       <div className="plate menu-plate">
-        <label className="field">
-          <span>{t('yourName')}</span>
-          <input
-            value={name}
-            maxLength={NAME_LENGTH}
-            placeholder={t('nameHint')}
-            autoComplete="off"
-            onChange={(e) => rename(e.target.value)}
-          />
-        </label>
+        <div className="identity">
+          <label className="field">
+            <span>{t('yourName')}</span>
+            <input
+              value={name}
+              maxLength={NAME_LENGTH}
+              placeholder={t('nameHint')}
+              autoComplete="off"
+              onChange={(e) => rename(e.target.value)}
+            />
+          </label>
+          <WardrobeButton game={game} />
+        </div>
         {notice && (
           <p className="warning" role="alert">
             {t(notice)}

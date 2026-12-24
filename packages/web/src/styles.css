@@ -317,7 +317,7 @@ button {
   color: var(--soot);
   font-weight: 700;
 }
-.count:focus-within {
+.count:has(:focus-visible) {
   box-shadow: inset 0 0 0 3px var(--amber);
 }
 .small {
@@ -362,6 +362,172 @@ kbd {
   border: 1px solid #857d6c;
   border-bottom-width: 3px;
   border-radius: 3px;
+}
+
+/* Vestiário: a pessoa de um lado, as peças do outro. */
+.identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.wardrobe {
+  position: absolute;
+  inset: 0;
+}
+.wear-stage {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.wear-stage:active {
+  cursor: grabbing;
+}
+.wear-panel {
+  position: absolute;
+  inset-block: 20px;
+  inset-inline-end: 76px;
+  width: min(460px, 46vw);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 30px 24px 20px;
+}
+[dir='rtl'] .wear-panel {
+  inset-inline-end: 20px;
+}
+.wear-panel:focus {
+  outline: none;
+}
+.wear-panel h2 {
+  font: var(--heavy) 1.9rem / 1.1 var(--display);
+}
+.wear-tabs {
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.wear-tabs label {
+  padding: 6px 7px 7px;
+  font-size: 1.04rem;
+  white-space: nowrap;
+}
+.wear-tabs input,
+.wear-row input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.wear-rows {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.wear-row legend {
+  margin-bottom: 7px;
+  font-weight: 700;
+}
+.wear-row label {
+  position: relative;
+  cursor: pointer;
+}
+.wear-pictures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.wear-pictures.five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.wear-pictures label {
+  aspect-ratio: 1;
+  background-color: #15130f;
+  filter: brightness(0.82);
+}
+.wear-pictures label:hover,
+.wear-pictures label:has(:checked) {
+  filter: none;
+}
+.wear-colors {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+}
+.wear-colors label {
+  height: 32px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13);
+}
+/* Escolhido: moldura clara por dentro, com um fio escuro para aparecer em qualquer cor. */
+.wear-row label:has(:checked)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--bone);
+  box-shadow: inset 0 0 0 2px #0e0d0b;
+}
+.wear-row label:has(:focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--amber);
+}
+.wear-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.wear-actions .push {
+  padding-inline: 10px;
+}
+@media (max-width: 860px) and (orientation: portrait) {
+  .wear-panel,
+  [dir='rtl'] .wear-panel {
+    inset: 46% 0 0;
+    width: auto;
+    gap: 10px;
+    padding: 20px 14px max(12px, env(safe-area-inset-bottom));
+  }
+  .wear-panel h2 {
+    display: none;
+  }
+  .wear-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .wear-tabs label {
+    margin-bottom: 0;
+  }
+}
+@media (max-height: 520px) {
+  .wear-panel,
+  [dir='rtl'] .wear-panel {
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 52vw;
+    gap: 8px;
+    padding: 18px 16px 10px;
+  }
+  .wear-panel h2 {
+    display: none;
+  }
+  /* Os botões do canto ficam por cima do painel. */
+  .wear-tabs {
+    margin-inline-end: 104px;
+  }
+  [dir='rtl'] .wear-tabs {
+    margin-inline-end: 0;
+  }
+  .wear-pictures {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
 }
 
 /* Montar a partida e sala: minijogos de um lado, o resto do outro. */
@@ -439,11 +605,15 @@ kbd {
   color: var(--bone);
   border-color: var(--alarm);
 }
-.modes label:focus-within,
-.choices label:focus-within,
-.tick:focus-within {
+/* Só para quem anda pelo teclado, e por dentro: por fora, o botão vizinho cobre a linha. */
+.modes label:has(:focus-visible),
+.choices label:has(:focus-visible),
+.tick:has(:focus-visible) {
   outline: 3px solid var(--amber);
-  outline-offset: 2px;
+  outline-offset: -4px;
+}
+.choices label.on:has(:focus-visible) {
+  outline-color: var(--alarm);
 }
 /* Um minijogo grande e os outros em miniatura: com dez, tudo cabe sem rolar. */
 .feature {
@@ -626,11 +796,39 @@ kbd {
 .settings option {
   background: #0e0d0b;
 }
+.volume {
+  display: flex;
+  justify-content: space-between;
+}
+.volume b {
+  font-variant-numeric: tabular-nums;
+}
 .settings input[type='range'] {
+  --bar: linear-gradient(var(--alarm), var(--alarm)) left / var(--v) 8px no-repeat;
+  appearance: none;
+  height: 26px;
   padding: 0;
   border: 0;
-  background: none;
-  accent-color: var(--alarm);
+  background: var(--bar), linear-gradient(#0e0d0b, #0e0d0b) center / 100% 8px no-repeat;
+  cursor: pointer;
+}
+[dir='rtl'] .settings input[type='range'] {
+  --bar: linear-gradient(var(--alarm), var(--alarm)) right / var(--v) 8px no-repeat;
+}
+.settings input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 24px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--bone);
+}
+.settings input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 24px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--bone);
 }
 .choices {
   display: grid;
@@ -832,8 +1030,10 @@ kbd {
 }
 .order-word {
   --fit: calc(150vw / (var(--n) + 1));
+  /* Entre o placar e o nome do minijogo. */
+  --gap: max(1.9rem, calc((100vw - 520px) * 1.5 / (var(--n) + 1)));
   --pop: 1.75;
-  font: var(--heavy) min(clamp(3.4rem, 9.5vh, 6rem), var(--fit) / 1.75) / 0.95 var(--display);
+  font: var(--heavy) min(clamp(3.4rem, 9.5vh, 6rem), var(--fit) / 1.75, var(--gap)) / 0.95 var(--display);
   text-transform: uppercase;
   white-space: nowrap;
   animation: order-in 0.62s cubic-bezier(0.3, 0, 0.15, 1) backwards;
@@ -842,7 +1042,7 @@ kbd {
   color: #ff4a2c;
 }
 .order.quick .order-word {
-  font-size: min(clamp(2.6rem, 7vh, 4.4rem), var(--fit));
+  font-size: min(clamp(2.6rem, 7vh, 4.4rem), var(--fit), var(--gap));
   animation: order-swap 0.16s ease-out;
 }
 @keyframes order-swap {
@@ -1330,7 +1530,7 @@ kbd {
     font-size: 0.92rem;
   }
   .order {
-    top: calc(max(10px, env(safe-area-inset-top)) + 164px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 192px);
     width: 100%;
   }
   .order-word {

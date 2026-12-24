@@ -18,6 +18,12 @@ const LEVELS = {
   hit: 2.2,
   boom: 0.8,
   splat: 1.2,
+  door: 1.1,
+  hatch: 1.2,
+  trapdoor: 1.1,
+  ignite: 1.5,
+  wrong: 1.6,
+  roast: 1.1,
   beep: 5,
   siren: 0.9,
   reel: 3.6,
@@ -301,6 +307,48 @@ export class Sfx {
     this.tone('sine', 88, 28, 0.35, 0.9);
     this.hiss(300, 1.1, 0.3, 0.9, 0, 110);
     for (let i = 0; i < 6; i++) this.hiss(1100 + Math.random() * 900, 2.4, 0.03, 0.5, i * 0.03);
+  }
+  /** Porta de ferro arrombada com um chute. */
+  door(): void {
+    this.level = LEVELS.door;
+    this.tone('sine', 120, 34, 0.3, 1);
+    this.clank(112, 0.7, 0.5);
+    this.hiss(700, 0.7, 0.16, 0.8, 0, 220);
+    this.clank(156, 0.4, 0.22, 0.24);
+  }
+  /** Tampa do alçapão da torre. */
+  hatch(): void {
+    this.level = LEVELS.hatch;
+    this.hiss(1500, 2.2, 0.12, 0.25, 0, 700);
+    this.clank(210, 0.35, 0.5, 0.08);
+    this.tone('sine', 92, 44, 0.14, 0.7, 0.08);
+  }
+  /** Alçapão batendo. */
+  trapdoor(near: number): void {
+    this.level = LEVELS.trapdoor * near;
+    this.clank(190, 0.14, 0.3);
+    this.tone('sine', 105, 48, 0.1, 0.5);
+  }
+  /** A peça cai e o fogo sobe: tela estala, ferro tine. */
+  ignite(near: number, painting: boolean): void {
+    this.level = LEVELS.ignite * near;
+    this.hiss(260, 0.7, 0.42, 0.7, 0.05, 950);
+    if (painting) for (let i = 0; i < 5; i++) this.hiss(1900 + Math.random() * 1600, 3, 0.025, 0.45, 0.1 + i * 0.06 + Math.random() * 0.03);
+    else this.clank(840, 0.4, 0.3, 0.09);
+  }
+  /** Erro: zumbido grosso e a corrente recolhendo. */
+  wrong(): void {
+    this.level = LEVELS.wrong;
+    this.tone('sawtooth', 92, 84, 0.34, 0.5);
+    this.tone('square', 61, 56, 0.34, 0.3);
+    for (let i = 0; i < 4; i++) this.clank(480 + i * 70, 0.07, 0.16, 0.16 + i * 0.05);
+  }
+  /** Alguém dentro da fornalha. */
+  roast(): void {
+    this.level = LEVELS.roast;
+    this.tone('sine', 74, 26, 0.8, 0.9);
+    this.hiss(320, 0.5, 1.3, 1, 0, 1200);
+    for (let i = 0; i < 16; i++) this.hiss(1200 + Math.random() * 2400, 3, 0.03, 0.5, i * 0.07 + Math.random() * 0.04);
   }
   /** Bipe da coleira no fim do tempo. */
   beep(): void {

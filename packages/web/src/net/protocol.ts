@@ -14,10 +14,11 @@ import {
   type PlayerInput,
 } from '@juns/engine';
 import { readPlan, type MatchPlan } from '../game/plan';
+import { presetLook, readLook, type Look } from '../game/look';
 import { NAME_LENGTH } from '../game/roster';
 
 /** Muda quando versões diferentes do jogo deixam de se entender. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 6;
 
 export type RoomPhase = 'lobby' | 'play' | 'round' | 'final';
 
@@ -43,6 +44,8 @@ export interface SeatInfo {
   name: string;
   seat: number;
   bot: boolean;
+  /** Aparência, como em `packLook`. */
+  look: number[];
 }
 
 export type RejectReason = 'full' | 'version';
@@ -68,7 +71,12 @@ export type ToGuest =
   | { type: 'bye' };
 
 /** Convidado para anfitrião, com entrega garantida e em ordem. */
-export type ToHost = { type: 'hello'; version: number; token: string; name: string } | { type: 'ping' } | { type: 'bye' };
+export type ToHost =
+  /** Sem aparência própria, vale a do lugar na mesa. */
+  | { type: 'hello'; version: number; token: string; name: string; look: number[] | null }
+  | { type: 'look'; look: number[] }
+  | { type: 'ping' }
+  | { type: 'bye' };
 
 /** Canal rápido: pode perder pacotes, o próximo já traz tudo de novo. */
 export interface SnapshotPacket {
@@ -100,9 +108,10 @@ export function readToHost(raw: unknown): ToHost | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const m = raw as Record<string, unknown>;
   if (m.type === 'ping' || m.type === 'bye') return { type: m.type };
+  if (m.type === 'look') return readLook(m.look) && { type: 'look', look: m.look as number[] };
   if (m.type !== 'hello' || typeof m.version !== 'number') return null;
   if (typeof m.token !== 'string' || m.token.length < 8 || m.token.length > 64) return null;
-  return { type: 'hello', version: m.version, token: m.token, name: cleanName(m.name, '?') };
+  return { type: 'hello', version: m.version, token: m.token, name: cleanName(m.name, '?'), look: readLook(m.look) && (m.look as number[]) };
 }
 
 /** Quase sempre a pessoa segura a mesma direção: repetições vão como um número só. */
@@ -218,11 +227,12 @@ function readText(raw: unknown, max: number): string {
   return raw;
 }
 
-export function readSeats(raw: unknown): SeatInfo[] | null {
+export function readSeats(raw: unknown): (Omit<SeatInfo, 'look'> & { look: Look })[] | null {
   try {
     return readList(raw, 2, 6).map((v) => {
       const s = v as SeatInfo;
-      return { id: readText(s.id, 40), name: cleanName(s.name, '?'), seat: readInt(s.seat, 0, 5), bot: s.bot === true };
+      const seat = readInt(s.seat, 0, 5);
+      return { id: readText(s.id, 40), name: cleanName(s.name, '?'), seat, bot: s.bot === true, look: readLook(s.look) ?? presetLook(seat) };
     });
   } catch {
     return null;

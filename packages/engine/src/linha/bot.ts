@@ -64,11 +64,12 @@ const SPOTS: readonly Point[] = C.COVERS.flatMap((b) =>
 ).filter((p) => inField(p) && !exposed(p.x, p.z, C.LOW) && !exposed(p.x - 0.2, p.z, C.LOW) && !exposed(p.x + 0.2, p.z, C.LOW));
 
 const GOAL: number = C.GOAL_Z - 0.2;
+const WIDE = C.FIELD.halfX - 1;
 
 function pickSpot(state: LinhaState, index: number, me: LinhaPlayer, memory: LinhaBotMemory): void {
-  let best: Point = { x: Math.max(-6, Math.min(6, me.x)), z: GOAL };
+  let best: Point = { x: Math.max(-WIDE, Math.min(WIDE, me.x)), z: GOAL };
   // Da última fileira em diante, a torre já é o próximo destino.
-  let bestCost = me.z < -7.5 ? 6 - memory.nerve * 3 : me.z < -3 ? 15 : Infinity;
+  let bestCost = me.z < C.GOAL_Z + 9.5 ? 6 - memory.nerve * 3 : me.z < C.GOAL_Z + 14 ? 15 : Infinity;
   for (const s of SPOTS) {
     const ahead = me.z - s.z;
     if (ahead < 1.5 || ahead > 9.5) continue;
@@ -114,7 +115,7 @@ function runner(state: LinhaState, index: number, me: LinhaPlayer, memory: Linha
     const away = laser > 7 - memory.nerve * 3;
     // Reage à recarga com o atraso de uma pessoa.
     const noticed = memory.waited > 0.25;
-    if (noticed && ((calm && rand(memory) < 0.12) || (away && rand(memory) < 0.02 + memory.nerve * 0.02) || memory.waited > memory.patience * 2.6 || left < 9)) {
+    if (noticed && ((calm && rand(memory) < 0.12) || (away && rand(memory) < 0.02 + memory.nerve * 0.02) || memory.waited > memory.patience * 2.6 || left < 8 + (me.z - C.GOAL_Z) / C.RUN)) {
       memory.going = true;
     }
     return;
@@ -155,7 +156,7 @@ function shooter(state: LinhaState, me: LinhaPlayer, memory: LinhaBotMemory, inp
     let bestScore = -Infinity;
     state.players.forEach((p, i) => {
       if (i === self || !p.alive) return;
-      const score = (seen[i] ? 6 : 0) - p.z * 0.12 + (i === memory.target ? 1.6 : 0) + rand(memory) * 2.5;
+      const score = (seen[i] ? 6 : 0) - p.z * 0.08 + (i === memory.target ? 1.6 : 0) + rand(memory) * 2.5;
       if (score > bestScore) {
         best = i;
         bestScore = score;
@@ -168,8 +169,8 @@ function shooter(state: LinhaState, me: LinhaPlayer, memory: LinhaBotMemory, inp
     }
     const p = state.players[best];
     const speed = p ? Math.hypot(p.walkX, p.walkZ) : 0;
-    const far = p ? distance(p, C.EYE) / 40 : 0;
-    const spread = 0.16 + speed * 0.085 + far * 0.22;
+    const far = p ? distance(p, C.EYE) / 75 : 0;
+    const spread = 0.2 + speed * 0.095 + far * 0.3;
     memory.errX = randRange(memory, -spread, spread) + randRange(memory, -spread, spread);
     memory.errY = randRange(memory, -spread, spread) * 0.8;
   }

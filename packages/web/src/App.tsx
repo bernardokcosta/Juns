@@ -3,6 +3,7 @@ import { Hud } from './components/Hud';
 import { Lobby } from './components/Lobby';
 import { Menu, Setup } from './components/Menu';
 import { PauseScreen, ResultScreen } from './components/Screens';
+import { Wardrobe } from './components/Wardrobe';
 import { CornerButtons, SettingsPanel } from './components/Settings';
 import { Game } from './game/game';
 import { floorFont, t, useT } from './i18n';
@@ -16,6 +17,7 @@ export function App() {
   const paused = useHud((s) => s.paused);
   const error = useHud((s) => s.error);
   const settings = useHud((s) => s.settings);
+  const dressing = useHud((s) => s.dressing);
 
   useEffect(() => {
     if (!stage.current) return;
@@ -50,9 +52,10 @@ export function App() {
     <main className="app">
       <div className="stage" ref={stage} />
       {error && <p className="plate notice">{t(error)}</p>}
-      {game && screen === 'menu' && <Menu game={game} />}
+      {game && dressing && <Wardrobe game={game} />}
+      {game && !dressing && screen === 'menu' && <Menu game={game} />}
       {game && screen === 'setup' && <Setup game={game} />}
-      {game && screen === 'lobby' && <Lobby game={game} />}
+      {game && !dressing && screen === 'lobby' && <Lobby game={game} />}
       {game && (screen === 'play' || screen === 'round' || screen === 'final') && <Hud game={game} />}
       {game && (screen === 'round' || screen === 'final') && <ResultScreen game={game} />}
       {game && paused && (settings ? <div className="veil" /> : <PauseScreen game={game} />)}

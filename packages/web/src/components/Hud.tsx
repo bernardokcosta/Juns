@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { TRIAGEM } from '@juns/engine';
 import type { Game } from '../game/game';
 import { INFO } from '../game/minigames';
 import { t, useT } from '../i18n';
@@ -46,6 +47,8 @@ function Tags({ game, players, holderId }: { game: Game; players: HudPlayer[]; h
       refs.current.forEach((el, i) => {
         if (!el) return;
         g.view.labelAt(i, at);
+        // Na Triagem ninguém sai do lugar: nome de quem está fora do quadro só ocupa a tela.
+        if (g.session.minigame === 'triagem' && (at.x < 0 || at.x > width)) at.visible = false;
         el.style.opacity = at.visible ? '1' : '0';
         if (!at.visible) return;
         const w = el.offsetWidth;
@@ -137,11 +140,36 @@ function linhaOrder(s: HudState, you: HudPlayer | undefined): Order {
   return { word: t('oRun'), detail: s.news ?? (s.armed ? t('laserOn') : t('reloading', shooter)), tone: 'run', quick: true };
 }
 
+function triOrder(s: HudState, you: HudPlayer | undefined): Order {
+  const winner = s.players.find((p) => p.id === s.winnerId);
+  if (winner) return { word: winner.you ? t('oSurvived') : '', detail: winner.you ? t('thisTime') : t('survived', winner), tone: 'calm' };
+  if (!you) return { word: '', detail: s.news ?? t('joinNext'), tone: 'calm' };
+  if (!you.alive) return { word: t('oGone'), detail: s.news ?? '', tone: 'calm' };
+  if (s.phase === 'ready') return { word: t('oBurn'), detail: t('onlyArt'), tone: 'run' };
+  const detail = s.errors >= TRIAGEM.MAX_ERRORS - 1 ? t('lastChance') : (s.news ?? '');
+  switch (s.cue) {
+    case 'tool':
+    case 'art':
+      return { word: t('oWrong'), detail: t(s.cue === 'tool' ? 'wasTool' : 'wasArt'), tone: 'danger', quick: true };
+    // As duas primeiras peças ensinam a regra.
+    case 'burn':
+      return { word: t('oBurn'), detail: t('onlyArt'), tone: 'run', quick: true };
+    case 'let':
+      return { word: t('oLet'), detail: t('onlyArt'), tone: 'calm', quick: true };
+    case 'faster':
+      return { word: t('oFaster'), detail, tone: 'danger', quick: true };
+    default:
+      return { word: '', detail, tone: 'calm' };
+  }
+}
+
+const ORDERS = { eletroima: imaOrder, linha: linhaOrder, triagem: triOrder } as const;
+
 function orderOf(s: HudState): Order {
   if (s.room?.reconnecting) return { ...QUIET, detail: t('reconnecting') };
   if (s.unstable) return { ...QUIET, detail: t('unstable') };
   const you = s.players.find((p) => p.you);
-  return s.minigame === 'linha' ? linhaOrder(s, you) : imaOrder(s, you);
+  return ORDERS[s.minigame](s, you);
 }
 
 /** O que o botão faz agora, ou null quando não faz nada. */
@@ -150,6 +178,7 @@ function verbOf(s: HudState): string | null {
   if (!you?.alive) return null;
   if (s.minigame === 'eletroima') return s.phase !== 'chase' ? null : t(s.holderId === you.id ? 'grab' : 'shove');
   if (s.phase !== 'run' && s.phase !== 'ready') return null;
+  if (s.minigame === 'triagem') return t('burn');
   return t(s.scoped ? 'shoot' : 'dive');
 }
 
@@ -225,7 +254,7 @@ export function Hud({ game }: { game: Game }) {
           <kbd>{t(scoped ? 'click' : 'space')}</kbd> {verb}
         </p>
       )}
-      {touch && playing && verb && <TouchControls key={String(scoped)} game={game} label={verb} aim={scoped} />}
+      {touch && playing && verb && <TouchControls key={String(scoped)} game={game} label={verb} mode={scoped ? 'aim' : minigame === 'triagem' ? 'tap' : 'move'} />}
     </div>
   );
 }

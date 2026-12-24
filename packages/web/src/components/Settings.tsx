@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Game } from '../game/game';
 import { chooseLanguage, useLanguage, useT, type TextKey } from '../i18n';
 import { LANGUAGES, type LanguageChoice } from '../i18n/languages';
+import { aimFactor } from '../game/settings';
 import { useHud } from '../store';
 import { GRAPHICS, type Graphics } from '../three/quality';
 
@@ -10,7 +11,7 @@ const GRAPHICS_NAMES: Record<Graphics, TextKey> = { auto: 'automatic', low: 'low
 /** Som e ajustes, no canto de todas as telas. */
 export function CornerButtons({ game }: { game: Game }) {
   const t = useT();
-  const muted = useHud((s) => s.muted);
+  const muted = useHud((s) => s.muted || s.volume === 0);
   const open = useHud((s) => s.settings);
   const sound = t(muted ? 'soundOn' : 'soundOff');
   return (
@@ -43,7 +44,12 @@ export function SettingsPanel({ game }: { game: Game }) {
   const choice = useLanguage((s) => s.choice);
   const code = useLanguage((s) => s.code);
   const graphics = useHud((s) => s.graphics);
-  const volume = useHud((s) => s.volume);
+  // No mudo, o controle mostra o que se ouve: nada.
+  const volume = useHud((s) => (s.muted ? 0 : s.volume));
+  const touch = useHud((s) => s.touch);
+  const aimSpeed = useHud((s) => s.aimSpeed);
+  const speed = new Intl.NumberFormat(code, { maximumFractionDigits: 2 }).format(aimFactor(aimSpeed));
+  const percent = new Intl.NumberFormat(code, { style: 'percent' }).format(volume);
   // Fora do jogo os botões ficam em coluna, e o painel abre ao lado deles.
   const docked = useHud((s) => s.screen === 'menu' || s.screen === 'setup' || s.screen === 'lobby');
   const panel = useRef<HTMLElement>(null);
@@ -97,9 +103,38 @@ export function SettingsPanel({ game }: { game: Game }) {
       </fieldset>
       {graphics === 'auto' && <p className="small">{t('graphicsHint')}</p>}
       <label className="field">
-        <span>{t('volume')}</span>
-        <input type="range" min={0} max={100} value={Math.round(volume * 100)} onChange={(e) => game.setVolume(Number(e.target.value) / 100)} />
+        <span className="volume">
+          {t('volume')}
+          <b aria-hidden="true">{percent}</b>
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          aria-label={t('volume')}
+          aria-valuetext={percent}
+          style={{ '--v': `${volume * 100}%` } as React.CSSProperties}
+          value={Math.round(volume * 100)}
+          onChange={(e) => game.setVolume(Number(e.target.value) / 100)}
+        />
       </label>
+      {!touch && (
+        <label className="field">
+          <span className="volume">
+            {t('aimSpeed')}
+            <b aria-hidden="true">{speed}</b>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            aria-label={t('aimSpeed')}
+            style={{ '--v': `${aimSpeed * 100}%` } as React.CSSProperties}
+            value={Math.round(aimSpeed * 100)}
+            onChange={(e) => game.setAimSpeed(Number(e.target.value) / 100)}
+          />
+        </label>
+      )}
       <button className="push steel" onClick={() => game.openSettings(false)}>
         {t('close')}
       </button>
