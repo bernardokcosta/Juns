@@ -3,6 +3,8 @@
 Jogo de festa 3D com minijogos curtos, para os canais de voz do
 [Veyvox](https://github.com/bernardokcosta/veyvox) e também no navegador.
 
+**Jogar agora:** https://bernardokcosta.github.io/Juns/
+
 **Estado:** protótipo. Dá para jogar o primeiro minijogo contra bots ou com até 6 pessoas
 por código de sala. O plugin do Veyvox ainda não existe.
 
