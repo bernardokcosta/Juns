@@ -14,24 +14,12 @@ import type { Contestant } from './roster';
 
 export interface Pose {
   x: number;
-  y: number;
   z: number;
 }
 
-/** Onde estava cada coisa em um passo da simulação. */
-export interface Poses {
-  players: Pose[];
-  magnet: Pose;
-  scraps: Map<number, Pose>;
-}
-
-export function posesOf(state: EletroimaState): Poses {
-  const { players, magnet, scraps } = state;
-  return {
-    players: players.map((p) => ({ x: p.x, y: 0, z: p.z })),
-    magnet: { x: magnet.x, y: magnet.y, z: magnet.z },
-    scraps: new Map(scraps.map((s) => [s.id, { x: s.x, y: s.y, z: s.z }])),
-  };
+/** Onde estava cada pessoa em um passo da simulação. */
+export function posesOf(state: EletroimaState): Pose[] {
+  return state.players.map((p) => ({ x: p.x, z: p.z }));
 }
 
 /** O que o desenho, o som e o placar precisam saber, seja a partida local ou pela rede. */
@@ -40,11 +28,11 @@ export interface PlaySession {
   readonly match: MatchState;
   readonly state: EletroimaState;
   /** Posições do passo anterior, para o desenho ficar liso em qualquer taxa de quadros. */
-  readonly previous: Poses;
+  readonly previous: readonly Pose[];
   /** Fração do próximo passo já decorrida, de 0 a 1. */
   readonly alpha: number;
   /** Deslocamento somado ao desenho enquanto uma correção da rede desliza. */
-  readonly correction?: Poses;
+  readonly correction?: readonly Pose[];
   /** Rodada encerrada e pontos já somados em `match`. */
   readonly settled: boolean;
   /** `read` é chamado uma vez por passo, para nenhum toque de botão se perder. */
@@ -61,7 +49,7 @@ export interface SessionHooks {
 export class Session implements PlaySession {
   readonly match: MatchState;
   state!: EletroimaState;
-  previous!: Poses;
+  previous!: Pose[];
   alpha = 0;
   settled = false;
   private bots = new Map<string, ImaBotMemory>();

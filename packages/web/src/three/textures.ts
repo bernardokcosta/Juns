@@ -172,188 +172,6 @@ export function bareSteel(seed: number, size = 512): SurfaceMaps {
   };
 }
 
-/** Piso inteiro da plataforma, visto de cima. */
-export function deckSurface(size: number): SurfaceMaps {
-  const random = seeded(77);
-  const [c, g] = canvas(size);
-  const [rc, rg] = canvas(size);
-  const [bc, bg] = canvas(size);
-  const m = size / 2;
-  const R = m;
-  g.fillStyle = '#6f8782';
-  g.fillRect(0, 0, size, size);
-  rg.fillStyle = '#9a9a9a';
-  rg.fillRect(0, 0, size, size);
-  bg.fillStyle = '#808080';
-  bg.fillRect(0, 0, size, size);
-
-  // Chapas em anéis, cada uma com um tom um pouco diferente.
-  const rings = [0.24, 0.52, 0.8, 0.905];
-  const sectors = [6, 12, 18];
-  for (let ring = 0; ring < 3; ring++) {
-    const r0 = rings[ring]! * R;
-    const r1 = rings[ring + 1]! * R;
-    const n = sectors[ring]!;
-    for (let i = 0; i < n; i++) {
-      const a0 = (i / n) * Math.PI * 2 + ring * 0.13;
-      const a1 = a0 + (Math.PI * 2) / n;
-      const path = (ctx: CanvasRenderingContext2D) => {
-        ctx.beginPath();
-        ctx.arc(m, m, r1, a0, a1);
-        ctx.arc(m, m, r0, a1, a0, true);
-        ctx.closePath();
-      };
-      const tone = Math.floor(random() * 26) - 10;
-      path(g);
-      g.fillStyle = `rgb(${108 + tone},${133 + tone},${126 + tone})`;
-      g.fill();
-      path(rg);
-      const rough = 128 + Math.floor(random() * 60);
-      rg.fillStyle = `rgb(${rough},${rough},${rough})`;
-      rg.fill();
-      // Chapa xadrez em parte dos setores.
-      if (random() < 0.42) {
-        for (const [ctx, color] of [
-          [g, 'rgba(228,240,234,0.13)'],
-          [bg, '#c4c4c4'],
-        ] as const) {
-          ctx.save();
-          path(ctx);
-          ctx.clip();
-          ctx.strokeStyle = color;
-          ctx.lineWidth = size / 420;
-          ctx.lineCap = 'round';
-          const step = size / 62;
-          for (let y = 0; y < size; y += step) {
-            for (let x = 0; x < size; x += step) {
-              const flip = (Math.round(x / step) + Math.round(y / step)) % 2 ? 1 : -1;
-              ctx.beginPath();
-              ctx.moveTo(x - step * 0.24, y - step * 0.24 * flip);
-              ctx.lineTo(x + step * 0.24, y + step * 0.24 * flip);
-              ctx.stroke();
-            }
-          }
-          ctx.restore();
-        }
-      }
-      for (const [ctx, color, width] of [
-        [g, 'rgba(24,32,30,0.85)', size / 380],
-        [bg, '#1a1a1a', size / 300],
-      ] as const) {
-        path(ctx);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.stroke();
-      }
-      // Parafusos nos cantos.
-      for (const [r, a] of [
-        [r0 + R * 0.022, a0 + 0.05 / (ring + 1)],
-        [r1 - R * 0.022, a0 + 0.05 / (ring + 1)],
-        [r0 + R * 0.022, a1 - 0.05 / (ring + 1)],
-        [r1 - R * 0.022, a1 - 0.05 / (ring + 1)],
-      ] as const) {
-        const x = m + Math.cos(a) * r;
-        const y = m + Math.sin(a) * r;
-        g.fillStyle = '#3a4643';
-        g.beginPath();
-        g.arc(x, y, size / 270, 0, 7);
-        g.fill();
-        g.fillStyle = '#b9c6c1';
-        g.beginPath();
-        g.arc(x - size / 1600, y - size / 1600, size / 400, 0, 7);
-        g.fill();
-        bg.fillStyle = '#ededed';
-        bg.beginPath();
-        bg.arc(x, y, size / 300, 0, 7);
-        bg.fill();
-      }
-    }
-  }
-
-  // Centro: disco creme com o ímã estampado.
-  g.fillStyle = '#d9cdae';
-  g.beginPath();
-  g.arc(m, m, 0.235 * R, 0, 7);
-  g.fill();
-  g.lineWidth = size * 0.006;
-  g.strokeStyle = '#a93a27';
-  g.beginPath();
-  g.arc(m, m, 0.205 * R, 0, 7);
-  g.stroke();
-  g.save();
-  g.translate(m, m);
-  g.scale(R * 0.0021, R * 0.0021);
-  g.lineCap = 'butt';
-  g.lineWidth = 27;
-  g.strokeStyle = '#a93a27';
-  g.beginPath();
-  g.moveTo(-31, -46);
-  g.lineTo(-31, 8);
-  g.arc(0, 8, 31, Math.PI, 0, true);
-  g.lineTo(31, -46);
-  g.stroke();
-  g.strokeStyle = '#4e5a57';
-  g.beginPath();
-  g.moveTo(-31, -46);
-  g.lineTo(-31, -22);
-  g.moveTo(31, -46);
-  g.lineTo(31, -22);
-  g.stroke();
-  g.restore();
-
-  // Faixa de segurança na borda.
-  g.save();
-  g.beginPath();
-  g.arc(m, m, R * 1.01, 0, Math.PI * 2);
-  g.moveTo(m + 0.905 * R, m);
-  g.arc(m, m, 0.905 * R, 0, Math.PI * 2);
-  g.clip('evenodd');
-  g.fillStyle = '#e3a81c';
-  g.fillRect(0, 0, size, size);
-  g.fillStyle = '#2a2b28';
-  const stripes = 64;
-  for (let i = 0; i < stripes; i++) {
-    const a = (i / stripes) * Math.PI * 2;
-    const w = Math.PI / stripes;
-    g.beginPath();
-    g.moveTo(m + Math.cos(a) * R * 0.9, m + Math.sin(a) * R * 0.9);
-    g.lineTo(m + Math.cos(a + w) * R * 0.9, m + Math.sin(a + w) * R * 0.9);
-    g.lineTo(m + Math.cos(a + w * 2) * R * 1.01, m + Math.sin(a + w * 2) * R * 1.01);
-    g.lineTo(m + Math.cos(a + w) * R * 1.01, m + Math.sin(a + w) * R * 1.01);
-    g.fill();
-  }
-  g.restore();
-
-  // Desgaste por cima de tudo.
-  blotches(g, size, size, 46, 'rgba(66,44,26,0.3)', size * 0.02, size * 0.13, random);
-  blotches(g, size, size, 26, 'rgba(18,22,22,0.32)', size * 0.02, size * 0.09, random);
-  blotches(rg, size, size, 60, 'rgba(60,60,60,0.45)', size * 0.02, size * 0.1, random);
-  scratches(g, size, size, 520, '#c5cec9', size * 0.05, random);
-  scratches(g, size, size, 260, '#36413e', size * 0.07, random);
-  scratches(bg, size, size, 420, '#565656', size * 0.05, random);
-  return { map: toTexture(c, true), roughnessMap: toTexture(rc, false), bumpMap: toTexture(bc, false) };
-}
-
-export function dirtGround(size = 1024): THREE.CanvasTexture {
-  const random = seeded(5);
-  const [c, g] = canvas(size);
-  g.fillStyle = '#80664c';
-  g.fillRect(0, 0, size, size);
-  blotches(g, size, size, 90, 'rgba(66,49,35,0.35)', 40, 190, random);
-  blotches(g, size, size, 70, 'rgba(180,146,104,0.25)', 30, 150, random);
-  for (let i = 0; i < 2600; i++) {
-    const v = random();
-    g.fillStyle = v < 0.5 ? 'rgba(52,40,30,0.5)' : v < 0.9 ? 'rgba(190,164,128,0.45)' : 'rgba(150,150,150,0.7)';
-    const r = 0.6 + random() * random() * 4;
-    g.beginPath();
-    g.ellipse(random() * size, random() * size, r, r * 0.7, random() * 3, 0, 7);
-    g.fill();
-  }
-  const t = toTexture(c, true, true);
-  t.repeat.set(9, 9);
-  return t;
-}
-
 export function hazardStripes(): THREE.CanvasTexture {
   const [c, g] = canvas(128, 128);
   g.fillStyle = '#e9ad1d';
@@ -371,29 +189,6 @@ export function hazardStripes(): THREE.CanvasTexture {
   return toTexture(c, true, true);
 }
 
-/** Marca de teste de colisão: círculo em quadrantes. */
-export function crashMark(): THREE.CanvasTexture {
-  const [c, g] = canvas(128);
-  g.clearRect(0, 0, 128, 128);
-  g.fillStyle = '#f7d23c';
-  g.beginPath();
-  g.arc(64, 64, 62, 0, 7);
-  g.fill();
-  g.fillStyle = '#1e1f1d';
-  for (const a of [0, Math.PI]) {
-    g.beginPath();
-    g.moveTo(64, 64);
-    g.arc(64, 64, 62, a, a + Math.PI / 2);
-    g.fill();
-  }
-  g.lineWidth = 6;
-  g.strokeStyle = '#1e1f1d';
-  g.beginPath();
-  g.arc(64, 64, 59, 0, 7);
-  g.stroke();
-  return toTexture(c, true);
-}
-
 export function softDot(): THREE.CanvasTexture {
   const [c, g] = canvas(64);
   const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -402,5 +197,232 @@ export function softDot(): THREE.CanvasTexture {
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 64);
+  return toTexture(c, true);
+}
+
+/** Tamanho do piso desenhado, em metros. O centro da arena fica em (0, 0). */
+export const FLOOR = { width: 20, depth: 18, z: -1 } as const;
+
+/** Piso de concreto do galpão: manchas, trincas, poças e o aviso pintado no chão. */
+export function concreteFloor(pixelsPerMeter: number, halfX: number, halfZ: number): SurfaceMaps {
+  const random = seeded(77);
+  const w = FLOOR.width * pixelsPerMeter;
+  const h = FLOOR.depth * pixelsPerMeter;
+  const m = pixelsPerMeter;
+  const [c, g] = canvas(w, h);
+  const [rc, rg] = canvas(w, h);
+  const [bc, bg] = canvas(w, h);
+  g.fillStyle = '#77746b';
+  g.fillRect(0, 0, w, h);
+  rg.fillStyle = '#c8c8c8';
+  rg.fillRect(0, 0, w, h);
+  bg.fillStyle = '#808080';
+  bg.fillRect(0, 0, w, h);
+  blotches(g, w, h, 90, 'rgba(38,36,32,0.42)', m * 0.4, m * 2.6, random);
+  blotches(g, w, h, 60, 'rgba(158,150,132,0.28)', m * 0.3, m * 1.6, random);
+  blotches(g, w, h, 34, 'rgba(94,58,32,0.35)', m * 0.2, m * 1.1, random);
+  // Grão do cimento.
+  for (let i = 0; i < 26000; i++) {
+    const v = random();
+    const x = random() * w;
+    const y = random() * h;
+    const r = 0.5 + random() * random() * m * 0.022;
+    g.fillStyle = v < 0.5 ? 'rgba(22,21,19,0.32)' : 'rgba(190,184,170,0.26)';
+    g.fillRect(x, y, r, r);
+    bg.fillStyle = v < 0.5 ? 'rgba(40,40,40,0.5)' : 'rgba(200,200,200,0.4)';
+    bg.fillRect(x, y, r, r);
+  }
+  const px = (x: number) => (x + FLOOR.width / 2) * m;
+  const pz = (z: number) => (z - FLOOR.z + FLOOR.depth / 2) * m;
+
+  // Juntas das placas.
+  for (const [ctx, color] of [[g, 'rgba(18,17,15,0.8)'], [bg, '#141414'], [rg, '#ededed']] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = m * 0.035;
+    for (let x = -8; x <= 8; x += 4) {
+      ctx.beginPath();
+      ctx.moveTo(px(x), 0);
+      ctx.lineTo(px(x), h);
+      ctx.stroke();
+    }
+    for (let z = -8; z <= 8; z += 4) {
+      ctx.beginPath();
+      ctx.moveTo(0, pz(z));
+      ctx.lineTo(w, pz(z));
+      ctx.stroke();
+    }
+  }
+  // Trincas.
+  for (let i = 0; i < 26; i++) {
+    let x = random() * w;
+    let y = random() * h;
+    let a = random() * 7;
+    const trail: [number, number][] = [[x, y]];
+    for (let n = 0; n < 6 + random() * 16; n++) {
+      a += (random() - 0.5) * 1.1;
+      x += Math.cos(a) * m * 0.16;
+      y += Math.sin(a) * m * 0.16;
+      trail.push([x, y]);
+    }
+    for (const [ctx, color] of [[g, 'rgba(15,14,12,0.85)'], [bg, '#0c0c0c']] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = m * (0.008 + random() * 0.014);
+      ctx.beginPath();
+      trail.forEach(([tx, ty], n) => (n ? ctx.lineTo(tx, ty) : ctx.moveTo(tx, ty)));
+      ctx.stroke();
+    }
+  }
+
+  // Tinta velha: contorno da área e o aviso. Desenhada à parte para poder descascar.
+  const [ic, ig] = canvas(w, h);
+  ig.strokeStyle = '#b98f2b';
+  ig.lineWidth = m * 0.16;
+  ig.strokeRect(px(-halfX), pz(-halfZ), halfX * 2 * m, halfZ * 2 * m);
+  ig.fillStyle = '#b9b3a0';
+  ig.textAlign = 'center';
+  ig.textBaseline = 'middle';
+  ig.font = `${m * 1.35}px "Saira Stencil One", "Arial Black", sans-serif`;
+  ig.fillText('NÃO', px(0), pz(-0.72));
+  ig.fillText('ENCOSTE', px(0), pz(0.72));
+  ig.globalCompositeOperation = 'destination-out';
+  blotches(ig, w, h, 260, 'rgba(0,0,0,0.85)', m * 0.05, m * 0.55, random);
+  scratches(ig, w, h, 500, '#000', m * 0.5, random);
+  for (let i = 0; i < 9000; i++) ig.fillRect(random() * w, random() * h, m * 0.03 * random(), m * 0.03 * random());
+  ig.globalCompositeOperation = 'source-over';
+  g.globalAlpha = 0.72;
+  g.drawImage(ic, 0, 0);
+  g.globalAlpha = 1;
+
+  // Marcas de arrasto do peso e poças de água e óleo.
+  scratches(g, w, h, 240, '#24221e', m * 1.4, random);
+  scratches(bg, w, h, 200, '#4c4c4c', m * 1.2, random);
+  for (let i = 0; i < 11; i++) {
+    const x = random() * w;
+    const y = random() * h;
+    const r = m * (0.35 + random() * 0.95);
+    for (let k = 0; k < 7; k++) {
+      const ox = x + (random() - 0.5) * r * 1.5;
+      const oy = y + (random() - 0.5) * r;
+      const rr = r * (0.4 + random() * 0.6);
+      for (const [ctx, color] of [[g, 'rgba(26,24,20,0.3)'], [rg, 'rgba(84,84,84,0.34)'], [bg, 'rgba(128,128,128,0.9)']] as const) {
+        const grad = ctx.createRadialGradient(ox, oy, rr * 0.2, ox, oy, rr);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
+        ctx.fillStyle = grad;
+        ctx.fillRect(ox - rr, oy - rr, rr * 2, rr * 2);
+      }
+    }
+  }
+  return { map: toTexture(c, true), roughnessMap: toTexture(rc, false), bumpMap: toTexture(bc, false) };
+}
+
+/** Parede de concreto encardida, com escorridos de ferrugem. */
+export function grimyWall(size = 1024): SurfaceMaps {
+  const random = seeded(19);
+  const [c, g] = canvas(size);
+  const [rc, rg] = canvas(size);
+  const [bc, bg] = canvas(size);
+  g.fillStyle = '#6d6a61';
+  g.fillRect(0, 0, size, size);
+  rg.fillStyle = '#d0d0d0';
+  rg.fillRect(0, 0, size, size);
+  bg.fillStyle = '#808080';
+  bg.fillRect(0, 0, size, size);
+  blotches(g, size, size, 70, 'rgba(30,29,26,0.4)', 50, 260, random);
+  blotches(g, size, size, 40, 'rgba(150,144,128,0.25)', 30, 170, random);
+  for (let i = 0; i < 70; i++) {
+    const x = random() * size;
+    const y = random() * size * 0.6;
+    const l = size * (0.1 + random() * 0.5);
+    const grad = g.createLinearGradient(0, y, 0, y + l);
+    grad.addColorStop(0, random() < 0.5 ? 'rgba(98,52,24,0.45)' : 'rgba(20,19,17,0.45)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(x, y, 2 + random() * 16, l);
+  }
+  // Marcas da fôrma de madeira.
+  for (let y = 0; y < size; y += size / 8) {
+    g.fillStyle = 'rgba(18,17,15,0.5)';
+    g.fillRect(0, y, size, 3);
+    bg.fillStyle = '#2a2a2a';
+    bg.fillRect(0, y, size, 4);
+    for (let x = size / 16; x < size; x += size / 4) {
+      bg.beginPath();
+      bg.arc(x, y + size / 16, 6, 0, 7);
+      bg.fill();
+      g.beginPath();
+      g.arc(x, y + size / 16, 5, 0, 7);
+      g.fill();
+    }
+  }
+  scratches(g, size, size, 160, '#33312c', 70, random);
+  scratches(bg, size, size, 160, '#4a4a4a', 90, random);
+  return { map: toTexture(c, true, true), roughnessMap: toTexture(rc, false, true), bumpMap: toTexture(bc, false, true) };
+}
+
+/** Trama de tecido grosso, só relevo. */
+export function weave(): THREE.CanvasTexture {
+  const random = seeded(8);
+  const [c, g] = canvas(256);
+  g.fillStyle = '#808080';
+  g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 4) {
+    for (let x = 0; x < 256; x += 4) {
+      const v = ((x + y) / 4) % 2 ? 105 : 150;
+      const n = Math.floor(v + (random() - 0.5) * 60);
+      g.fillStyle = `rgb(${n},${n},${n})`;
+      g.fillRect(x, y, 4, 4);
+    }
+  }
+  return toTexture(c, false, true);
+}
+
+/** Respingo de sangue: um borrão central, gotas em volta e fios. */
+export function splat(seed: number): THREE.CanvasTexture {
+  const random = seeded(seed);
+  const size = 256;
+  const [c, g] = canvas(size);
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#fff';
+  g.lineCap = 'round';
+  const dot = (x: number, y: number, r: number) => {
+    g.beginPath();
+    g.ellipse(x, y, r, r * (0.7 + random() * 0.5), random() * 3, 0, 7);
+    g.fill();
+  };
+  for (let i = 0; i < 16; i++) {
+    const a = random() * 7;
+    const d = random() * 30;
+    dot(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 12 + random() * 22);
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = random() * 7;
+    const d = 45 + random() * 70;
+    const x = 128 + Math.cos(a) * d;
+    const y = 128 + Math.sin(a) * d;
+    dot(x, y, 1.5 + random() * random() * 11);
+    if (random() < 0.5) {
+      g.lineWidth = 1.5 + random() * 4;
+      g.beginPath();
+      g.moveTo(128 + Math.cos(a) * 28, 128 + Math.sin(a) * 28);
+      g.lineTo(x, y);
+      g.stroke();
+    }
+  }
+  return toTexture(c, false);
+}
+
+/** Número pintado nas costas do macacão. */
+export function backNumber(n: number): THREE.CanvasTexture {
+  const random = seeded(n + 40);
+  const [c, g] = canvas(256, 205);
+  g.fillStyle = '#d8d2c0';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '178px "Saira Stencil One", "Arial Black", sans-serif';
+  g.fillText(String(n).padStart(2, '0'), 128, 108);
+  g.globalCompositeOperation = 'destination-out';
+  blotches(g, 256, 205, 40, 'rgba(0,0,0,0.6)', 4, 34, random);
+  scratches(g, 256, 205, 40, '#000', 50, random);
   return toTexture(c, true);
 }

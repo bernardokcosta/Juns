@@ -273,8 +273,8 @@ export class HostRoom {
     const session = this.session!;
     // Quem só assiste também manda entradas: consumir mantém a conta de atraso dele certa.
     for (const m of this.members) if (m.link && !(m.id in inputs)) m.queue.take();
-    // Fases e mira o convidado calcula sozinho.
-    const news = events.filter((e) => e.type !== 'phase' && e.type !== 'target' && e.type !== 'lock');
+    // As fases o convidado calcula sozinho.
+    const news = events.filter((e) => e.type !== 'phase');
     if (news.length > 0) this.broadcast({ type: 'events', round: this.round, events: news });
     if (++this.steps % SNAPSHOT_EVERY !== 0 && !session.state.done) return;
     const state = eletroima.pack(session.state);

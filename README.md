@@ -21,21 +21,20 @@ pnpm --filter @juns/engine balance   # simula centenas de rodadas só com bots
 
 ## Eletroímã (2 a 6 jogadores)
 
-O ímã puxa quem tem mais metal. O último vivo vence a rodada. A partida tem 3 rodadas, ou 5 quando são só dois jogadores.
+Uma pessoa está acorrentada a um peso de ferro. **Quando o ímã ligar, ela morre. Encoste em outra para passar
+o peso.** O último vivo vence a rodada. A partida tem 3 rodadas, ou 5 quando são só dois jogadores.
 
-- **Sucata:** pegue do chão e arremesse. Gruda em quem levar, até 6 peças. Metal deixa mais lento e é
-  puxado com mais força. A peça na mão também conta.
-- **Empurrão:** joga o rival longe, solta ele do poste e passa uma peça sua para ele.
-- **Mira:** por 2 segundos o ímã segue quem tem mais metal e troca de alvo se isso mudar. No meio
-  segundo final ele trava.
-- **Postes:** sempre um a menos que os vivos. Segurar gasta fôlego, e mais rápido com metal.
-- **Quem aguenta o puxão** perde todo o metal. A cada ciclo o ímã fica mais forte.
+- **Ninguém sabe a hora certa.** A luz falha, o zumbido sobe e o coração acelera conforme ela chega perto.
+- **Com o peso:** você corre mais que os outros. O bote alcança quem está um pouco além do braço.
+- **Sem o peso:** o bote empurra. Serve para se livrar de quem persegue ou jogar alguém em cima dele.
+- **Quem acabou de passar** não pode receber de volta na hora.
+
+Contém violência e sangue.
 
 | | Teclado e mouse | Controle | Toque |
 |---|---|---|---|
-| Andar | WASD ou setas | Alavanca esquerda | Lado esquerdo da tela |
-| Pegar, arremessar, empurrar | Espaço ou clique (mira no cursor) | A ou X | Botão vermelho |
-| Segurar no poste | Shift ou botão direito | B, RB ou RT | Botão amarelo |
+| Correr | WASD ou setas | Alavanca esquerda | Lado esquerdo da tela |
+| Dar o bote | Espaço ou clique (mira no cursor) | A ou X | Botão vermelho |
 
 ## Jogar com amigos
 
@@ -61,7 +60,7 @@ packages/engine/  regras puras e determinísticas, bots e pontuação (@juns/eng
 packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
   src/game/         sessão, controles e sons
   src/net/          salas, previsão de movimento e transporte WebRTC
-  src/three/        cenário, bonecos, ímã, efeitos e câmera
+  src/three/        cenário, pessoas, corrente, ímã, efeitos e câmera
   src/components/   menu, sala e telas
 ```
 

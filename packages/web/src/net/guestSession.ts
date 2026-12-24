@@ -10,7 +10,7 @@ import {
   type PlayerInput,
 } from '@juns/engine';
 import type { Contestant } from '../game/roster';
-import { posesOf, type PlaySession, type Pose, type Poses } from '../game/session';
+import { posesOf, type PlaySession, type Pose } from '../game/session';
 import { MAX_INPUTS_PER_PACKET, writeInputs, type SnapshotPacket } from './protocol';
 
 /** Sem notícias do anfitrião, a previsão para depois deste tanto de passos. */
@@ -18,9 +18,9 @@ const MAX_AHEAD = 45;
 const SEND_EVERY = 2;
 /** Acima disto (em metros) a correção vai direto, sem deslizar. */
 const SNAP_DISTANCE = 3;
-const PHASE_ORDER = ['intro', 'scavenge', 'aim', 'pull', 'dump'] as const;
-/** Ações suas que tocam na hora, sem esperar a resposta do anfitrião. */
-const OWN_NOW = new Set<EletroimaEvent['type']>(['pickup', 'throw', 'whiff', 'grab']);
+const PHASE_ORDER = ['intro', 'pick', 'chase', 'strike', 'over'] as const;
+/** O próprio bote aparece na hora, sem esperar a resposta do anfitrião. */
+const isOwnNow = (e: EletroimaEvent, you: number) => e.type === 'lunge' && e.player === you;
 
 interface Truth {
   alive: boolean[];
@@ -35,7 +35,7 @@ interface Truth {
  */
 export class GuestSession implements PlaySession {
   state: EletroimaState;
-  previous: Poses;
+  previous: Pose[];
   alpha = 0;
   settled = false;
   /** Segundos sem receber retrato. */
@@ -50,7 +50,7 @@ export class GuestSession implements PlaySession {
   private truth: Truth;
   private others: Record<string, PlayerInput> = {};
   private inbox: EletroimaEvent[] = [];
-  private shift: Poses;
+  private shift: Pose[];
   private phaseMark = 0;
 
   constructor(
@@ -71,29 +71,29 @@ export class GuestSession implements PlaySession {
     this.shift = this.noShift();
   }
 
-  private noShift(): Poses {
-    return { players: this.ids.map(() => ({ x: 0, y: 0, z: 0 })), magnet: { x: 0, y: 0, z: 0 }, scraps: new Map() };
+  private noShift(): Pose[] {
+    return this.ids.map(() => ({ x: 0, z: 0 }));
   }
 
   private truthOf(state: EletroimaState): Truth {
     return { alive: state.players.map((p) => p.alive), winner: state.winner, done: state.done };
   }
 
-  /** Um passo previsto. Mortes e vitória só valem quando o anfitrião confirma. */
+  /** Um passo previsto. Troca de dono, mortes e vitória só valem quando o anfitrião confirma. */
   private predict(input: PlayerInput): EletroimaEvent[] {
-    const inputs = this.you ? { ...this.others, [this.you.id]: input } : this.others;
-    const events = eletroima.step(this.state, inputs);
     const { state, truth } = this;
+    const inputs = this.you ? { ...this.others, [this.you.id]: input } : this.others;
+    const { holder } = state;
+    const events = eletroima.step(state, inputs);
+    if (events.some((e) => e.type === 'pass')) state.holder = holder;
     state.players.forEach((p, i) => {
       if (!truth.alive[i] || p.alive) return;
       p.alive = true;
       p.place = 0;
     });
-    state.magnet.caught = state.magnet.caught.filter((i) => !truth.alive[i]);
     if (truth.winner < 0 && state.winner >= 0) {
       state.players[state.winner]!.place = 0;
       state.winner = -1;
-      state.overFor = 0;
     }
     if (!truth.done) state.done = false;
     return events;
@@ -102,8 +102,7 @@ export class GuestSession implements PlaySession {
   receiveEvents(events: readonly EletroimaEvent[]): void {
     const you = this.you ? this.roster.indexOf(this.you) : -1;
     for (const e of events) {
-      if (OWN_NOW.has(e.type) && 'player' in e && e.player === you) continue;
-      this.inbox.push(e);
+      if (!isOwnNow(e, you)) this.inbox.push(e);
     }
   }
 
@@ -132,48 +131,28 @@ export class GuestSession implements PlaySession {
     this.shift = shown ? this.shiftFrom(shown) : this.noShift();
   }
 
-  private lerp(a: Pose | undefined, b: Pose): Pose {
-    if (!a) return b;
-    const k = this.alpha;
-    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
-  }
-
   /** Posição sem a correção que ainda está deslizando. */
-  private raw(): Poses {
-    const now = posesOf(this.state);
-    return {
-      players: now.players.map((p, i) => this.lerp(this.previous.players[i], p)),
-      magnet: this.lerp(this.previous.magnet, now.magnet),
-      scraps: new Map([...now.scraps].map(([id, p]) => [id, this.lerp(this.previous.scraps.get(id), p)])),
-    };
+  private raw(): Pose[] {
+    const k = this.alpha;
+    return posesOf(this.state).map((p, i) => {
+      const a = this.previous[i] ?? p;
+      return { x: a.x + (p.x - a.x) * k, z: a.z + (p.z - a.z) * k };
+    });
   }
 
-  private shown(): Poses {
-    const raw = this.raw();
-    const add = (p: Pose, s: Pose | undefined): Pose => (s ? { x: p.x + s.x, y: p.y + s.y, z: p.z + s.z } : p);
-    return {
-      players: raw.players.map((p, i) => add(p, this.shift.players[i])),
-      magnet: add(raw.magnet, this.shift.magnet),
-      scraps: new Map([...raw.scraps].map(([id, p]) => [id, add(p, this.shift.scraps.get(id))])),
-    };
+  private shown(): Pose[] {
+    return this.raw().map((p, i) => ({ x: p.x + this.shift[i]!.x, z: p.z + this.shift[i]!.z }));
   }
 
-  private shiftFrom(shown: Poses): Poses {
-    const raw = this.raw();
-    const gap = (from: Pose | undefined, to: Pose): Pose => {
-      if (!from) return { x: 0, y: 0, z: 0 };
-      const s = { x: from.x - to.x, y: from.y - to.y, z: from.z - to.z };
-      return Math.hypot(s.x, s.y, s.z) > SNAP_DISTANCE ? { x: 0, y: 0, z: 0 } : s;
-    };
-    return {
-      players: raw.players.map((p, i) => gap(shown.players[i], p)),
-      magnet: gap(shown.magnet, raw.magnet),
-      scraps: new Map([...raw.scraps].map(([id, p]) => [id, gap(shown.scraps.get(id), p)])),
-    };
+  private shiftFrom(shown: readonly Pose[]): Pose[] {
+    return this.raw().map((p, i) => {
+      const s = { x: shown[i]!.x - p.x, z: shown[i]!.z - p.z };
+      return Math.hypot(s.x, s.z) > SNAP_DISTANCE ? { x: 0, z: 0 } : s;
+    });
   }
 
   /** Correções ainda por deslizar, somadas pelo desenho. */
-  get correction(): Poses {
+  get correction(): readonly Pose[] {
     return this.shift;
   }
 
@@ -188,9 +167,8 @@ export class GuestSession implements PlaySession {
     this.inbox = [];
     this.quiet += dt;
     const fade = Math.exp(-dt * 12);
-    for (const s of [...this.shift.players, this.shift.magnet, ...this.shift.scraps.values()]) {
+    for (const s of this.shift) {
       s.x *= fade;
-      s.y *= fade;
       s.z *= fade;
     }
     if (this.settled) {
@@ -215,7 +193,7 @@ export class GuestSession implements PlaySession {
       this.previous = posesOf(this.state);
       const you = this.you ? this.roster.indexOf(this.you) : -1;
       for (const e of this.predict(input)) {
-        if (OWN_NOW.has(e.type) && 'player' in e && e.player === you) out.push(e);
+        if (isOwnNow(e, you)) out.push(e);
       }
       this.markPhase(out);
     }
@@ -225,7 +203,7 @@ export class GuestSession implements PlaySession {
 
   /** A correção pode pular ou repetir o passo da troca de fase; assim cada uma soa uma vez. */
   private markPhase(out: EletroimaEvent[]): void {
-    const { phase, cycle } = this.state.magnet;
+    const { phase, cycle } = this.state;
     const mark = cycle * PHASE_ORDER.length + PHASE_ORDER.indexOf(phase);
     if (mark <= this.phaseMark) return;
     this.phaseMark = mark;

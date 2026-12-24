@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bareSteel, crashMark, hazardStripes, wornPaint } from './textures';
+import { bareSteel, grimyWall, hazardStripes, weave, wornPaint } from './textures';
 
 interface ScrapPart {
   geometry: THREE.BufferGeometry;
@@ -12,30 +12,49 @@ export class Kit {
   readonly paint = wornPaint(11);
   readonly steelMaps = bareSteel(23);
   readonly hazard = hazardStripes();
-  readonly mark = crashMark();
+  readonly wallMaps = grimyWall();
+  readonly weave = weave();
   readonly steel: THREE.MeshStandardMaterial;
   readonly darkSteel: THREE.MeshStandardMaterial;
   readonly rubber: THREE.MeshStandardMaterial;
   readonly hazardMaterial: THREE.MeshStandardMaterial;
+  /** Sucata com poucos triângulos, para os montes do cenário. */
   readonly scrap: ScrapPart[];
-  /** Versão com poucos triângulos, para os montes do cenário. */
-  readonly scrapFar: ScrapPart[];
+  readonly leather: THREE.MeshStandardMaterial;
+  readonly burlap: THREE.MeshStandardMaterial;
+  readonly rope: THREE.MeshStandardMaterial;
+  readonly bandage: THREE.MeshStandardMaterial;
+  readonly glass = new THREE.MeshStandardMaterial({ color: 0x0c120f, roughness: 0.08, metalness: 0.7 });
+  readonly black = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 });
+  readonly driedBlood = new THREE.MeshStandardMaterial({ color: 0x3a0806, roughness: 0.7 });
+  readonly flesh = new THREE.MeshStandardMaterial({ color: 0x3c0806, roughness: 0.45 });
+  private readonly skins = [0xa8765a, 0x6f4a35, 0xc39a7e, 0x8a5f47, 0x4e3427, 0xb58468].map(
+    (color) => new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.62 }),
+  );
   private readonly painted = new Map<string, THREE.MeshStandardMaterial>();
 
   constructor() {
     this.steel = new THREE.MeshStandardMaterial({
       ...this.steelMaps,
-      color: 0xc3c8c6,
+      color: 0x8f918c,
       metalness: 0.85,
       roughness: 0.85,
       bumpScale: 0.6,
     });
     this.darkSteel = this.steel.clone();
-    this.darkSteel.color.set(0x5b6462);
-    this.rubber = new THREE.MeshStandardMaterial({ color: 0x232523, roughness: 0.82 });
-    this.hazardMaterial = new THREE.MeshStandardMaterial({ map: this.hazard, roughness: 0.6, metalness: 0.2 });
-    this.scrap = this.buildScrap(1);
-    this.scrapFar = this.buildScrap(0.4);
+    this.darkSteel.color.set(0x3b3c39);
+    this.rubber = new THREE.MeshStandardMaterial({ color: 0x191918, roughness: 0.78 });
+    const cloth = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 1, bumpMap: this.weave, bumpScale: 1.6 });
+    this.leather = new THREE.MeshStandardMaterial({ color: 0x2a211b, roughness: 0.7 });
+    this.burlap = cloth(0x7d6a4b);
+    this.rope = cloth(0x54452f);
+    this.bandage = cloth(0x9c9484);
+    this.hazardMaterial = new THREE.MeshStandardMaterial({ map: this.hazard, color: 0x9a9384, roughness: 0.75, metalness: 0.2 });
+    this.scrap = this.buildScrap(0.4);
+  }
+
+  skinOf(seat: number): THREE.MeshStandardMaterial {
+    return this.skins[seat % this.skins.length]!;
   }
 
   paintOf(color: THREE.ColorRepresentation, roughness = 0.9, metalness = 0.25): THREE.MeshStandardMaterial {
@@ -129,20 +148,12 @@ export class Kit {
 
     return [
       { geometry: gear, material: this.steel },
-      { geometry: can, material: this.paintOf(0xcf5a36, 0.6, 0.5) },
-      { geometry: pipe, material: this.paintOf(0xb98a4a, 0.55, 0.8) },
+      { geometry: can, material: this.paintOf(0x6e3a26, 0.8, 0.5) },
+      { geometry: pipe, material: this.paintOf(0x6b5536, 0.7, 0.7) },
       { geometry: hub, material: this.steel },
       { geometry: nut, material: this.darkSteel },
-      { geometry: spring, material: this.paintOf(0x4f9187, 0.6, 0.5) },
+      { geometry: spring, material: this.paintOf(0x3d4a45, 0.8, 0.5) },
     ];
-  }
-
-  scrapMesh(kind: number): THREE.Mesh {
-    const { geometry, material } = this.scrap[kind % this.scrap.length]!;
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
   }
 }
 

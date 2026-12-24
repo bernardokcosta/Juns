@@ -34,7 +34,7 @@ export function Lobby({ game }: { game: Game }) {
             <h2>Sala</h2>
             <p className="code">{room.code}</p>
           </div>
-          <button className="push green" onClick={() => void copy()}>
+          <button className="push steel" onClick={() => void copy()}>
             {copied === 'yes' ? 'Convite copiado' : 'Copiar convite'}
           </button>
         </div>

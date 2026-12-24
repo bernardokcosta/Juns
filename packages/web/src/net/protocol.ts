@@ -10,7 +10,7 @@ import {
 import { NAME_LENGTH } from '../game/roster';
 
 /** Muda quando versões diferentes do jogo deixam de se entender. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export type RoomPhase = 'lobby' | 'play' | 'round' | 'final';
 
@@ -137,27 +137,17 @@ export function cleanCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 }
 
-const SOLO_EVENTS = new Set(['pickup', 'throw', 'whiff', 'grab', 'slip', 'caught', 'win', 'strip']);
+const SOLO_EVENTS = ['chosen', 'lunge', 'caught', 'win'] as const;
 
 /** O desenho usa os índices direto, então um evento fora do esperado é descartado. */
 export function readEvent(raw: unknown, players: number): EletroimaEvent | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const e = raw as Record<string, unknown>;
   const who = (v: unknown) => readInt(v, 0, players - 1);
-  const at = (v: unknown) => {
-    if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('posição');
-    return v;
-  };
   try {
-    if (e.type === 'stick') {
-      return { type: 'stick', player: who(e.player), by: readInt(e.by, -1, players - 1), x: at(e.x), y: at(e.y), z: at(e.z) };
-    }
-    if (e.type === 'shove') return { type: 'shove', player: who(e.player), target: who(e.target), passed: e.passed === true };
-    if (e.type === 'land') return { type: 'land', x: at(e.x), z: at(e.z) };
-    if (e.type === 'release') return { type: 'release', players: readList(e.players, 0, players).map(who) };
-    if (typeof e.type === 'string' && SOLO_EVENTS.has(e.type)) {
-      return { ...(e as object), type: e.type, player: who(e.player) } as EletroimaEvent;
-    }
+    if (e.type === 'pass' || e.type === 'shove') return { type: e.type, player: who(e.player), target: who(e.target) };
+    const solo = SOLO_EVENTS.find((type) => type === e.type);
+    if (solo) return { type: solo, player: who(e.player) };
   } catch {
     // Cai no null abaixo.
   }

@@ -8,9 +8,9 @@ export interface Contestant {
   bot: boolean;
 }
 
-export const COLORS = ['#e04a32', '#2f86d6', '#f3b61f', '#43a860', '#9157cf', '#ef7fa9'];
+export const COLORS = ['#a8402c', '#3f6f96', '#b98a2e', '#4f7d4a', '#77558f', '#a39a86'];
 export const NAME_LENGTH = 14;
-const BOT_NAMES = ['Biela', 'Arruela', 'Ferrugem', 'Rebimboca', 'Parafuso', 'Manivela', 'Porca', 'Solda'];
+const BOT_NAMES = ['Açougue', 'Caveira', 'Ferrugem', 'Navalha', 'Prego', 'Bigorna', 'Fuligem', 'Marreta'];
 
 /** Cada lugar tem cor e chapéu próprios. */
 export function contestant(id: string, name: string, seat: number, bot: boolean, you: boolean): Contestant {

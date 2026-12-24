@@ -12,10 +12,8 @@ export interface PlayerInput {
   moveZ: number;
   /** Direção da mira em radianos, ou null para usar a direção do corpo. */
   aim: number | null;
-  /** Botão de ação: pegar, arremessar ou empurrar. Vale a borda de subida. */
+  /** O único botão. Vale a borda de subida. */
   action: boolean;
-  /** Botão de segurar. Vale enquanto apertado. */
-  hold: boolean;
 }
 
 export const IDLE_INPUT: Readonly<PlayerInput> = {
@@ -23,7 +21,6 @@ export const IDLE_INPUT: Readonly<PlayerInput> = {
   moveZ: 0,
   aim: null,
   action: false,
-  hold: false,
 };
 
 export type InputMap = Readonly<Record<string, PlayerInput | undefined>>;

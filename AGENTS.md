@@ -7,8 +7,10 @@ Comandos e estrutura: `README.md`.
   sorteio usa `state.rng`, e o tempo entra como `SIM_DT`. O estado é JSON puro, porque vai viajar pela rede.
 - **Minijogo novo** implementa `Minigame` (`src/types.ts`) em uma pasta própria da engine.
 - **Bots devolvem o mesmo `PlayerInput` de uma pessoa.** Nada de atalho nas regras.
-- **Mudou número de equilíbrio? Rode `balance`.** Alvo atual: mediana de cerca de 40 a 65 s por
-  rodada com 3 a 6 bots.
+- **Mudou número de equilíbrio? Rode `balance`.** Alvo atual: mediana de 25 s por rodada com 2 bots, 40 com 3,
+  55 com 4 e 85 com 6. Ninguém deve morrer sem o peso ter trocado de mãos ao menos uma vez.
+- **Tom: 16+, sombrio e pesado, nada de brinquedo.** O que fazer tem de estar claro nos primeiros segundos, sem
+  ler instruções: uma regra por minijogo, poucas ações e a ordem do momento em letras enormes.
 - **Rede:** o anfitrião decide tudo; o convidado roda a mesma engine alguns passos à frente e se corrige a
   cada retrato (`src/net/guestSession.ts`). Mortes e vitória só aparecem depois de confirmadas.
   - Todo minijogo precisa de `pack`/`unpack` curtos, e `unpack` valida tudo: os dados vêm de outra pessoa.

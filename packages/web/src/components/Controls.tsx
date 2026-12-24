@@ -3,11 +3,9 @@ export function Controls({ touch }: { touch: boolean }) {
     return (
       <dl className="controls">
         <dt>Lado esquerdo</dt>
-        <dd>Andar</dd>
+        <dd>Correr</dd>
         <dt>Botão vermelho</dt>
-        <dd>Pegar, arremessar ou empurrar</dd>
-        <dt>Botão amarelo</dt>
-        <dd>Segurar no poste</dd>
+        <dd>Dar o bote: agarra com o peso, empurra sem ele</dd>
       </dl>
     );
   }
@@ -19,15 +17,11 @@ export function Controls({ touch }: { touch: boolean }) {
         <kbd>S</kbd>
         <kbd>D</kbd>
       </dt>
-      <dd>Andar</dd>
+      <dd>Correr</dd>
       <dt>
         <kbd>Espaço</kbd> ou clique
       </dt>
-      <dd>Pegar, arremessar ou empurrar</dd>
-      <dt>
-        <kbd>Shift</kbd> ou botão direito
-      </dt>
-      <dd>Segurar no poste (mantenha apertado)</dd>
+      <dd>Dar o bote: agarra com o peso, empurra sem ele</dd>
     </dl>
   );
 }

@@ -1,16 +1,13 @@
 import {
+  dread,
   IDLE_INPUT,
   isMatchOver,
-  metalOf,
-  GRAB_RANGE,
-  PICKUP_RANGE,
   pointsForPlace,
   roundsFor,
-  SHOVE_RANGE,
   standings,
   type EletroimaEvent,
 } from '@juns/engine';
-import { useHud, type ActionHint, type HudPlayer } from '../store';
+import { useHud, type HudPlayer } from '../store';
 import { GuestRoom, type GuestEnd } from '../net/guest';
 import type { GuestSession } from '../net/guestSession';
 import { HostRoom, type RoomListener } from '../net/host';
@@ -57,8 +54,6 @@ export class Game {
   private raf = 0;
   private last = 0;
   private hudIn = 0;
-  private beepIn = 0;
-  private counted = 0;
   private nextDemoIn = 0;
 
   constructor(host: HTMLElement) {
@@ -73,8 +68,9 @@ export class Game {
       if (useHud.getState().touch) useHud.setState({ touch: false });
     };
     this.input.onPause = () => this.togglePause();
-    this.view.onChew = () => this.audible(() => this.sfx.chew());
-    this.view.onBurst = () => this.audible(() => this.sfx.boing());
+    this.view.onBeat = (beat) => {
+      if (!this.view.menu) this.sfx[beat]();
+    };
     document.addEventListener('visibilitychange', this.onHidden);
     this.session = this.demo();
     useHud.setState({ screen: 'menu', touch: window.matchMedia('(pointer: coarse)').matches });
@@ -84,10 +80,6 @@ export class Game {
 
   get youIndex(): number {
     return this.session.roster.findIndex((c) => c.you);
-  }
-
-  private audible(play: () => void): void {
-    if (!this.view.menu) play();
   }
 
   private readonly onHidden = (): void => {
@@ -222,7 +214,7 @@ export class Game {
     const { screen } = useHud.getState();
     if (info.phase === 'lobby') {
       if (screen === 'lobby') return;
-      this.sfx.setHum(0);
+      this.sfx.quiet();
       if (!this.view.menu) this.session = this.demo();
       useHud.setState({ screen: 'lobby', paused: false });
     }
@@ -233,14 +225,11 @@ export class Game {
     this.view.snapCamera();
     this.view.reset(this.session);
     this.input.clear();
-    this.counted = 0;
-    this.beepIn = 0;
     useHud.setState({
       screen: 'play',
       paused: false,
       winnerId: null,
-      targetId: null,
-      hint: null,
+      holderId: null,
       unstable: false,
       round: this.session.match.finished + 1,
       totalRounds: this.session.match.totalRounds,
@@ -252,7 +241,7 @@ export class Game {
   toMenu(): void {
     this.leaveRoom();
     this.sfx.click();
-    this.sfx.setHum(0);
+    this.sfx.quiet();
     this.session = this.demo();
     useHud.setState({ screen: 'menu', paused: false, notice: null });
   }
@@ -261,7 +250,7 @@ export class Game {
     const { screen, paused } = useHud.getState();
     if (screen !== 'play') return;
     this.input.clear();
-    this.sfx.setHum(0);
+    this.sfx.quiet();
     useHud.setState({ paused: !paused });
   }
 
@@ -322,56 +311,24 @@ export class Game {
 
   private playSounds(events: readonly EletroimaEvent[], dt: number): void {
     const { state } = this.session;
-    const { magnet } = state;
     const s = this.sfx;
+    const you = this.youIndex;
     for (const e of events) {
-      if (e.type === 'phase' && e.phase === 'pull') s.magnetOn();
-      else if (e.type === 'phase' && e.phase === 'dump') s.magnetOff();
-      else if (e.type === 'phase' && e.phase === 'scavenge' && state.tick < 200) s.count(true);
-      else if (e.type === 'pickup') s.pickup();
-      else if (e.type === 'throw') s.throw();
-      else if (e.type === 'stick') s.stick();
-      else if (e.type === 'land') s.land();
+      if (e.type === 'phase' && e.phase === 'pick') s.draw();
+      else if (e.type === 'chosen') s.lock(e.player === you);
+      else if (e.type === 'pass') s.lock(e.target === you);
+      else if (e.type === 'lunge') s.lunge();
       else if (e.type === 'shove') s.shove();
-      else if (e.type === 'whiff') s.whiff();
-      else if (e.type === 'grab') s.grab();
-      else if (e.type === 'slip') s.slip();
-      else if (e.type === 'strip') s.strip();
-      else if (e.type === 'caught') s.caught();
-      else if (e.type === 'win') s.win();
+      else if (e.type === 'caught') s.power();
+      else if (e.type === 'win') s.survive();
     }
-    if (magnet.phase === 'intro') {
-      const step = Math.floor(magnet.t);
-      if (step >= this.counted && step < 3) {
-        this.counted = step + 1;
-        s.count(false);
-      }
-    }
-    if (magnet.phase === 'aim') {
-      this.beepIn -= dt;
-      if (this.beepIn <= 0) {
-        s.beep(magnet.locked);
-        this.beepIn = magnet.locked ? 0.09 : 0.3 - 0.1 * (magnet.t / magnet.duration);
-      }
-    } else this.beepIn = 0;
-    s.setHum(magnet.phase === 'pull' ? 1 : magnet.phase === 'aim' ? 0.22 : 0, magnet.phase === 'pull' ? 1.15 : 0.8);
-  }
-
-  private hintFor(index: number): { hint: ActionHint; nearPost: boolean } {
-    const { state } = this.session;
-    const p = state.players[index];
-    if (!p?.alive || state.magnet.phase === 'intro' || state.winner >= 0) return { hint: null, nearPost: false };
-    const nearPost =
-      p.post >= 0 || state.posts.some((q) => q.up && Math.hypot(q.x - p.x, q.z - p.z) < GRAB_RANGE + 0.3);
-    if (p.post >= 0) return { hint: null, nearPost };
-    if (p.carry >= 0) return { hint: 'throw', nearPost };
-    if (state.players.some((q, i) => i !== index && q.alive && Math.hypot(q.x - p.x, q.z - p.z) < SHOVE_RANGE)) {
-      return { hint: 'shove', nearPost };
-    }
-    if (state.scraps.some((s) => s.mode === 'floor' && Math.hypot(s.x - p.x, s.z - p.z) < PICKUP_RANGE)) {
-      return { hint: 'pickup', nearPost };
-    }
-    return { hint: null, nearPost };
+    const chasing = state.phase === 'chase';
+    s.ambience(dt, {
+      dread: dread(state),
+      chain: this.view.chainNoise,
+      // O coração só dispara para quem está com o peso.
+      heart: chasing && state.holder === you ? 1 : chasing && state.players[you]?.alive ? 0.35 : 0,
+    });
   }
 
   private publish(): void {
@@ -387,23 +344,18 @@ export class Game {
         color: c.color,
         you: c.you,
         alive: p.alive,
-        metal: metalOf(p),
         points: m.points,
         gained: session.settled ? pointsForPlace(m.lastPlace, state.players.length) : 0,
         place: table.indexOf(m) + 1,
       };
     });
-    const { magnet } = state;
-    const you = this.youIndex;
+    const holder = state.phase === 'chase' || state.phase === 'strike' ? state.holder : -1;
     useHud.setState({
       players,
-      phase: magnet.phase,
-      locked: magnet.locked,
-      targetId: magnet.phase === 'aim' ? (session.roster[magnet.target]?.id ?? null) : null,
+      phase: state.phase,
+      holderId: session.roster[holder]?.id ?? null,
       winnerId: session.roster[state.winner]?.id ?? null,
       unstable: this.room?.role === 'guest' && !session.settled && (session as GuestSession).quiet > 0.7,
-      holding: (state.players[you]?.post ?? -1) >= 0,
-      ...this.hintFor(you),
     });
   }
 

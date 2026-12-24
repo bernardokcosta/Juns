@@ -3,7 +3,7 @@ import type { Game } from '../game/game';
 
 const REACH = 52;
 
-export function TouchControls({ game, label, holdLit }: { game: Game; label: string; holdLit: boolean }) {
+export function TouchControls({ game, label }: { game: Game; label: string }) {
   const pointer = useRef<number | null>(null);
   const [base, setBase] = useState<{ x: number; y: number } | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -26,9 +26,6 @@ export function TouchControls({ game, label, holdLit }: { game: Game; label: str
     pointer.current = null;
     setBase(null);
     game.input.stick.x = game.input.stick.z = 0;
-  };
-  const hold = (on: boolean) => () => {
-    game.input.touchHold = on;
   };
 
   return (
@@ -54,17 +51,6 @@ export function TouchControls({ game, label, holdLit }: { game: Game; label: str
           </div>
         )}
       </div>
-      <button
-        className={holdLit ? 'pad pad-hold lit' : 'pad pad-hold'}
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          hold(true)();
-        }}
-        onPointerUp={hold(false)}
-        onPointerCancel={hold(false)}
-      >
-        Segurar
-      </button>
       <button className="pad pad-act" onPointerDown={() => game.input.press()}>
         {label}
       </button>

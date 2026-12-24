@@ -19,7 +19,7 @@ const walker = (phase: number) => {
   return (): PlayerInput => {
     step++;
     const a = phase + Math.floor(step / 40) * 1.9;
-    return { moveX: Math.sin(a), moveZ: Math.cos(a), aim: null, action: step % 23 === 0, hold: step % 300 > 220 };
+    return { moveX: Math.sin(a), moveZ: Math.cos(a), aim: null, action: step % 23 === 0 };
   };
 };
 
@@ -167,9 +167,11 @@ describe('partida pela rede', () => {
     // Média de poucos centímetros: o próprio boneco quase nunca é corrigido.
     expect(sum / samples).toBeLessThan(options === GOOD ? 0.12 : 0.35);
     // O canal rápido precisa caber no limite de um pacote de rede comum, com folga.
-    expect(t.net.fastBytes).toBeLessThan(2000);
+    expect(t.net.fastBytes).toBeLessThan(1200);
     // Mortes e vitória chegam ao convidado exatamente uma vez.
     const count = (room: object, type: string) => t.events.get(room)!.filter((e) => e.type === type).length;
+    expect(count(bia, 'pass')).toBe(count(t.host, 'pass'));
+    expect(count(bia, 'pass')).toBeGreaterThan(5);
     expect(count(bia, 'caught')).toBe(count(t.host, 'caught'));
     expect(count(bia, 'win')).toBe(count(t.host, 'win'));
     expect(early).toBe(0);

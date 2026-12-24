@@ -23,7 +23,7 @@ describe('pacote do eletroímã', () => {
       if (JSON.stringify(eletroima.pack(copy)) !== text) throw new Error(`mudou no passo ${state.tick}`);
     }
     expect(worst).toBeLessThan(0.001);
-    expect(largest).toBeLessThan(1900);
+    expect(largest).toBeLessThan(900);
   });
 
   it('recusa pacotes quebrados', () => {
@@ -32,19 +32,22 @@ describe('pacote do eletroímã', () => {
     expect(() => eletroima.unpack(good, ['a', 'b'])).toThrow();
     expect(() => eletroima.unpack(null, ids)).toThrow();
     const swap = (at: number, value: unknown) => good.map((v, i) => (i === at ? value : v));
-    expect(() => eletroima.unpack(swap(7, [99]), ids)).toThrow();
+    expect(() => eletroima.unpack(swap(3, 99), ids)).toThrow();
     expect(() => eletroima.unpack(swap(4, null), ids)).toThrow();
+    // Perseguição sem ninguém com o peso quebraria a engine.
+    expect(() => eletroima.unpack(swap(3, 2), ids)).toThrow();
   });
 });
 
 describe('entrada', () => {
   it('ida e volta', () => {
-    const input = { moveX: -0.71, moveZ: 0.5, aim: -3.14, action: true, hold: true };
+    const input = { moveX: -0.71, moveZ: 0.5, aim: -3.14, action: true };
     expect(unpackInput(JSON.parse(JSON.stringify(packInput(input))))).toEqual(input);
     expect(unpackInput(packInput({ ...input, aim: null, action: false }))).toMatchObject({ aim: null, action: false });
   });
   it('recusa valores fora do limite', () => {
     expect(() => unpackInput([500, 0, null, 0])).toThrow();
+    expect(() => unpackInput([0, 0, null, 2])).toThrow();
     expect(() => unpackInput([0, Number.NaN, null, 0])).toThrow();
     expect(() => unpackInput([0, 0, null])).toThrow();
     expect(() => unpackInput('x')).toThrow();

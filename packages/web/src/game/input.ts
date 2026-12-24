@@ -10,14 +10,12 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyD: [1, 0],
   ArrowRight: [1, 0],
 };
-const HOLD_KEYS = new Set(['ShiftLeft', 'ShiftRight', 'KeyK']);
 const ACTION_KEYS = new Set(['Space', 'KeyJ', 'KeyE']);
 
 /** Teclado, mouse, controle e toque, todos virando o mesmo PlayerInput. */
 export class InputHub {
   /** Preenchidos pelos controles de toque na tela. */
   readonly stick = { x: 0, z: 0 };
-  touchHold = false;
   onTouch: () => void = () => {};
   onKeyboard: () => void = () => {};
   onPause: () => void = () => {};
@@ -25,7 +23,6 @@ export class InputHub {
   aimAt: (clientX: number, clientY: number) => number | null = () => null;
 
   private readonly keys = new Set<string>();
-  private mouseHold = false;
   /** Toques de ação ainda não lidos pela simulação. */
   private presses: (number | null)[] = [];
   private released = true;
@@ -37,7 +34,6 @@ export class InputHub {
     window.addEventListener('keyup', this.keyup);
     window.addEventListener('blur', this.clear);
     surface.addEventListener('pointerdown', this.pointerdown);
-    window.addEventListener('pointerup', this.pointerup);
     surface.addEventListener('contextmenu', this.block);
   }
 
@@ -47,8 +43,6 @@ export class InputHub {
 
   readonly clear = (): void => {
     this.keys.clear();
-    this.mouseHold = false;
-    this.touchHold = false;
     this.presses = [];
     this.stick.x = this.stick.z = 0;
   };
@@ -58,7 +52,7 @@ export class InputHub {
   private readonly keydown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'Escape' && !e.repeat) this.onPause();
-    const known = e.code in MOVE_KEYS || HOLD_KEYS.has(e.code) || ACTION_KEYS.has(e.code);
+    const known = e.code in MOVE_KEYS || ACTION_KEYS.has(e.code);
     if (!known) return;
     // Nos menus, espaço e setas continuam navegando pelos botões.
     if (!(e.target instanceof HTMLButtonElement)) e.preventDefault();
@@ -77,25 +71,18 @@ export class InputHub {
       return;
     }
     if (e.button === 0) this.press(this.aimAt(e.clientX, e.clientY));
-    if (e.button === 2) this.mouseHold = true;
     this.onKeyboard();
-  };
-
-  private readonly pointerup = (e: PointerEvent): void => {
-    if (e.button === 2) this.mouseHold = false;
   };
 
   read(): PlayerInput {
     let x = this.stick.x;
     let z = this.stick.z;
-    let hold = this.touchHold || this.mouseHold;
     for (const key of this.keys) {
       const move = MOVE_KEYS[key];
       if (move) {
         x += move[0];
         z += move[1];
       }
-      if (HOLD_KEYS.has(key)) hold = true;
     }
     const pad = navigator.getGamepads?.().find((g) => g?.connected);
     if (pad) {
@@ -107,7 +94,6 @@ export class InputHub {
       const down = Boolean(pad.buttons[0]?.pressed || pad.buttons[2]?.pressed);
       if (down && !this.padAction) this.press();
       this.padAction = down;
-      if (pad.buttons[1]?.pressed || pad.buttons[7]?.pressed || pad.buttons[5]?.pressed) hold = true;
       const pause = Boolean(pad.buttons[9]?.pressed);
       if (pause && !this.padPause) this.onPause();
       this.padPause = pause;
@@ -125,7 +111,7 @@ export class InputHub {
       x /= length;
       z /= length;
     }
-    return { moveX: x, moveZ: z, aim, action, hold };
+    return { moveX: x, moveZ: z, aim, action };
   }
 
   dispose(): void {
@@ -133,7 +119,6 @@ export class InputHub {
     window.removeEventListener('keyup', this.keyup);
     window.removeEventListener('blur', this.clear);
     this.surface.removeEventListener('pointerdown', this.pointerdown);
-    window.removeEventListener('pointerup', this.pointerup);
     this.surface.removeEventListener('contextmenu', this.block);
   }
 }

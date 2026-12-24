@@ -16,16 +16,25 @@ export function App() {
   useEffect(() => {
     if (!stage.current) return;
     let created: Game | null = null;
-    try {
-      created = new Game(stage.current);
-      setGame(created);
-    } catch (cause) {
-      console.error(cause);
-      useHud.setState({
-        error: 'O navegador não conseguiu abrir o 3D. Ative a aceleração de hardware nas configurações dele e recarregue a página.',
-      });
-    }
-    return () => created?.dispose();
+    let gone = false;
+    const open = () => {
+      if (gone || !stage.current) return;
+      try {
+        created = new Game(stage.current);
+        setGame(created);
+      } catch (cause) {
+        console.error(cause);
+        useHud.setState({
+          error: 'O navegador não conseguiu abrir o 3D. Ative a aceleração de hardware nas configurações dele e recarregue a página.',
+        });
+      }
+    };
+    // Os avisos no chão e os números das roupas são desenhados com esta fonte.
+    void document.fonts.load('40px "Saira Stencil One"', 'NÃO 0').then(open, open);
+    return () => {
+      gone = true;
+      created?.dispose();
+    };
   }, []);
 
   // Só em desenvolvimento, para inspecionar a partida pelo console.

@@ -1,9 +1,8 @@
 import { create } from 'zustand';
-import type { MagnetPhase } from '@juns/engine';
+import type { ImaPhase } from '@juns/engine';
 import type { RoomInfo } from './net/protocol';
 
 export type Screen = 'loading' | 'menu' | 'lobby' | 'play' | 'round' | 'final';
-export type ActionHint = 'pickup' | 'throw' | 'shove' | null;
 
 export interface HudPlayer {
   id: string;
@@ -11,7 +10,6 @@ export interface HudPlayer {
   color: string;
   you: boolean;
   alive: boolean;
-  metal: number;
   points: number;
   gained: number;
   place: number;
@@ -29,15 +27,12 @@ export interface HudState {
   paused: boolean;
   error: string | null;
   players: HudPlayer[];
-  phase: MagnetPhase;
-  targetId: string | null;
-  locked: boolean;
+  phase: ImaPhase;
+  /** Quem está preso ao peso, ou a vítima enquanto o ímã a leva. */
+  holderId: string | null;
   winnerId: string | null;
   round: number;
   totalRounds: number;
-  hint: ActionHint;
-  nearPost: boolean;
-  holding: boolean;
   touch: boolean;
   muted: boolean;
   room: RoomView | null;
@@ -55,14 +50,10 @@ export const useHud = create<HudState>(() => ({
   error: null,
   players: [],
   phase: 'intro',
-  targetId: null,
-  locked: false,
+  holderId: null,
   winnerId: null,
   round: 1,
   totalRounds: 3,
-  hint: null,
-  nearPost: false,
-  holding: false,
   touch: false,
   muted: false,
   room: null,

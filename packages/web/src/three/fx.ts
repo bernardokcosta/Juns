@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA_RADIUS } from '@juns/engine';
+import { splat } from './textures';
 
 interface Particle {
   life: number;
@@ -181,59 +181,68 @@ export class Arcs {
   }
 }
 
-/** Marca no chão: amarela enquanto mira, vermelha ao travar, azul puxando. */
-export class FieldRing {
-  readonly mesh: THREE.Mesh;
-  private readonly material: THREE.ShaderMaterial;
-  private shown = 0;
+const UP = new THREE.Vector3(0, 0, 1);
+
+/** Manchas de sangue que ficam no chão e nas paredes até a partida acabar. */
+export class Stains {
+  readonly group = new THREE.Group();
+  private readonly meshes: THREE.InstancedMesh[];
+  private next = 0;
+  private readonly growing: { mesh: number; slot: number; at: THREE.Matrix4; size: number; t: number }[] = [];
+  private static readonly PER_KIND = 70;
 
   constructor() {
-    this.material = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      uniforms: {
-        time: { value: 0 },
-        alpha: { value: 0 },
-        pull: { value: 0 },
-        charge: { value: 0 },
-        tint: { value: new THREE.Color() },
-      },
-      vertexShader: `varying vec2 vP; varying vec3 vW; void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `
-        varying vec2 vP; varying vec3 vW; uniform float time, alpha, pull, charge; uniform vec3 tint;
-        void main(){
-          float r = length(vP); if (r > 1.0 || length(vW.xz) > ${(ARENA_RADIUS + 0.35).toFixed(2)}) discard;
-          float a = atan(vP.y, vP.x);
-          float edge = smoothstep(0.93, 0.945, r) * smoothstep(1.0, 0.985, r);
-          float dash = step(0.38, fract(a * 3.8197 + time * mix(0.6, -1.4, pull)));
-          float fill = 0.10 + 0.13 * smoothstep(0.2, 1.0, r);
-          float waves = smoothstep(0.72, 1.0, fract(r * 4.0 + time * 2.2)) * pull * (1.0 - r * 0.6);
-          float sweep = step(r, charge) * (1.0 - pull) * 0.16 + smoothstep(0.03, 0.0, abs(r - charge)) * (1.0 - pull) * 0.7;
-          float o = edge * dash + fill + waves * 0.55 + sweep;
-          gl_FragColor = vec4(tint * (1.0 + edge * 0.7 + waves * 0.8), clamp(o, 0.0, 1.0) * alpha);
-          #include <colorspace_fragment>
-        }`,
+    const plane = new THREE.PlaneGeometry(1, 1);
+    this.meshes = [3, 14, 29].map((seed, i) => {
+      const material = new THREE.MeshStandardMaterial({
+        alphaMap: splat(seed),
+        color: 0x330303,
+        roughness: 0.22,
+        metalness: 0.05,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2 - i,
+      });
+      const mesh = new THREE.InstancedMesh(plane, material, Stains.PER_KIND);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 1;
+      this.group.add(mesh);
+      return mesh;
     });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), this.material);
-    this.mesh.position.y = 0.035;
-    this.mesh.renderOrder = 1;
   }
 
-  update(dt: number, x: number, z: number, radius: number, state: 'off' | 'aim' | 'lock' | 'pull', charge: number): void {
-    const u = this.material.uniforms;
-    this.shown += ((state === 'off' ? 0 : 1) - this.shown) * Math.min(1, dt * 10);
-    u.time!.value += dt;
-    u.alpha!.value = this.shown;
-    if (state !== 'off') {
-      u.pull!.value = state === 'pull' ? 1 : 0;
-      u.charge!.value = charge;
-      (u.tint!.value as THREE.Color).setHex(state === 'aim' ? 0xffc72e : state === 'lock' ? 0xff4326 : 0x58c8ff);
+  add(at: THREE.Vector3, normal: THREE.Vector3, size: number, stretch = 1): void {
+    const mesh = this.next % this.meshes.length;
+    const slot = Math.floor(this.next / this.meshes.length) % Stains.PER_KIND;
+    this.next++;
+    const turn = new THREE.Quaternion().setFromUnitVectors(UP, normal);
+    turn.multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.random() * Math.PI * 2));
+    const matrix = new THREE.Matrix4().compose(at, turn, new THREE.Vector3(1, stretch, 1));
+    this.growing.push({ mesh, slot, at: matrix, size, t: 0 });
+    this.meshes[mesh]!.count = Math.max(this.meshes[mesh]!.count, slot + 1);
+    this.update(0);
+  }
+
+  update(dt: number): void {
+    const m = new THREE.Matrix4();
+    const scale = new THREE.Vector3();
+    for (let i = this.growing.length - 1; i >= 0; i--) {
+      const g = this.growing[i]!;
+      g.t = Math.min(1, g.t + dt * 2.6);
+      const k = g.size * (0.25 + 0.75 * (1 - (1 - g.t) ** 3));
+      const mesh = this.meshes[g.mesh]!;
+      mesh.setMatrixAt(g.slot, m.copy(g.at).scale(scale.set(k, k, 1)));
+      mesh.instanceMatrix.needsUpdate = true;
+      if (g.t >= 1) this.growing.splice(i, 1);
     }
-    this.mesh.visible = this.shown > 0.01;
-    this.mesh.position.x = x;
-    this.mesh.position.z = z;
-    this.mesh.scale.setScalar(radius);
+  }
+
+  clear(): void {
+    this.next = 0;
+    this.growing.length = 0;
+    for (const mesh of this.meshes) mesh.count = 0;
   }
 }

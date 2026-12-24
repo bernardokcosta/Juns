@@ -39,7 +39,9 @@ export function Menu({ game }: { game: Game }) {
       <h1 className="logo">JUNS</h1>
       <div className="plate menu-plate">
         <h2>Eletroímã</h2>
-        <p className="rule">O ímã puxa quem tem mais metal. Jogue sucata nos outros e segure firme no poste.</p>
+        <p className="rule">
+          Alguém está acorrentado a um peso de ferro. Quando o ímã ligar, essa pessoa morre. Encoste em outra para passar o peso.
+        </p>
         <label className="field">
           <span>Seu nome</span>
           <input
@@ -75,7 +77,7 @@ export function Menu({ game }: { game: Game }) {
               </button>
             </div>
             <button
-              className="push green"
+              className="push steel"
               type="button"
               disabled={joining}
               onClick={() => void game.createRoom(save('Anfitrião'), count)}
@@ -92,6 +94,7 @@ export function Menu({ game }: { game: Game }) {
           </div>
         </div>
         <Controls touch={touch} />
+        <p className="small">Contém violência e sangue.</p>
       </div>
     </section>
   );

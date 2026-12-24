@@ -3,55 +3,80 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import type { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import {
-  ARENA_RADIUS,
-  CRUSHER,
-  postHolder,
-  pullRadius,
-  type EletroimaEvent,
-} from '@juns/engine';
-import type { PlaySession, Pose } from '../game/session';
-import { Dummy } from './dummy';
-import { Arcs, FieldRing, Particles } from './fx';
+import { ARENA, CRUSHER, dread, type EletroimaEvent } from '@juns/engine';
+import type { PlaySession } from '../game/session';
+import { Arcs, Particles, Stains } from './fx';
+import { gradePass } from './grade';
 import { Kit } from './kit';
-import { MagnetView } from './magnet';
+import { MAGNET_REST_Y, MagnetView, type MagnetMode } from './magnet';
+import { Person, PERSON_SCALE } from './person';
+import { buildShed, Crusher, HOPPER_TOP, Lamps } from './shed';
 import { softDot } from './textures';
-import { buildPost, buildYard, Crane, Crusher, GROUND_Y, SUN_DIRECTION, type PostView } from './yard';
+import { BALL_RADIUS, Weight } from './weight';
 
 export type Quality = 'high' | 'low';
+/** Momentos da morte que têm som próprio. */
+export type Beat = 'slam' | 'yank' | 'drop' | 'grind';
 
-interface PlayerView {
-  dummy: Dummy;
+interface PersonView {
+  person: Person;
   shadow: THREE.Mesh;
-  stuck: THREE.Mesh[];
-  carried: THREE.Mesh | null;
-  carriedKind: number;
-  mode: 'alive' | 'caught' | 'falling' | 'gone';
-  t: number;
-  /** Há quanto tempo está fora sem ter sido levado pelo ímã na tela. */
+  mode: 'alive' | 'victim' | 'gone';
+  /** Há quanto tempo está fora sem a morte ter aparecido na tela. */
   missing: number;
-  from: THREE.Vector3;
-  seat: THREE.Vector3;
 }
 
-/** Entre dois passos da simulação, mais a correção da rede que ainda desliza. */
-function between(a: Pose, b: Pose, k: number, shift: Pose | undefined, out: Pose): Pose {
-  out.x = a.x + (b.x - a.x) * k + (shift?.x ?? 0);
-  out.y = a.y + (b.y - a.y) * k + (shift?.y ?? 0);
-  out.z = a.z + (b.z - a.z) * k + (shift?.z ?? 0);
-  return out;
+interface Victim {
+  index: number;
+  t: number;
+  from: THREE.Vector3;
+  yaw: number;
+  drops: number;
 }
 
 interface Debris {
   object: THREE.Object3D;
   velocity: THREE.Vector3;
   spin: THREE.Vector3;
-  life: number;
   radius: number;
+  rest: boolean;
 }
 
-/** Tira da cena e libera a memória de vídeo. Geometria compartilhada volta sozinha no próximo uso. */
+/** Roteiro da morte, em segundos depois de o ímã ligar. */
+const SLAM = 0.3;
+const YANK = 0.62;
+const CARRY = 0.95;
+const DROP = 1.75;
+const GRIND = 2.02;
+const GONE = 2.85;
+const PULL_Y = 4.4;
+
+const BLOOD = new THREE.Color(0.3, 0.008, 0.006);
+const SPARK = new THREE.Color(1, 0.62, 0.25);
+const ELECTRIC = new THREE.Color(0.55, 0.8, 1);
+const DUST = new THREE.Color(0.2, 0.19, 0.17);
+const FLOOR_UP = new THREE.Vector3(0, 1, 0);
+
+const ease = (t: number) => {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * (3 - 2 * k);
+};
+
+/** Pedaço irregular, para não virar bolinha. */
+function lumpGeometry(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.04 + Math.random() * 0.05, 2).scale(1, 0.6, 1.5);
+  const p = g.attributes.position!;
+  const s = Math.random() * 9;
+  for (let i = 0; i < p.count; i++) {
+    const k = 1 + 0.3 * Math.sin(p.getX(i) * 60 + s) * Math.cos(p.getZ(i) * 45 - s) + 0.18 * Math.sin(p.getY(i) * 110 + s);
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function release(object: THREE.Object3D): void {
   object.removeFromParent();
   object.traverse((o) => {
@@ -59,52 +84,51 @@ function release(object: THREE.Object3D): void {
   });
 }
 
-/** Um pouco maiores que a colisão, para lerem bem de longe. */
-const DUMMY_SCALE = 1.2;
-const ORANGE = new THREE.Color(1, 0.62, 0.2);
-const BLUE = new THREE.Color(0.35, 0.78, 1);
-const DUST = new THREE.Color(0.62, 0.5, 0.38);
-const GOLD = new THREE.Color(1, 0.8, 0.3);
-
 export class GameView {
-  readonly camera = new THREE.PerspectiveCamera(36, 1, 0.5, 320);
+  readonly camera = new THREE.PerspectiveCamera(34, 1, 0.3, 90);
   menu = true;
-  /** Eventos que nascem da animação, não da simulação. */
-  onChew: () => void = () => {};
-  onBurst: () => void = () => {};
+  onBeat: (beat: Beat) => void = () => {};
+  /** 0 a 1: quem está olhando corre perigo agora. */
+  danger = 0;
 
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly blobPlanes = new Map<number, THREE.PlaneGeometry>();
   private readonly scene = new THREE.Scene();
-  private readonly fog = new THREE.Fog(0xc99a6d, 34, 120);
   private readonly composer: EffectComposer;
   private readonly bloom: UnrealBloomPass;
+  private readonly grade: ShaderPass;
   private readonly kit = new Kit();
-  private readonly crane: Crane;
   private readonly crusher: Crusher;
+  private readonly lamps: Lamps;
   private readonly magnet: MagnetView;
-  private readonly ring = new FieldRing();
+  private readonly weight: Weight;
   private readonly sparks: Particles;
+  private readonly blood: Particles;
   private readonly dust: Particles;
   private readonly arcs = new Arcs(14);
+  private readonly stains = new Stains();
   private readonly youRing: THREE.Mesh;
-  private readonly targetArrow: THREE.Group;
   private readonly shadowMaterial: THREE.MeshBasicMaterial;
-  private readonly sun: THREE.DirectionalLight;
-  private players: PlayerView[] = [];
-  private posts: PostView[] = [];
-  private readonly scraps = new Map<number, { mesh: THREE.Mesh; shadow: THREE.Mesh; spin: number }>();
+  private readonly shadowPlane = new THREE.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2);
+  private people: PersonView[] = [];
   private debris: Debris[] = [];
+  private victim: Victim | null = null;
+  private wearer = -1;
   private time = 0;
   private shake = 0;
+  private flash = 0;
   private readonly look = new THREE.Vector3();
-  private readonly follow = new THREE.Vector3();
+  /** x e z do foco, e o quanto a câmera chega perto (1 = tudo à vista). */
+  private readonly follow = new THREE.Vector3(0, 1, 0);
+  private distance = 20;
+  private pitch = 0.75;
   private width = 1;
   private height = 1;
   private quality: Quality;
   private slowFrames = 0;
   private measured = -90;
-  private readonly magnetAt = new THREE.Vector3();
+  private freshMatch = '';
+  /** Quem pediu menos movimento ao sistema recebe tremor e clarão bem mais fracos. */
+  private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1;
 
   constructor(
     private readonly host: HTMLElement,
@@ -113,68 +137,54 @@ export class GameView {
     this.quality = quality;
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(this.renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.42;
+    this.scene.environmentIntensity = 0.13;
     pmrem.dispose();
-    this.scene.fog = this.fog;
+    this.scene.background = new THREE.Color(0x060706);
+    this.scene.fog = new THREE.FogExp2(0x0c0e0d, 0.012);
 
-    this.scene.add(new THREE.HemisphereLight(0x9db9cc, 0x6d4d33, 0.95));
-    this.sun = new THREE.DirectionalLight(0xffd2a0, 3.5);
-    this.sun.position.copy(SUN_DIRECTION).multiplyScalar(42);
-    this.sun.castShadow = true;
-    Object.assign(this.sun.shadow.camera, { left: -27, right: 27, top: 24, bottom: -24, near: 4, far: 90 });
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.035;
-    this.scene.add(this.sun);
-    const rim = new THREE.DirectionalLight(0x7fb4e6, 0.9);
-    rim.position.set(9, 9, -14);
-    this.scene.add(rim);
-
-    this.scene.add(buildYard(this.kit, quality === 'high' ? 2048 : 1024));
-    this.crane = new Crane(this.kit);
+    this.scene.add(buildShed(this.kit, quality === 'high' ? 100 : 56));
+    this.lamps = new Lamps(this.scene);
     this.crusher = new Crusher(this.kit);
-    this.scene.add(this.crane.root, this.crusher.root, this.ring.mesh, this.arcs.mesh);
     this.magnet = new MagnetView(this.kit, this.scene);
+    this.weight = new Weight(this.kit);
+    this.scene.add(this.crusher.root, this.weight.root, this.stains.group, this.arcs.mesh);
 
     const soft = softDot();
     this.sparks = new Particles(420, true, soft);
-    this.dust = new Particles(220, false, soft);
-    this.scene.add(this.dust.points, this.sparks.points);
+    this.blood = new Particles(520, false, soft);
+    this.dust = new Particles(200, false, soft);
+    this.scene.add(this.dust.points, this.blood.points, this.sparks.points);
     this.shadowMaterial = new THREE.MeshBasicMaterial({
       map: soft,
       color: 0x000000,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.6,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
+      polygonOffsetFactor: -6,
     });
-
     this.youRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.62, 0.72, 40).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }),
+      new THREE.RingGeometry(0.56, 0.63, 44).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xe8e2d0, transparent: true, opacity: 0.8, depthWrite: false, fog: false }),
     );
-    this.youRing.renderOrder = 2;
-    this.targetArrow = new THREE.Group();
-    const arrow = new THREE.Mesh(
-      new THREE.ConeGeometry(0.24, 0.42, 4).rotateX(Math.PI),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 1.7, 0.15) }),
-    );
-    this.targetArrow.add(arrow);
-    this.scene.add(this.youRing, this.targetArrow);
+    this.youRing.renderOrder = 3;
+    this.scene.add(this.youRing);
 
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.55, 1);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.6, 0.95);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.grade = gradePass();
+    this.composer.addPass(this.grade);
     this.applyQuality();
   }
 
@@ -182,13 +192,23 @@ export class GameView {
     return this.renderer.domElement;
   }
 
+  /** 0 a 1: velocidade com que a corrente raspa no chão. */
+  get chainNoise(): number {
+    return this.wearer >= 0 && !this.weight.stuckTo ? Math.min(1, this.weight.dragSpeed / 6) : 0;
+  }
+
   private applyQuality(): void {
     const high = this.quality === 'high';
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, high ? 1.75 : 1));
-    this.sun.shadow.mapSize.setScalar(high ? 2048 : 1024);
-    this.sun.shadow.map?.dispose();
-    this.sun.shadow.map = null;
+    const { shadow } = this.lamps.key;
+    shadow.mapSize.setScalar(high ? 2048 : 1024);
+    shadow.map?.dispose();
+    shadow.map = null;
     this.bloom.enabled = high;
+    for (const target of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      target.samples = high ? 4 : 2;
+      target.dispose();
+    }
     this.resize(true);
   }
 
@@ -203,74 +223,90 @@ export class GameView {
     this.composer.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    for (const p of [this.sparks, this.dust]) {
+    this.grade.uniforms.aspect!.value = this.camera.aspect;
+    for (const p of [this.sparks, this.blood, this.dust]) {
       p.setViewport(height * this.renderer.getPixelRatio(), this.camera.fov);
     }
+    this.fitCamera();
   }
 
-  /** Monta bonecos e postes de uma rodada nova. */
+  /** Em pé a tela não cabe a arena inteira: mostra um trecho e segue a pessoa. */
+  private get narrow(): boolean {
+    return this.camera.aspect < 1.15;
+  }
+
+  /** Menor distância que enquadra a área de jogo e a boca do triturador. */
+  private fitCamera(): void {
+    this.pitch = this.narrow ? 0.98 : 0.74;
+    const halfX = this.narrow ? 4.5 : ARENA.halfX + 0.25;
+    const frame: [number, number, number][] = [
+      [-halfX, 0, ARENA.halfZ + 0.2],
+      [halfX, 0, ARENA.halfZ + 0.2],
+      [-halfX, 1.9, -ARENA.halfZ],
+      [halfX, 1.9, -ARENA.halfZ],
+      [0, HOPPER_TOP, CRUSHER.z],
+    ];
+    const probe = this.camera.clone();
+    const v = new THREE.Vector3();
+    let low = 6;
+    let high = 70;
+    for (let n = 0; n < 24; n++) {
+      const d = (low + high) / 2;
+      this.place(probe, 0, 0, d, this.pitch);
+      probe.updateMatrixWorld(true);
+      const fits = frame.every(([x, y, z]) => {
+        v.set(x, y, z).project(probe);
+        return Math.abs(v.x) < 0.985 && v.y > -0.97 && v.y < 0.9;
+      });
+      if (fits) high = d;
+      else low = d;
+    }
+    this.distance = high;
+  }
+
+  private place(camera: THREE.PerspectiveCamera, x: number, z: number, distance: number, pitch: number): void {
+    camera.position.set(x, Math.sin(pitch) * distance + 0.3, z - 0.9 + Math.cos(pitch) * distance);
+    camera.lookAt(x, 0.3, z - 0.9);
+  }
+
+  /** Monta as pessoas de uma rodada nova. O sangue só é limpo quando a partida muda. */
   reset(session: PlaySession): void {
-    for (const p of this.players) {
-      release(p.dummy.root);
-      p.dummy.dispose();
+    for (const p of this.people) {
+      p.person.dispose();
       p.shadow.removeFromParent();
     }
-    for (const p of this.posts) release(p.root);
-    for (const s of this.scraps.values()) {
-      s.mesh.removeFromParent();
-      s.shadow.removeFromParent();
-    }
-    this.scraps.clear();
     for (const d of this.debris) release(d.object);
     this.debris = [];
-    this.magnet.load.clear();
-
-    this.players = session.roster.map((c) => {
-      const dummy = new Dummy(this.kit, c.color, c.hat);
-      dummy.root.scale.setScalar(DUMMY_SCALE);
-      this.scene.add(dummy.root);
-      return {
-        dummy,
-        shadow: this.blob(1.25),
-        stuck: [],
-        carried: null,
-        carriedKind: -1,
-        mode: 'alive',
-        t: 0,
-        missing: 0,
-        from: new THREE.Vector3(),
-        seat: new THREE.Vector3(),
-      };
-    });
-    this.posts = session.state.posts.map((p) => {
-      const view = buildPost(this.kit);
-      view.root.position.set(p.x, 0, p.z);
-      this.scene.add(view.root);
-      return view;
-    });
-  }
-
-  private blob(size: number): THREE.Mesh {
-    let plane = this.blobPlanes.get(size);
-    if (!plane) {
-      plane = new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2);
-      this.blobPlanes.set(size, plane);
+    this.victim = null;
+    this.wearer = -1;
+    this.weight.root.visible = false;
+    this.weight.stuckTo = null;
+    this.magnet.at.set(0, MAGNET_REST_Y, 0);
+    const match = session.roster.map((c) => c.id).join() + session.match.totalRounds;
+    if (session.match.finished === 0 || match !== this.freshMatch) {
+      this.stains.clear();
+      this.crusher.clean();
+      this.freshMatch = match;
     }
-    const mesh = new THREE.Mesh(plane, this.shadowMaterial);
-    mesh.position.y = 0.02;
-    this.scene.add(mesh);
-    return mesh;
+    this.people = session.roster.map((c) => {
+      const person = new Person(this.kit, c.color, c.hat);
+      this.scene.add(person.root);
+      const shadow = new THREE.Mesh(this.shadowPlane, this.shadowMaterial);
+      shadow.position.y = 0.012;
+      this.scene.add(shadow);
+      return { person, shadow, mode: 'alive', missing: 0 };
+    });
   }
 
-  private burst(x: number, y: number, z: number, count: number, color: THREE.Color, speed: number): void {
+  private burst(at: THREE.Vector3, count: number, color: THREE.Color, speed: number): void {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = speed * (0.3 + Math.random());
-      this.sparks.emit(x, y, z, [Math.sin(a) * v, Math.random() * v * 1.1, Math.cos(a) * v], {
-        life: 0.25 + Math.random() * 0.45,
-        size: 0.1 + Math.random() * 0.1,
+      this.sparks.emit(at.x, at.y, at.z, [Math.sin(a) * v, Math.random() * v, Math.cos(a) * v], {
+        life: 0.2 + Math.random() * 0.4,
+        size: 0.05 + Math.random() * 0.06,
         color,
-        gravity: 13,
+        gravity: 12,
         drag: 1,
       });
     }
@@ -280,89 +316,77 @@ export class GameView {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = spread * (0.4 + Math.random() * 0.8);
-      this.dust.emit(x, 0.12, z, [Math.sin(a) * v, 0.3 + Math.random() * 0.5, Math.cos(a) * v], {
-        life: 0.45 + Math.random() * 0.4,
+      this.dust.emit(x, 0.1, z, [Math.sin(a) * v, 0.2 + Math.random() * 0.5, Math.cos(a) * v], {
+        life: 0.5 + Math.random() * 0.5,
         size: 0.25,
-        grow: 0.7,
+        grow: 0.8,
         color: DUST,
-        alpha: 0.34,
+        alpha: 0.3,
         drag: 3.5,
       });
     }
   }
 
+  private spray(at: THREE.Vector3, count: number, push: [number, number, number], spread: number): void {
+    for (let i = 0; i < count; i++) {
+      const r = () => (Math.random() - 0.5) * 2 * spread;
+      this.blood.emit(at.x + r() * 0.12, at.y, at.z + r() * 0.12, [push[0] + r(), push[1] * (0.4 + Math.random() * 0.8) + r() * 0.3, push[2] + r()], {
+        life: 0.5 + Math.random() * 0.6,
+        size: 0.07 + Math.random() * 0.19,
+        color: BLOOD,
+        alpha: 0.95,
+        gravity: 12,
+        drag: 0.6,
+      });
+    }
+  }
+
+  private stainFloor(x: number, z: number, size: number): void {
+    this.stains.add(new THREE.Vector3(x, 0.006, z), FLOOR_UP, size);
+  }
+
   handle(events: readonly EletroimaEvent[], session: PlaySession): void {
     const { state } = session;
+    const chestOf = (i: number) => new THREE.Vector3(state.players[i]!.x, 1.35, state.players[i]!.z);
+    const isYou = (i: number) => session.roster[i]?.you ?? false;
     for (const e of events) {
+      const v = 'player' in e ? this.people[e.player] : undefined;
       switch (e.type) {
-        case 'phase':
-          if (e.phase === 'pull') {
-            this.shake = Math.max(this.shake, 0.5);
-            this.puff(state.magnet.x, state.magnet.z, 26, 6);
-          }
+        case 'chosen': {
+          const at = chestOf(e.player);
+          this.weight.place(at.x, 3.4, at.z);
+          this.wear(e.player);
+          v?.person.playHit();
+          this.burst(at, 14, SPARK, 2.5);
+          this.shake = Math.max(this.shake, isYou(e.player) ? 0.5 : 0.2);
           break;
-        case 'throw':
-          this.players[e.player]?.dummy.playThrow();
+        }
+        case 'lunge':
+          v?.person.playLunge();
+          this.puff(state.players[e.player]!.x, state.players[e.player]!.z, 4, 1.2);
           break;
-        case 'stick':
-          this.players[e.player]?.dummy.playHit();
-          this.burst(e.x, Math.max(0.7, e.y), e.z, 16, ORANGE, 4);
-          if (session.roster[e.player]?.you) this.shake = Math.max(this.shake, 0.28);
+        case 'pass': {
+          this.wear(e.target);
+          this.people[e.target]?.person.playHit();
+          this.burst(chestOf(e.target), 22, SPARK, 3);
+          this.shake = Math.max(this.shake, isYou(e.target) ? 0.55 : isYou(e.player) ? 0.3 : 0.12);
           break;
-        case 'land':
-          this.puff(e.x, e.z, 5, 1.6);
-          break;
+        }
         case 'shove': {
-          this.players[e.player]?.dummy.playShove();
-          this.players[e.target]?.dummy.playHit();
+          this.people[e.target]?.person.playHit();
           const q = state.players[e.target]!;
-          this.burst(q.x, 1, q.z, e.passed ? 18 : 8, e.passed ? ORANGE : GOLD, 3.2);
-          this.puff(q.x, q.z, 7, 2.4);
-          if (session.roster[e.target]?.you) this.shake = Math.max(this.shake, 0.3);
-          break;
-        }
-        case 'whiff':
-          this.players[e.player]?.dummy.playShove();
-          break;
-        case 'grab': {
-          const p = state.players[e.player]!;
-          this.burst(p.x + Math.sin(p.face) * 0.5, 1, p.z + Math.cos(p.face) * 0.5, 6, GOLD, 2);
-          break;
-        }
-        case 'strip': {
-          const p = state.players[e.player]!;
-          this.burst(p.x, 1.2, p.z, 26, BLUE, 3.4);
+          this.puff(q.x, q.z, 8, 2.2);
+          if (isYou(e.target) || isYou(e.player)) this.shake = Math.max(this.shake, 0.3);
           break;
         }
         case 'caught': {
-          const v = this.players[e.player];
-          const p = state.players[e.player]!;
           if (!v) break;
-          v.mode = 'caught';
-          v.t = 0;
-          v.from.set(p.x, 0, p.z);
-          const n = this.players.filter((q) => q.mode === 'caught').length - 1;
-          const a = n * 2.4 + 0.6;
-          const r = n === 0 ? 0.25 : 0.85;
-          v.seat.set(Math.sin(a) * r, -1.72 * DUMMY_SCALE, Math.cos(a) * r);
-          this.shake = Math.max(this.shake, 0.6);
-          this.burst(state.magnet.x, state.magnet.y, state.magnet.z, 40, BLUE, 5);
-          break;
-        }
-        case 'release':
-          for (const i of e.players) {
-            const v = this.players[i];
-            if (!v) continue;
-            v.dummy.root.getWorldPosition(v.from);
-            v.mode = 'falling';
-            v.t = 0;
-          }
-          break;
-        case 'win': {
+          this.finishVictim();
+          v.mode = 'victim';
+          this.wear(e.player);
           const p = state.players[e.player]!;
-          for (let i = 0; i < 4; i++) {
-            this.burst(p.x + (Math.random() - 0.5) * 2, 2.4, p.z + (Math.random() - 0.5) * 2, 18, i % 2 ? GOLD : BLUE, 4);
-          }
+          this.victim = { index: e.player, t: 0, from: new THREE.Vector3(p.x, 0, p.z), yaw: p.face, drops: 0 };
+          this.magnet.at.set(p.x, MAGNET_REST_Y, p.z);
           break;
         }
         default:
@@ -371,255 +395,267 @@ export class GameView {
     }
   }
 
-  private explode(v: PlayerView): void {
+  private wear(index: number): void {
+    this.wearer = index;
+    this.weight.root.visible = true;
+    const v = this.people[index];
+    if (v) v.person.attachCollar(this.weight.collar);
+  }
+
+  private beat(beat: Beat, before: number, now: number, at: number): boolean {
+    if (before >= at || now < at) return false;
+    this.onBeat(beat);
+    return true;
+  }
+
+  /** A morte inteira: o ímã desce, arranca pelo pescoço, leva e solta no triturador. */
+  private updateVictim(dt: number): MagnetMode {
+    const d = this.victim;
+    if (!d) return 'idle';
+    const v = this.people[d.index]!;
+    const { person } = v;
+    const before = d.t;
+    d.t += dt;
+    const { t } = d;
+    const at = this.magnet.at;
+    const under = new THREE.Vector3();
+    const mouth = new THREE.Vector3(CRUSHER.x, 0, CRUSHER.z);
+
+    if (t < CARRY) {
+      const k = Math.min(1, t / SLAM);
+      at.set(d.from.x, MAGNET_REST_Y + (PULL_Y - MAGNET_REST_Y) * k * k, d.from.z);
+    } else if (t < DROP + 0.25) {
+      const k = ease((t - CARRY) / (DROP - CARRY));
+      at.set(d.from.x + (mouth.x - d.from.x) * k, PULL_Y + Math.sin(k * Math.PI) * 0.5 + k * 0.75, d.from.z + (mouth.z - d.from.z) * k);
+    } else {
+      at.y += (MAGNET_REST_Y - at.y) * Math.min(1, dt * 3);
+    }
+    under.set(0, -BALL_RADIUS - 0.05, 0).applyQuaternion(this.magnet.swing).add(at);
+
+    if (this.beat('slam', before, t, SLAM)) {
+      this.shake = 1;
+      this.flash = 1;
+      this.puff(d.from.x, d.from.z, 22, 5);
+    }
+    if (t > SLAM * 0.75 && t < DROP) this.weight.stuckTo = under;
+    if (this.beat('yank', before, t, YANK)) {
+      this.shake = 0.9;
+      const neck = person.neck(new THREE.Vector3());
+      this.spray(neck, 26, [0, 1.5, 0], 1.6);
+      this.stainFloor(d.from.x, d.from.z, 1.1);
+    }
+    if (this.beat('drop', before, t, DROP)) this.weight.stuckTo = null;
+    if (this.beat('grind', before, t, GRIND)) {
+      this.crusher.chew();
+      this.shake = 0.8;
+    }
+
+    // Corpo.
+    const neckY = 1.5 * PERSON_SCALE;
+    if (t < YANK) {
+      person.root.position.copy(d.from);
+      person.root.rotation.set(0, d.yaw, 0);
+      this.pose(person, dt, 'kneel');
+    } else if (t < DROP) {
+      const k = ease((t - YANK) / 0.2);
+      const hang = new THREE.Vector3(0, -1.05, 0).applyQuaternion(this.magnet.swing).add(at);
+      hang.y = Math.max(hang.y, neckY);
+      const neck = new THREE.Vector3(d.from.x, neckY * 0.75, d.from.z).lerp(hang, k);
+      person.hangFrom(neck, this.magnet.swing, d.yaw + (t - YANK) * 1.5);
+      this.pose(person, dt, 'hang');
+      if (Math.random() < dt * 34) this.spray(neck, 1, [0, 0, 0], 0.5);
+      if (t - YANK > 0.12 * (d.drops + 1) && Math.abs(person.root.position.z) < 6.5) {
+        d.drops++;
+        this.stainFloor(neck.x + (Math.random() - 0.5) * 0.7, neck.z + (Math.random() - 0.5) * 0.7, 0.25 + Math.random() * 0.4);
+      }
+    } else if (t < GONE) {
+      const fall = Math.min(1, (t - DROP) / (GRIND - DROP));
+      const eaten = Math.max(0, (t - GRIND) / (GONE - GRIND));
+      const top = PULL_Y + 0.75 - 1.05 - neckY;
+      const y = top + (0.95 - top) * fall * fall - eaten * 2.3;
+      const jerk = eaten > 0 ? 0.07 : 0;
+      person.root.position.set(mouth.x + (Math.random() - 0.5) * jerk, y, mouth.z + (Math.random() - 0.5) * jerk);
+      person.root.rotation.set(Math.sin(t * 31) * jerk * 1.6, d.yaw + 0.8 + eaten * 0.8, Math.cos(t * 27) * jerk * 1.6);
+      this.pose(person, dt, fall < 1 ? 'hang' : 'grind');
+      if (eaten > 0) {
+        this.shake = Math.max(this.shake, 0.35);
+        const lip = new THREE.Vector3(mouth.x, HOPPER_TOP - 0.25, mouth.z);
+        this.spray(lip, Math.ceil(dt * 420), [0, 5.2, 1.7], 2.3);
+        if (Math.random() < dt * 26) this.burst(lip, 3, SPARK, 4);
+        if (Math.random() < dt * 24) {
+          const a = (Math.random() - 0.5) * 2.4;
+          const r = 1.9 + Math.random() * 2.1;
+          this.stainFloor(mouth.x + Math.sin(a) * r, mouth.z + Math.cos(a) * r, 0.4 + Math.random() * 1.1);
+        }
+        if (Math.random() < dt * 7) {
+          this.stains.add(new THREE.Vector3((Math.random() - 0.5) * 4, 1.5 + Math.random() * 2.6, -10.585), new THREE.Vector3(0, 0, 1), 0.6 + Math.random() * 1.3, 1.5);
+        }
+      }
+    } else if (v.mode !== 'gone') {
+      v.mode = 'gone';
+      person.root.visible = false;
+      this.wearer = -1;
+      this.weight.root.visible = false;
+      this.weight.collar.removeFromParent();
+      this.leftovers();
+      this.shake = 0.6;
+    }
+    v.shadow.visible = t < CARRY;
+    if (t < YANK) v.shadow.position.set(d.from.x, 0.012, d.from.z);
+    if (t > GONE + 0.7) this.victim = null;
+    return t < CARRY ? 'on' : t < DROP ? 'carry' : 'idle';
+  }
+
+  /** Encerra uma morte que ficou pela metade, por exemplo com a aba escondida. */
+  private finishVictim(): void {
+    const v = this.victim && this.people[this.victim.index];
+    this.victim = null;
+    this.weight.stuckTo = null;
+    if (!v || v.mode === 'gone') return;
     v.mode = 'gone';
-    for (const object of v.dummy.scatter()) {
+    v.person.root.visible = v.shadow.visible = false;
+  }
+
+  private pose(person: Person, dt: number, action: 'kneel' | 'hang' | 'grind'): void {
+    person.update(dt, { speed: 0, action, holding: true, fear: 1, lunging: false, tired: false, stunned: false });
+  }
+
+  /** O que o triturador devolve: uma bota e pedaços. */
+  private leftovers(): void {
+    const mouth = new THREE.Vector3(CRUSHER.x, HOPPER_TOP + 0.1, CRUSHER.z);
+    const throwOut = (object: THREE.Object3D, radius: number) => {
+      object.position.copy(mouth);
+      object.traverse((o) => (o.castShadow = true));
       this.scene.add(object);
-      const a = Math.random() * Math.PI * 2;
-      const out = 1.5 + Math.random() * 4.2;
       this.debris.push({
         object,
-        // Puxa um pouco para a plataforma, onde está a plateia.
-        velocity: new THREE.Vector3(Math.sin(a) * out - 1.9, 8 + Math.random() * 6, Math.cos(a) * out + 2.3),
-        spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(22),
-        life: 6,
-        radius: 0.16,
+        velocity: new THREE.Vector3((Math.random() - 0.5) * 5.5, 5 + Math.random() * 3, 2.6 + Math.random() * 3.4),
+        spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(20),
+        radius,
+        rest: false,
       });
+    };
+    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.066, 0.17, 5, 12).rotateX(Math.PI / 2), this.kit.leather);
+    boot.add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.2, 14).translate(0, 0.12, -0.08), this.kit.leather));
+    boot.add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.06, 12).translate(0, 0.23, -0.08), this.kit.flesh));
+    throwOut(boot, 0.07);
+    for (let i = 0; i < 6; i++) {
+      const lump = lumpGeometry();
+      throwOut(new THREE.Mesh(lump, this.kit.flesh), 0.04);
     }
-    for (let i = 0; i < 9; i++) {
-      const mesh = this.kit.scrapMesh(i % 2 ? 5 : 4);
-      mesh.scale.setScalar(0.55);
-      mesh.position.set(CRUSHER.x, 1.6, CRUSHER.z);
-      this.scene.add(mesh);
-      this.debris.push({
-        object: mesh,
-        velocity: new THREE.Vector3((Math.random() - 0.65) * 8, 7 + Math.random() * 7, (Math.random() - 0.35) * 8),
-        spin: new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(18),
-        life: 5,
-        radius: 0.12,
-      });
-    }
-    v.dummy.root.visible = false;
-    this.burst(CRUSHER.x, 1.8, CRUSHER.z, 46, ORANGE, 7);
-    this.shake = Math.max(this.shake, 0.45);
-    this.onBurst();
+    this.spray(mouth, 70, [0, 6, 1.8], 2.8);
   }
 
   private updateDebris(dt: number): void {
-    this.debris = this.debris.filter((d) => {
-      d.life -= dt;
-      d.velocity.y -= 15 * dt;
+    for (const d of this.debris) {
+      if (d.rest) continue;
+      d.velocity.y -= 14 * dt;
       d.object.position.addScaledVector(d.velocity, dt);
       const p = d.object.position;
-      const onDeck = Math.hypot(p.x, p.z) < ARENA_RADIUS + 0.3 && p.y > -0.6;
-      const floor = (onDeck ? 0 : GROUND_Y) + d.radius;
-      if (p.y < floor && d.velocity.y < 0) {
-        p.y = floor;
-        d.velocity.y *= -0.42;
-        d.velocity.x *= 0.66;
-        d.velocity.z *= 0.66;
-        d.spin.multiplyScalar(0.6);
+      if (p.y < d.radius && d.velocity.y < 0) {
+        p.y = d.radius;
+        if (d.velocity.y < -2.5) this.stainFloor(p.x, p.z, 0.22 + Math.random() * 0.35);
+        d.velocity.set(d.velocity.x * 0.5, d.velocity.y * -0.28, d.velocity.z * 0.5);
+        d.spin.multiplyScalar(0.45);
+        if (d.velocity.length() < 0.5) d.rest = true;
       }
       d.object.rotation.x += d.spin.x * dt;
       d.object.rotation.y += d.spin.y * dt;
       d.object.rotation.z += d.spin.z * dt;
-      if (d.life < 0.6) d.object.scale.multiplyScalar(Math.exp(-dt * 6));
-      if (d.life > 0) return true;
-      d.object.removeFromParent();
-      return false;
-    });
+    }
   }
 
-  private updatePlayers(session: PlaySession, dt: number): void {
+  private updatePeople(session: PlaySession, dt: number): void {
     const { state, previous, alpha, correction } = session;
-    const { magnet } = state;
-    const at: Pose = { x: 0, y: 0, z: 0 };
     this.youRing.visible = false;
-    this.targetArrow.visible = false;
+    const holder = state.phase === 'chase' ? state.players[state.holder] : undefined;
     state.players.forEach((p, i) => {
-      const v = this.players[i];
-      if (!v || v.mode === 'gone') {
-        if (v) v.shadow.visible = false;
+      const v = this.people[i];
+      if (!v || v.mode === 'victim') return;
+      const { root } = v.person;
+      if (v.mode === 'alive' && !p.alive) {
+        // Já estava fora quando esta pessoa entrou para assistir: não houve cena para mostrar.
+        v.missing += dt;
+        if (v.missing > 0.6) v.mode = 'gone';
+      }
+      if (v.mode === 'gone') {
+        root.visible = v.shadow.visible = false;
         return;
       }
-      const root = v.dummy.root;
-      const now = { x: p.x, y: 0, z: p.z };
-      const { x, z } = between(previous.players[i] ?? now, now, alpha, correction?.players[i], at);
-      v.t += dt;
-      // Já estava fora quando esta pessoa entrou para assistir: não houve cena para mostrar.
-      if (v.mode === 'alive' && !p.alive) {
-        v.missing += dt;
-        if (v.missing > 0.6) {
-          v.mode = 'gone';
-          root.visible = false;
-          return;
-        }
-      }
+      const a = previous[i] ?? p;
+      const x = a.x + (p.x - a.x) * alpha + (correction?.[i]?.x ?? 0);
+      const z = a.z + (p.z - a.z) * alpha + (correction?.[i]?.z ?? 0);
+      root.position.set(x, 0, z);
+      const won = state.winner === i;
+      const face = won ? Math.atan2(this.camera.position.x - x, this.camera.position.z - z) + 0.45 : p.face;
+      const turn = Math.atan2(Math.sin(face - root.rotation.y), Math.cos(face - root.rotation.y));
+      root.rotation.set(0, root.rotation.y + turn * (1 - Math.exp(-dt * (won ? 4 : 18))), 0);
+      v.shadow.visible = true;
+      v.shadow.position.set(x, 0.012, z);
       const you = session.roster[i]?.you ?? false;
-
-      if (v.mode === 'alive') {
-        root.position.set(x, 0, z);
-        const won = state.winner === i;
-        const face = won ? Math.atan2(this.camera.position.x - x, this.camera.position.z - z) : p.face;
-        const turn = Math.atan2(Math.sin(face - root.rotation.y), Math.cos(face - root.rotation.y));
-        root.rotation.y += turn * (1 - Math.exp(-dt * (won ? 6 : 18)));
-        v.shadow.position.set(x, 0.02, z);
-        if (you && !this.menu) {
-          this.youRing.visible = true;
-          this.youRing.position.set(x, 0.045, z);
-          this.youRing.scale.setScalar(1 + Math.sin(this.time * 5) * 0.04);
-        }
-        if (magnet.phase === 'aim' && magnet.target === i) {
-          this.targetArrow.visible = true;
-          this.targetArrow.position.set(x, 3.55 + Math.abs(Math.sin(this.time * 7)) * 0.22, z);
-          this.targetArrow.rotation.y = this.time * 4;
-        }
-        if (p.pull > 0.1 && p.post < 0 && Math.random() < dt * 26) this.puff(x, z, 1, 0.5);
-      } else if (v.mode === 'caught') {
-        const k = Math.min(1, v.t / 0.2);
-        const e = k * k;
-        root.position.set(
-          v.from.x + (this.magnetAt.x + v.seat.x - v.from.x) * e,
-          (this.magnetAt.y + v.seat.y) * e,
-          v.from.z + (this.magnetAt.z + v.seat.z - v.from.z) * e,
-        );
-        root.rotation.y += dt * 1.2;
-        v.shadow.visible = false;
-      } else {
-        // Cai no funil e só depois explode.
-        const y = v.from.y - 13 * v.t * v.t;
-        root.position.set(
-          v.from.x + (CRUSHER.x - v.from.x) * Math.min(1, v.t * 2),
-          Math.max(GROUND_Y + 1.6, y),
-          v.from.z + (CRUSHER.z - v.from.z) * Math.min(1, v.t * 2),
-        );
-        root.rotation.y += dt * 9;
-        if (v.t > 0.42 && v.t - dt <= 0.42) {
-          this.crusher.chew();
-          this.onChew();
-        }
-        if (v.t > 0.42) {
-          this.shake = Math.max(this.shake, 0.16);
-          this.burst(CRUSHER.x, 1.5, CRUSHER.z, 2, ORANGE, 4.5);
-          root.position.y -= (v.t - 0.42) * 2.4;
-        }
-        if (v.t > 1.02) {
-          this.explode(v);
-          return;
-        }
+      if (you && !this.menu && !won) {
+        this.youRing.visible = true;
+        this.youRing.position.set(x, 0.02, z);
+        const holding = this.wearer === i;
+        (this.youRing.material as THREE.MeshBasicMaterial).color.setHex(holding ? 0xff3a20 : 0xe8e2d0);
+        this.youRing.scale.setScalar(holding ? 1.1 + Math.sin(this.time * 14) * 0.08 : 1);
       }
-
-      while (v.stuck.length > p.stuck.length) v.stuck.pop()!.removeFromParent();
-      while (v.stuck.length < p.stuck.length) {
-        const n = v.stuck.length;
-        const mesh = this.kit.scrapMesh(p.stuck[n]!);
-        v.dummy.slots[n % v.dummy.slots.length]!.add(mesh);
-        v.stuck.push(mesh);
-      }
-      if (v.carriedKind !== p.carry) {
-        v.carried?.removeFromParent();
-        v.carried = null;
-        v.carriedKind = p.carry;
-        if (p.carry >= 0) {
-          v.carried = this.kit.scrapMesh(p.carry);
-          v.dummy.hands.add(v.carried);
-        }
-      }
-      v.dummy.update(dt, {
-        speed: v.mode === 'alive' ? Math.hypot(p.walkX, p.walkZ) : 0,
-        carrying: p.carry >= 0,
-        holding: v.mode === 'alive' && p.post >= 0,
-        pull: v.mode === 'alive' ? p.pull : 1,
-        stunned: v.mode === 'alive' && p.stun > 0,
-        caught: v.mode !== 'alive',
-        winning: state.winner === i,
+      const threat = holder && holder !== p ? Math.max(0, 1 - Math.hypot(holder.x - x, holder.z - z) / 6) : 0;
+      v.person.update(dt, {
+        speed: p.lunge > 0 ? 0 : Math.hypot(p.walkX, p.walkZ),
+        action: won ? 'won' : 'free',
+        holding: this.wearer === i,
+        fear: state.phase === 'intro' ? 0.4 : Math.min(1, 0.35 + threat),
+        lunging: p.lunge > 0,
+        tired: p.tired > 0,
+        stunned: p.stun > 0,
       });
     });
   }
 
-  private updateScraps(session: PlaySession, dt: number): void {
-    const { state, previous, alpha, correction } = session;
-    const at: Pose = { x: 0, y: 0, z: 0 };
-    const seen = new Set<number>();
-    for (const s of state.scraps) {
-      seen.add(s.id);
-      let v = this.scraps.get(s.id);
-      if (!v) {
-        v = { mesh: this.kit.scrapMesh(s.kind), shadow: this.blob(0.95), spin: s.id * 1.7 };
-        this.scene.add(v.mesh);
-        this.scraps.set(s.id, v);
-      }
-      const { x, y, z } = between(previous.scraps.get(s.id) ?? s, s, alpha, correction?.scraps.get(s.id), at);
-      v.mesh.position.set(x, y + 0.17, z);
-      if (s.mode === 'floor') {
-        v.mesh.rotation.set(0, v.spin, 0);
-      } else {
-        v.mesh.rotation.x += dt * (s.mode === 'fly' ? 13 : 4);
-        v.mesh.rotation.z += dt * 5;
-      }
-      v.shadow.position.set(x, 0.02, z);
-      // A sombra cresce conforme a peça desce: dá para desviar.
-      v.shadow.scale.setScalar(s.mode === 'fall' ? Math.max(0.5, 1.7 - y * 0.1) : 1);
-      if (s.mode === 'fly' && Math.random() < dt * 60) {
-        this.sparks.emit(x, y + 0.15, z, [0, 0.3, 0], { life: 0.25, size: 0.14, color: ORANGE, alpha: 0.5 });
-      }
-    }
-    for (const [id, v] of this.scraps) {
-      if (seen.has(id)) continue;
-      v.mesh.removeFromParent();
-      v.shadow.removeFromParent();
-      this.scraps.delete(id);
-    }
-  }
-
   private updateCamera(session: PlaySession, dt: number): void {
     const { state } = session;
-    this.shake = Math.max(0, this.shake - dt * 1.6);
-    const rattle = this.shake * this.shake * 0.7;
+    this.shake = Math.max(0, this.shake - dt * 1.7);
+    const rattle = this.shake * this.shake * 0.34 * this.calm;
     const jitter = () => (Math.random() - 0.5) * rattle;
     if (this.menu) {
-      this.fog.near = 34;
-      this.fog.far = 120;
-      this.crane.showJib(true);
-      const a = Math.sin(this.time * 0.09) * 0.5 + 0.32;
-      const portrait = this.camera.aspect < 0.9;
-      const d = portrait ? 25 : 17.5;
-      this.camera.position.set(Math.sin(a) * d, portrait ? 7 : 4.4, Math.cos(a) * d);
-      this.look.set(portrait ? 0 : -3.4 * Math.cos(a), portrait ? 4.2 : 2.7, portrait ? 0 : 3.4 * Math.sin(a));
+      const a = Math.sin(this.time * 0.07) * 0.32 - 0.12;
+      const d = this.narrow ? 15 : 12.5;
+      this.camera.position.set(Math.sin(a) * d, this.narrow ? 4.6 : 2.7, Math.cos(a) * d);
+      this.look.set(this.narrow ? 0 : -2.7 * Math.cos(a), this.narrow ? 3.4 : 1.5, -2 + (this.narrow ? 0 : 2.7 * Math.sin(a)));
       this.camera.lookAt(this.look);
       return;
     }
-    const youIndex = session.roster.findIndex((c) => c.you);
-    const you = state.players[youIndex];
+    const you = state.players[session.roster.findIndex((c) => c.you)];
     const winner = state.players[state.winner];
-    const focus = winner ?? (you?.alive ? you : state.magnet);
-    const zoom = winner ? 0.42 : 1;
-    const k = 1 - Math.exp(-dt * (winner ? 2.2 : 3.2));
-    const fx = focus.x * (winner ? 1 : 0.16);
-    const fz = focus.z * (winner ? 1 : 0.13);
-    this.follow.x += (fx - this.follow.x) * k;
-    this.follow.z += (fz - this.follow.z) * k;
+    const holder = state.players[state.holder >= 0 ? state.holder : state.picked];
+    let x = 0;
+    let z = 0;
+    let zoom = 1;
+    if (winner) {
+      x = winner.x;
+      z = winner.z + 1;
+      zoom = 0.34;
+    } else {
+      const focus = you?.alive ? you : holder;
+      const roam = ARENA.halfX - 4.1;
+      x = focus ? (this.narrow ? Math.max(-roam, Math.min(roam, focus.x)) : focus.x * 0.07) : 0;
+      z = !focus || this.narrow ? 0 : focus.z * 0.05;
+      if (this.victim) {
+        // A execução puxa o olhar para o fundo sem tirar ninguém de vista.
+        zoom = 0.93;
+        if (this.narrow && !you?.alive) x = this.magnet.at.x * 0.7;
+      }
+    }
+    const k = 1 - Math.exp(-dt * (winner ? 2 : 4));
+    this.follow.x += (x - this.follow.x) * k;
+    this.follow.z += (z - this.follow.z) * k;
     this.follow.y += (zoom - this.follow.y) * k;
-    // Enquadra a plataforma inteira na largura e na altura da tela.
-    const half = Math.tan((this.camera.fov * Math.PI) / 360);
-    const byWidth = (ARENA_RADIUS + 0.9) / (half * this.camera.aspect);
-    const byHeight = (ARENA_RADIUS * 0.96 + 0.8) / half;
-    const distance = Math.max(byWidth, byHeight) * this.follow.y;
-    // Em pé a câmera sobe muito: a névoa recua e a lança sai da frente.
-    this.fog.near = Math.max(34, distance + 8);
-    this.fog.far = this.fog.near + 86;
-    this.crane.showJib(this.camera.aspect >= 0.9);
-    // Na comemoração a câmera chega perto e desce.
-    const close = (1 - this.follow.y) / 0.58;
-    const pitch = (this.camera.aspect < 0.9 ? 1.02 : 0.87) - 0.42 * close;
-    const side = this.camera.aspect < 0.9 ? 0 : 1.7 * close;
-    this.camera.position.set(
-      this.follow.x + side + jitter(),
-      Math.sin(pitch) * distance + jitter(),
-      this.follow.z + Math.cos(pitch) * distance + 0.2,
-    );
-    this.look.set(this.follow.x + side + jitter(), 0.2 + close * 1.1, this.follow.z + 0.35 * (1 - close));
-    this.camera.lookAt(this.look);
+    const close = Math.max(0, (0.9 - this.follow.y) / 0.56);
+    this.place(this.camera, this.follow.x + close * (this.narrow ? 0 : 1.1), this.follow.z, this.distance * this.follow.y, this.pitch - close * (this.pitch - 0.3));
+    this.camera.position.x += jitter();
+    this.camera.position.y += jitter() + close * 0.5;
+    this.camera.position.z += jitter();
   }
 
   /** Volta a câmera para o enquadramento normal sem deslizar. */
@@ -631,74 +667,60 @@ export class GameView {
     this.resize();
     this.time += dt;
     const { state } = session;
-    const m = state.magnet;
-    const at = between(session.previous.magnet, m, session.alpha, session.correction?.magnet, { x: 0, y: 0, z: 0 });
-    this.magnetAt.set(at.x, at.y, at.z);
-    const anchor = this.crane.aim(this.magnetAt.x, this.magnetAt.z, new THREE.Vector3());
-    const locked = m.phase === 'aim' && m.locked;
-    const carrying = m.phase === 'dump' && !m.released && m.duration > 1;
-    this.magnet.update(
-      dt,
-      this.magnetAt,
-      anchor,
-      m.phase === 'pull' ? 'pull' : carrying ? 'carry' : locked ? 'lock' : m.phase === 'aim' ? 'aim' : 'idle',
-      this.time,
-    );
-    const pulling = m.phase === 'pull';
-    this.ring.update(
-      dt,
-      this.magnetAt.x,
-      this.magnetAt.z,
-      pullRadius(m.cycle),
-      pulling ? 'pull' : locked ? 'lock' : m.phase === 'aim' ? 'aim' : 'off',
-      m.phase === 'aim' ? m.t / Math.max(0.01, m.duration) : 1,
-    );
+    const tension = state.phase === 'chase' ? dread(state) : 0;
+    this.updatePeople(session, dt);
+    if (this.victim && state.phase === 'chase') this.finishVictim();
+    const mode = this.updateVictim(dt);
 
-    this.updatePlayers(session, dt);
-    this.updateScraps(session, dt);
-    this.updateDebris(dt);
-    this.crusher.update(dt, this.time);
-
-    state.posts.forEach((p, i) => {
-      const v = this.posts[i];
-      if (!v) return;
-      const y = p.up ? 0 : -2.1;
-      v.root.position.y += (y - v.root.position.y) * Math.min(1, dt * 5);
-      v.root.visible = v.root.position.y > -2;
-      if (postHolder(state, i) >= 0) v.lamp.color.setRGB(3.6, 0.7, 0.2);
-      else v.lamp.color.setRGB(0.4, 2.6, 1);
-    });
-
-    if (pulling && state.winner < 0) {
-      const radius = pullRadius(m.cycle);
-      const tip = new THREE.Vector3(this.magnetAt.x, this.magnetAt.y - 0.15, this.magnetAt.z);
-      for (let n = 0; n < 2; n++) {
-        if (Math.random() > dt * 60) continue;
-        const a = Math.random() * Math.PI * 2;
-        const r = Math.sqrt(Math.random()) * radius;
-        const x = this.magnetAt.x + Math.sin(a) * r;
-        const z = this.magnetAt.z + Math.cos(a) * r;
-        if (Math.hypot(x, z) > ARENA_RADIUS) continue;
-        this.sparks.emit(x, 0.1, z, [-Math.sin(a) * r * 1.4, this.magnetAt.y * 1.1, -Math.cos(a) * r * 1.4], {
-          life: 0.8,
-          size: 0.13,
-          color: BLUE,
-        });
-      }
-      if (Math.random() < dt * 14) {
-        const victims = state.players.filter((p) => p.alive && p.pull > 0.15);
-        const p = victims[Math.floor(Math.random() * victims.length)];
-        const a = Math.random() * Math.PI * 2;
-        const to = p
-          ? new THREE.Vector3(p.x, 1.2, p.z)
-          : new THREE.Vector3(this.magnetAt.x + Math.sin(a) * 2, 0.05, this.magnetAt.z + Math.cos(a) * 2);
-        this.arcs.strike(tip.clone().add(new THREE.Vector3(Math.sin(a), 0, Math.cos(a))), to);
-      }
+    // Peso: segue quem o desenho mostra com ele, que já é quem o anfitrião confirmou.
+    if (state.phase === 'chase' && state.holder >= 0 && state.holder !== this.wearer) {
+      const p = state.players[state.holder]!;
+      if (this.wearer < 0) this.weight.place(p.x, 1.6, p.z);
+      this.wear(state.holder);
     }
+    if (this.wearer >= 0) {
+      this.people[this.wearer]?.person.neck(this.weight.neck);
+      this.weight.update(dt);
+    }
+
+    // Luz: varre as pessoas no sorteio e depois não larga quem está com o peso.
+    let focus: THREE.Vector3 | null = null;
+    if (state.phase === 'pick' && state.winner < 0) {
+      const alive = state.players.map((_, i) => i).filter((i) => state.players[i]!.alive);
+      const left = state.duration - state.t;
+      const hop = Math.floor(Math.max(0, left - 0.35) / 0.17);
+      const at = alive.indexOf(state.picked);
+      const i = alive[(((at - hop) % alive.length) + alive.length) % alive.length]!;
+      focus = this.people[i]?.person.root.position ?? null;
+    } else if (state.phase === 'chase') focus = this.people[state.holder]?.person.root.position ?? null;
+    this.magnet.update(dt, mode === 'idle' && focus ? 'watch' : mode, focus, tension, this.time);
+
+    this.flash = Math.max(0, this.flash - dt * 3.2);
+    this.lamps.update(dt, tension, mode === 'on' ? 1 : mode === 'carry' ? 0.7 : 0);
+    this.crusher.update(dt, this.time, this.victim !== null || tension > 0.6);
+    if (mode === 'on' && Math.random() < dt * 30) {
+      const a = Math.random() * Math.PI * 2;
+      const tip = new THREE.Vector3(Math.sin(a) * 1.2, 0, Math.cos(a) * 1.2).add(this.magnet.at);
+      const p = this.weight.root.visible && Math.random() < 0.6 ? this.weight.ball.position.clone() : new THREE.Vector3(tip.x + (Math.random() - 0.5) * 3, 0.05, tip.z + (Math.random() - 0.5) * 3);
+      this.arcs.strike(tip, p);
+      this.burst(p, 3, ELECTRIC, 2);
+    }
+
+    this.updateDebris(dt);
+    this.stains.update(dt);
     this.sparks.update(dt);
+    this.blood.update(dt);
     this.dust.update(dt);
     this.updateCamera(session, dt);
     this.arcs.update(dt, this.camera);
+
+    const u = this.grade.uniforms;
+    u.time!.value = this.time % 10;
+    u.flash!.value = this.flash * this.calm;
+    const you = session.roster.findIndex((c) => c.you);
+    const scared = !this.menu && you >= 0 && this.wearer === you && this.people[you]?.mode !== 'gone' ? 0.45 + 0.55 * Math.abs(Math.sin(this.time * (3 + tension * 7))) : 0;
+    this.danger += (scared - this.danger) * Math.min(1, dt * 9);
+    u.danger!.value = this.danger;
     this.composer.render(dt);
     this.watchSpeed(dt);
   }
@@ -717,24 +739,24 @@ export class GameView {
     this.slowFrames = 0;
   }
 
-  /** Posição na tela, em pixels, logo acima da cabeça do jogador. */
+  /** Posição na tela, em pixels, logo acima da cabeça da pessoa. */
   labelAt(index: number, out: { x: number; y: number; visible: boolean }): void {
-    const v = this.players[index];
+    const v = this.people[index];
     if (!v || v.mode !== 'alive') {
       out.visible = false;
       return;
     }
-    const p = v.dummy.root.position.clone();
-    p.y += 2.6;
+    const p = v.person.root.position.clone();
+    p.y += 2.3;
     p.project(this.camera);
     out.visible = p.z < 1;
     out.x = (p.x * 0.5 + 0.5) * this.width;
     out.y = (-p.y * 0.5 + 0.5) * this.height;
   }
 
-  /** Direção no chão do jogador até o cursor. */
+  /** Direção no chão da pessoa até o cursor. */
   aimFrom(index: number, clientX: number, clientY: number): number | null {
-    const v = this.players[index];
+    const v = this.people[index];
     if (!v) return null;
     const rect = this.canvas.getBoundingClientRect();
     const ray = new THREE.Raycaster();
@@ -743,9 +765,9 @@ export class GameView {
       this.camera,
     );
     // Na altura do peito, senão a mira passa por trás de quem está perto.
-    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.7), new THREE.Vector3());
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.9), new THREE.Vector3());
     if (!hit) return null;
-    const p = v.dummy.root.position;
+    const p = v.person.root.position;
     return Math.atan2(hit.x - p.x, hit.z - p.z);
   }
 

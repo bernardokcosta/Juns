@@ -25,8 +25,8 @@ importers:
       '@fontsource/barlow-semi-condensed':
         specifier: ^5.2.0
         version: 5.3.1
-      '@fontsource/bowlby-one':
-        specifier: ^5.2.0
+      '@fontsource/saira-stencil-one':
+        specifier: ^5.3.1
         version: 5.3.1
       '@juns/engine':
         specifier: workspace:*
@@ -310,8 +310,8 @@ packages:
   '@fontsource/barlow-semi-condensed@5.3.1':
     resolution: {integrity: sha512-Yhp9eZeIW1jqcDDjxipJgK6PoVu0yk80TJbQQR45NEdJny9A9EanULALvAQoh3IKKk/67HTUDkFVl63QHZh89A==}
 
-  '@fontsource/bowlby-one@5.3.1':
-    resolution: {integrity: sha512-stgMxqGNG38OGn4rE/aAgUt5KKkoJroPLg+ZVTx8De7m0y7mUQZJhlxi0YVi520LJ7AT3Wc63VdC6seB3YfVlQ==}
+  '@fontsource/saira-stencil-one@5.3.1':
+    resolution: {integrity: sha512-c+a5Adhm7nF53xCwBpSFqM29vZstgoWdQC8cK4m9g2ISXsZ0j4IWpyjRPa8e7QcwgNCktkCaHomijqbQ+J9+Cg==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1103,7 +1103,7 @@ snapshots:
 
   '@fontsource/barlow-semi-condensed@5.3.1': {}
 
-  '@fontsource/bowlby-one@5.3.1': {}
+  '@fontsource/saira-stencil-one@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

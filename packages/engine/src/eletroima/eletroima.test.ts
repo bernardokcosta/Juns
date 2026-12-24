@@ -1,25 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { SIM_DT, SIM_HZ, type PlayerInput } from '../types';
+import { SIM_HZ, type PlayerInput } from '../types';
 import * as C from './constants';
 import { eletroima } from './index';
-import {
-  aliveCount,
-  createEletroima,
-  metalOf,
-  stepEletroima,
-  type EletroimaEvent,
-  type EletroimaState,
-} from './sim';
+import { aliveCount, createEletroima, stepEletroima, type EletroimaEvent, type EletroimaState } from './sim';
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
-const input = (over: Partial<PlayerInput>): PlayerInput => ({
-  moveX: 0,
-  moveZ: 0,
-  aim: null,
-  action: false,
-  hold: false,
-  ...over,
-});
+const input = (over: Partial<PlayerInput>): PlayerInput => ({ moveX: 0, moveZ: 0, aim: null, action: false, ...over });
 
 function playBots(n: number, seed: number, onStep?: (s: EletroimaState, e: EletroimaEvent[]) => void) {
   const state = createEletroima(ids(n), seed);
@@ -32,17 +18,20 @@ function playBots(n: number, seed: number, onStep?: (s: EletroimaState, e: Eletr
   return state;
 }
 
-/** Estado limpo na fase de coleta, com dois jogadores frente a frente. */
-function duel(): EletroimaState {
-  const s = createEletroima(ids(2), 1);
-  s.scraps = [];
-  s.nextDropIn = 999;
-  s.magnet.phase = 'scavenge';
-  s.magnet.duration = 999;
-  Object.assign(s.players[0]!, { x: -4, z: 5, face: Math.PI / 2 });
-  Object.assign(s.players[1]!, { x: 0, z: 5, face: -Math.PI / 2 });
+/** Perseguição em andamento no corredor da frente, com p0 preso ao peso. */
+function chase(positions: [number, number][]): EletroimaState {
+  const s = createEletroima(ids(positions.length), 1);
+  s.phase = 'chase';
+  s.duration = 999;
+  s.holder = 0;
+  positions.forEach(([x, z], i) => Object.assign(s.players[i]!, { x, z, face: Math.PI / 2 }));
   return s;
 }
+const run = (s: EletroimaState, steps: number, inputs: Record<string, PlayerInput> = {}) => {
+  const events: EletroimaEvent[] = [];
+  for (let i = 0; i < steps; i++) events.push(...stepEletroima(s, inputs));
+  return events;
+};
 
 describe('eletroímã', () => {
   it('é determinístico: mesma seed, mesma partida', () => {
@@ -51,12 +40,10 @@ describe('eletroímã', () => {
 
   it('o estado sobrevive a ida e volta em JSON no meio da rodada', () => {
     const a = createEletroima(ids(3), 5);
-    for (let i = 0; i < 600; i++) stepEletroima(a, {});
+    run(a, 600);
     const b = JSON.parse(JSON.stringify(a)) as EletroimaState;
-    for (let i = 0; i < 600; i++) {
-      stepEletroima(a, {});
-      stepEletroima(b, {});
-    }
+    run(a, 600);
+    run(b, 600);
     expect(b).toEqual(a);
   });
 
@@ -64,98 +51,75 @@ describe('eletroímã', () => {
     for (let seed = 0; seed < 12; seed++) {
       // Comparação simples a cada passo: um expect() por passo deixava o teste lento.
       const broken: string[] = [];
-      const s = playBots(n, seed, (st) => {
-        const held = new Set<number>();
+      let caught = 0;
+      const s = playBots(n, seed, (st, events) => {
+        caught += events.filter((e) => e.type === 'caught').length;
         for (const p of st.players) {
-          if (p.stuck.length > C.MAX_STUCK) broken.push(`${st.tick}: metal demais em ${p.id}`);
           if (!p.alive) continue;
-          if (!(Math.hypot(p.x, p.z) < C.ARENA_RADIUS + 0.1)) broken.push(`${st.tick}: ${p.id} fora da arena`);
-          if (p.post < 0) continue;
-          if (held.has(p.post)) broken.push(`${st.tick}: poste ${p.post} com dois`);
-          held.add(p.post);
+          if (!(Math.abs(p.x) <= C.ARENA.halfX && Math.abs(p.z) <= C.ARENA.halfZ)) broken.push(`${st.tick}: ${p.id} fora`);
+          if (C.BLOCKS.some((b) => Math.abs(p.x - b.x) < b.halfX && Math.abs(p.z - b.z) < b.halfZ)) {
+            broken.push(`${st.tick}: ${p.id} dentro de um bloco`);
+          }
         }
+        if (st.phase === 'chase' && !st.players[st.holder]?.alive) broken.push(`${st.tick}: peso sem dono vivo`);
       });
       expect(broken).toEqual([]);
       expect(s.done).toBe(true);
+      expect(caught).toBe(n - 1);
       expect(aliveCount(s)).toBe(1);
       expect(s.players.map((p) => p.place).sort()).toEqual(ids(n).map((_, i) => i + 1));
       expect(eletroima.placements(s)[0]).toBe(s.players[s.winner]!.id);
     }
   });
 
-  it('começa com um poste a menos que jogadores e recolhe um a cada morte', () => {
-    expect(createEletroima(ids(5), 3).posts).toHaveLength(4);
-    playBots(5, 3, (s) => {
-      if (s.magnet.phase !== 'aim') return;
-      expect(s.posts.filter((p) => p.up).length).toBeLessThanOrEqual(aliveCount(s) - 1);
-    });
+  it('morre quem está com o peso quando o ímã liga, e só essa pessoa', () => {
+    const s = chase([[-2, 4.5], [2, 4.5], [0, -4.5]]);
+    s.duration = 0.5;
+    const events = run(s, 40);
+    expect(events.filter((e) => e.type === 'caught')).toEqual([{ type: 'caught', player: 0 }]);
+    expect(s.players.map((p) => p.alive)).toEqual([false, true, true]);
+    expect(s.players[0]!.place).toBe(3);
   });
 
-  it('sucata arremessada gruda no rival', () => {
-    const s = duel();
-    s.players[0]!.carry = 2;
-    stepEletroima(s, { p0: input({ action: true, aim: Math.PI / 2 }) });
-    for (let i = 0; i < 60; i++) stepEletroima(s, {});
-    expect(s.players[0]!.carry).toBe(-1);
-    expect(s.players[1]!.stuck).toEqual([2]);
+  it('encostar passa o peso, trava quem recebeu e protege quem passou', () => {
+    const s = chase([[-1, 4.5], [0.4, 4.5]]);
+    const events = run(s, 20, { p0: input({ moveX: 1 }) });
+    expect(events.filter((e) => e.type === 'pass')).toEqual([{ type: 'pass', player: 0, target: 1 }]);
+    expect(s.holder).toBe(1);
+    expect(s.players[1]!.stun).toBeGreaterThan(0);
+    expect(s.players[0]!.safeIn).toBeGreaterThan(0);
+    // Parados e encostados: só volta depois da proteção.
+    Object.assign(s.players[0]!, { x: 0, knockX: 0, walkX: 0 });
+    Object.assign(s.players[1]!, { x: 0.86, knockX: 0, walkX: 0 });
+    const wait = Math.floor(s.players[0]!.safeIn * SIM_HZ) - 2;
+    expect(run(s, wait).some((e) => e.type === 'pass')).toBe(false);
+    expect(run(s, 8).some((e) => e.type === 'pass')).toBe(true);
   });
 
-  it('empurrão passa uma peça e derruba quem está no poste', () => {
-    const s = duel();
-    s.posts[0] = { x: 0, z: 5, up: true };
-    const [a, b] = [s.players[0]!, s.players[1]!];
-    Object.assign(a, { x: -1.3, stuck: [1, 4] });
-    Object.assign(b, { x: -0.3, post: 0 });
-    const events = stepEletroima(s, { p0: input({ action: true }), p1: input({ hold: true }) });
-    expect(events.some((e) => e.type === 'shove' && e.passed)).toBe(true);
-    expect(a.stuck).toEqual([1]);
-    expect(b.stuck).toEqual([4]);
-    expect(b.post).toBe(-1);
-  });
-
-  it('a mira troca para quem ficar com mais metal, até travar', () => {
-    const s = duel();
-    s.magnet.phase = 'aim';
-    s.magnet.duration = C.AIM_SECONDS;
-    s.players[0]!.stuck = [0];
-    stepEletroima(s, {});
-    expect(s.magnet.target).toBe(0);
-    s.players[1]!.stuck = [0, 0];
-    stepEletroima(s, {});
-    expect(s.magnet.target).toBe(1);
-    while (!s.magnet.locked) stepEletroima(s, {});
-    s.players[0]!.stuck = [0, 0, 0, 0];
-    stepEletroima(s, {});
-    expect(s.magnet.target).toBe(1);
-  });
-
-  it('quem está leve escapa correndo; carregado, só com poste', () => {
-    const survive = (metal: number, hold: boolean) => {
-      const s = createEletroima(ids(3), 1);
-      s.scraps = [];
-      s.posts[0] = { x: 2.5, z: 0, up: true };
-      s.magnet.phase = 'pull';
-      s.magnet.duration = C.PULL_SECONDS;
-      const p = s.players[0]!;
-      Object.assign(p, { x: 2, z: 0, stuck: Array(metal).fill(0) });
-      Object.assign(s.players[1]!, { x: 0, z: 8 });
-      Object.assign(s.players[2]!, { x: 0, z: -8 });
-      for (let t = 0; t < C.PULL_SECONDS - 0.05; t += SIM_DT) {
-        stepEletroima(s, { p0: input(hold ? { hold: true } : { moveX: 1 }) });
-      }
-      return p.alive;
+  it('o bote alcança quem só correr não alcançaria', () => {
+    const lunge = () => {
+      const s = chase([[-3, 4.8], [-0.7, 4.8]]);
+      s.players[1]!.walkX = C.RUN_SPEED;
+      s.players[0]!.walkX = C.HOLDER_SPEED;
+      return s;
     };
-    expect(survive(0, false)).toBe(true);
-    expect(survive(5, false)).toBe(false);
-    expect(survive(2, true)).toBe(true);
-    expect(survive(6, true)).toBe(false);
+    const away = { p1: input({ moveX: 1 }) };
+    const running = lunge();
+    expect(run(running, 15, { ...away, p0: input({ moveX: 1 }) }).some((e) => e.type === 'pass')).toBe(false);
+    const jumping = lunge();
+    expect(run(jumping, 15, { ...away, p0: input({ moveX: 1, action: true }) }).some((e) => e.type === 'pass')).toBe(true);
   });
 
-  it('quem aguenta o puxão fica limpo', () => {
-    playBots(4, 11, (s, events) => {
-      for (const e of events) {
-        if (e.type === 'strip') expect(metalOf(s.players[e.player]!)).toBe(0);
-      }
-    });
+  it('sem o peso, o bote empurra; dá para jogar alguém em cima de quem está com ele', () => {
+    const s = chase([[2.6, 4.8], [0, 4.8], [-1.6, 4.8]]);
+    const events = run(s, 45, { p2: input({ action: true, aim: Math.PI / 2 }) });
+    expect(events.some((e) => e.type === 'shove' && e.player === 2 && e.target === 1)).toBe(true);
+    expect(events.some((e) => e.type === 'pass' && e.target === 1)).toBe(true);
+  });
+
+  it('segurar o botão não repete o bote', () => {
+    const s = chase([[-6, 4.8], [6, -4.8]]);
+    const events = run(s, SIM_HZ * 4, { p0: input({ action: true }) });
+    expect(events.filter((e) => e.type === 'lunge')).toHaveLength(1);
   });
 });

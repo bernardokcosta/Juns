@@ -22,29 +22,24 @@ export function readList(value: unknown, min: number, max = min): unknown[] {
   return value;
 }
 
-/** [direção x, direção z, mira ou null, botões], em centésimos. */
+/** [direção x, direção z, mira ou null, botão 0 ou 1], os três primeiros em centésimos. */
 export type PackedInput = [number, number, number | null, number];
-
-const ACTION = 1;
-const HOLD = 2;
 
 export function packInput(input: PlayerInput): PackedInput {
   return [
     Math.round(input.moveX * 100) + 0,
     Math.round(input.moveZ * 100) + 0,
     input.aim === null ? null : Math.round(input.aim * 100) + 0,
-    (input.action ? ACTION : 0) | (input.hold ? HOLD : 0),
+    input.action ? 1 : 0,
   ];
 }
 
 export function unpackInput(data: unknown): PlayerInput {
-  const [x, z, aim, buttons] = readList(data, 4);
-  const flags = readInt(buttons, 0, 3);
+  const [x, z, aim, button] = readList(data, 4);
   return {
     moveX: readInt(x, -100, 100) / 100,
     moveZ: readInt(z, -100, 100) / 100,
     aim: aim === null ? null : readInt(aim, -1000, 1000) / 100,
-    action: (flags & ACTION) !== 0,
-    hold: (flags & HOLD) !== 0,
+    action: readInt(button, 0, 1) === 1,
   };
 }
