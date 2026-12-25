@@ -18,7 +18,7 @@ import { presetLook, readLook, type Look } from '../game/look';
 import { NAME_LENGTH } from '../game/roster';
 
 /** Muda quando versões diferentes do jogo deixam de se entender. */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 
 export type RoomPhase = 'lobby' | 'play' | 'round' | 'final';
 

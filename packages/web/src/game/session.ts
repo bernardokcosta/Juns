@@ -62,6 +62,9 @@ export interface SessionHooks {
   onStep?: (inputs: Readonly<Record<string, PlayerInput>>, events: readonly AnyEvent[]) => void;
 }
 
+/** Na sala, um engasgo até este tanto é recuperado: o relógio dos outros não parou. */
+export const LONGEST_FRAME = 0.25;
+
 /** A partida de verdade: roda a engine em passo fixo e decide o resultado. */
 export class Session implements PlaySession {
   readonly match: MatchState;
@@ -110,8 +113,12 @@ export class Session implements PlaySession {
   }
 
   private inputFor(c: Contestant, read: () => PlayerInput): PlayerInput {
-    if (!c.bot) return c.you ? read() : this.hooks.remote!(c.id);
     const minigame = MINIGAMES[this.minigame];
+    if (!c.bot) {
+      if (!c.you) return this.hooks.remote!(c.id);
+      const input = read();
+      return minigame.claim ? minigame.claim(this.state, this.roster.indexOf(c), input) : input;
+    }
     let memory = this.bots.get(c.id);
     if (!memory) {
       memory = minigame.createBot(`${this.roundSeed}:${c.id}`);
@@ -128,7 +135,7 @@ export class Session implements PlaySession {
     }
     const minigame = MINIGAMES[this.minigame];
     // Depois de uma pausa longa (aba escondida) não tenta recuperar o atraso.
-    this.accumulator += Math.min(dt, 0.1);
+    this.accumulator += Math.min(dt, this.hooks.remote ? LONGEST_FRAME : 0.1);
     while (this.accumulator >= SIM_DT && !this.state.done) {
       this.accumulator -= SIM_DT;
       this.previous = posesOf(this.state);

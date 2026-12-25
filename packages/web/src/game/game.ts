@@ -63,6 +63,8 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 /** A que distância do laser o corredor é avisado, e a que distância o aviso some. */
 const AIMED_NEAR = 2.8;
 const AIMED_FAR = 4.4;
+/** Sem quadro por este tempo, a partida da sala anda pelo relógio do worker. */
+const STALLED_MS = 45;
 const NEWS_SECONDS = 2.2;
 const WRONG_SECONDS = 1.1;
 /** Na chamada, a espera antes de tentar entrar de novo na sala. */
@@ -139,9 +141,11 @@ export class Game {
     if (!call) return;
     useHud.setState({ call: true, joining: true });
     this.shown = call.bridge.init.visible;
-    call.bridge.on('visibility_changed', ({ visible }) => (this.shown = visible));
-    call.bridge.on('focus_changed', ({ focused }) => {
-      if (!focused) this.input.clear();
+    // Perder o teclado a própria janela do jogo percebe. O `focus_changed` do Veyvox também muda ao
+    // ensurdecer ou reconectar, e soltaria as teclas de quem está correndo.
+    call.bridge.on('visibility_changed', ({ visible }) => {
+      this.shown = visible;
+      if (!visible) this.input.clear();
     });
     this.seat = new CallSeat(
       call.bridge,
@@ -503,7 +507,7 @@ export class Game {
   /** Com a aba escondida ou coberta os quadros param; a partida da sala, não. */
   private readonly backgroundTick = (): void => {
     const now = performance.now();
-    if (now - this.last > 100 || document.hidden) this.advance(now, false);
+    if (now - this.last > STALLED_MS || document.hidden) this.advance(now, false);
   };
 
   private readonly frame = (now: number): void => {
@@ -520,6 +524,7 @@ export class Game {
       return;
     }
     this.updateAim();
+    this.input.steer(dt);
     // Atrás do vestiário ninguém vê a partida de demonstração: ela espera.
     const waiting = this.view.menu && useHud.getState().dressing;
     const events = waiting ? [] : this.session.advance(dt, () => (paused ? IDLE_INPUT : this.input.read()));
@@ -528,6 +533,7 @@ export class Game {
     if (!this.view.menu) this.playSounds(events, dt);
     this.room?.update(dt);
     if (draw) {
+      this.view.sight(this.input.sight);
       this.view.render(this.session, dt);
       for (const listener of this.onFrame) listener(this);
     }
@@ -554,13 +560,14 @@ export class Game {
   private updateAim(): void {
     const { session } = this;
     let on = false;
-    if (session.minigame === 'linha' && !this.view.menu) {
+    // Com o cartaz na tela o mouse fica solto, para o botão de pular.
+    if (session.minigame === 'linha' && !this.view.menu && session.hold <= 0) {
       const state = session.state as LinhaState;
       on = shooterOf(state) === this.youIndex && (state.phase === 'ready' || state.phase === 'run') && !session.settled;
       // Sem mouse, começa olhando para o meio do pátio.
       this.input.setAiming(on, state.yaw, state.pitch);
     } else this.input.setAiming(false);
-    const cursor = on && session.hold <= 0 && !useHud.getState().paused ? 'none' : '';
+    const cursor = on && !useHud.getState().paused ? 'none' : '';
     if (this.view.canvas.style.cursor !== cursor) this.view.canvas.style.cursor = cursor;
   }
 

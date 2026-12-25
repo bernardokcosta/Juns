@@ -82,7 +82,7 @@ export class Wardrobe extends Arena {
 
   dressUp(look: Look, badge: { color: string; number: number }): void {
     const before = this.person;
-    this.person = new Person(this.kit, look, badge, this.quality === 'low');
+    this.person = new Person(this.kit, look, badge, this.quality === 'low' ? 'low' : 'high');
     if (before) {
       this.person.continueFrom(before);
       before.root.visible = false;

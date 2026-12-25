@@ -43,8 +43,11 @@ export interface RoomListener {
   closed?(result: GameResult): void;
 }
 
-/** Passos entre um retrato da partida e o próximo: 20 por segundo, se a rede de quem recebe aguentar. */
-const SNAPSHOT_EVERY = 3;
+/**
+ * Passos entre um retrato da partida e o próximo, se a rede de quem recebe aguentar: 30 por segundo com até
+ * dois convidados e 20 com mais, para caber na internet de quem roda a partida.
+ */
+const snapshotEvery = (guests: number) => (guests <= 2 ? 2 : 3);
 export const PING_EVERY = 2;
 /** Sem nenhum sinal por este tempo, a conexão é dada como perdida. */
 export const SILENCE_LIMIT = 8;
@@ -321,7 +324,8 @@ export class HostRoom {
     // As fases o convidado calcula sozinho.
     const news = events.filter((e) => e.type !== 'phase');
     if (news.length > 0) this.broadcast({ type: 'events', round: this.round, events: news });
-    const due = this.members.filter((m) => ++m.waited >= SNAPSHOT_EVERY || session.state.done);
+    const every = snapshotEvery(this.members.filter((m) => m.link).length);
+    const due = this.members.filter((m) => ++m.waited >= every || session.state.done);
     if (!due.some((m) => m.link)) return;
     const state = MINIGAMES[session.minigame].pack(session.state);
     const packed = session.roster.map((c) => packInput(inputs[c.id]!));

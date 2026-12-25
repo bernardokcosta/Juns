@@ -178,6 +178,25 @@ export function separate(scene: THREE.Object3D): void {
   }
 }
 
+/** Camada do que só existe para fazer sombra. */
+const SHADOW_ONLY = 1;
+
+/** Malha que faz sombra e não é desenhada. Só funciona no desenhista que passou por `castUnseen`. */
+export function shadowOnly(mesh: THREE.Mesh): void {
+  mesh.layers.set(SHADOW_ONLY);
+  mesh.castShadow = true;
+}
+
+/** Faz o passe de sombras enxergar também a camada só de sombra. */
+export function castUnseen({ shadowMap }: THREE.WebGLRenderer): void {
+  const { render } = shadowMap;
+  shadowMap.render = (lights, scene, camera) => {
+    camera.layers.enable(SHADOW_ONLY);
+    render.call(shadowMap, lights, scene, camera);
+    camera.layers.disable(SHADOW_ONLY);
+  };
+}
+
 export function skinned(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.SkinnedMesh {
   const mesh = new THREE.SkinnedMesh(geometry, material);
   mesh.customDepthMaterial = SKIN_SHADOW;

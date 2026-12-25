@@ -10,7 +10,7 @@ import type { Look } from '../game/look';
 import type { PlaySession } from '../game/session';
 import type { Arena, Beat, Shared } from './arena';
 import { gradePass } from './grade';
-import { Kit, separate } from './kit';
+import { castUnseen, Kit, separate } from './kit';
 import { guessQuality, LADDER, Pacer, pixelRatio, rungOf, type Graphics, type Quality } from './quality';
 import { FurnaceArena } from './furnaceArena';
 import { ShedArena } from './shedArena';
@@ -26,6 +26,22 @@ const ARENAS: Readonly<Record<MinigameId, new (shared: Shared) => Arena>> = {
 
 /** Materiais que não ficam prontos neste tempo são desenhados assim mesmo. */
 const PREPARE_LIMIT = 10_000;
+/** Milissegundos por vez enviando imagens para a placa. */
+const SLICE = 8;
+
+/** Imagens de todos os materiais da cena, também as dos materiais montados à mão. */
+function texturesOf(scene: THREE.Scene): Set<THREE.Texture> {
+  const found = new Set<THREE.Texture>();
+  scene.traverse((o) => {
+    for (const material of [(o as THREE.Mesh).material].flat()) {
+      if (!material) continue;
+      for (const value of [...Object.values(material), ...((material.userData.images as THREE.Texture[] | undefined) ?? [])]) if (value instanceof THREE.Texture) found.add(value);
+      if (material instanceof THREE.ShaderMaterial) for (const { value } of Object.values(material.uniforms)) if (value instanceof THREE.Texture) found.add(value);
+    }
+  });
+  for (const texture of found) if (!texture.image || texture.isRenderTargetTexture) found.delete(texture);
+  return found;
+}
 
 /** A tela 3D. Cada minijogo tem o próprio cenário, montado na primeira vez em que aparece. */
 export class GameView {
@@ -65,6 +81,7 @@ export class GameView {
     this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    castUnseen(this.renderer);
     host.appendChild(this.renderer.domElement);
     const gl = this.renderer.getContext();
     const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -81,8 +98,9 @@ export class GameView {
       calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1,
       pixelsPerMeter: { high: 100, medium: 76, low: 56 }[this.quality],
     };
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(this.renderer, target);
+    // Só a cena precisa de bordas suaves, e ela é desenhada no segundo alvo: os passes trocam de alvo um
+    // número par de vezes. O primeiro só leva a imagem pronta de um passe ao outro.
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, resolveDepthBuffer: false }));
     this.scenePass = new RenderPass(new THREE.Scene(), this.camera);
     this.composer.addPass(this.scenePass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.6, 0.95);
@@ -146,10 +164,43 @@ export class GameView {
     const limit = performance.now() + PREPARE_LIMIT;
     const check = () => {
       const programs = (this.renderer.info.programs ?? []) as unknown as { isReady(): boolean }[];
-      if (performance.now() > limit || programs.every((p) => p.isReady())) this.prepared.set(scene, true);
+      if (performance.now() > limit || programs.every((p) => p.isReady())) load();
       else setTimeout(check, 10);
     };
+    const textures = [...texturesOf(scene)];
+    /** Uma fatia por vez, para a página e a chamada continuarem respondendo. */
+    const load = () => {
+      const until = performance.now() + SLICE;
+      while (textures.length && performance.now() < until) this.renderer.initTexture(textures.pop()!);
+      if (textures.length) return void setTimeout(load);
+      this.warm(scene);
+      this.prepared.set(scene, true);
+    };
     check();
+  }
+
+  /**
+   * Desenha tudo uma vez fora da tela, até o que está escondido. O que a placa só monta no primeiro
+   * uso (sombras, malhas, materiais das mortes) travaria o jogo no meio da rodada.
+   */
+  private warm(scene: THREE.Scene): void {
+    const hidden: THREE.Object3D[] = [];
+    const culled: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      if (!o.visible && !o.getObjectByProperty('isLight', true as never)) hidden.push(o);
+      if (o.frustumCulled) culled.push(o);
+    });
+    for (const o of hidden) o.visible = true;
+    for (const o of culled) o.frustumCulled = false;
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    // A sombra é preparada com a contagem de luzes do quadro anterior: só o segundo é igual aos do jogo.
+    for (let n = 0; n < 2; n++) {
+      for (const { shadow } of this.lightsOf(scene)) shadow.needsUpdate = true;
+      this.renderer.render(scene, this.camera);
+    }
+    this.renderer.setRenderTarget(null);
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
   }
 
   get quality(): Quality {
@@ -226,8 +277,8 @@ export class GameView {
     const { quality, samples } = LADDER[this.rung]!;
     for (const arena of [...this.built.values(), ...(this.wardrobe ? [this.wardrobe] : [])]) arena.setQuality(quality);
     this.bloom.enabled = quality !== 'low';
-    for (const target of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      if (target.samples === samples) continue;
+    const target = this.composer.renderTarget2;
+    if (target.samples !== samples) {
       target.samples = samples;
       target.dispose();
     }
@@ -244,14 +295,16 @@ export class GameView {
     this.renderer.setSize(width, height);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(width, height);
+    // O brilho é borrado de qualquer jeito: com metade dos pontos custa um quarto.
+    if (this.quality === 'medium') this.bloom.setSize((width * this.renderer.getPixelRatio()) / 2, (height * this.renderer.getPixelRatio()) / 2);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.grade.uniforms.aspect!.value = this.camera.aspect;
     this.arena.resize(height * this.renderer.getPixelRatio());
   }
 
-  /** No mais leve, as luzes se revezam: cada quadro refaz a sombra de uma só, ou de nenhuma se houver só uma. */
-  private paceShadows(scene: THREE.Scene): void {
+  /** Luzes que fazem sombra. */
+  private lightsOf(scene: THREE.Scene): readonly (THREE.DirectionalLight | THREE.SpotLight)[] {
     let lights = this.casters.get(scene);
     if (!lights) {
       lights = [];
@@ -260,12 +313,26 @@ export class GameView {
       });
       this.casters.set(scene, lights);
     }
-    const turn = ++this.frames % Math.max(2, lights.length);
+    return lights;
+  }
+
+  /**
+   * Fora do mais bonito, as luzes se revezam: cada quadro refaz a sombra de uma só. No mais leve, com uma
+   * luz só, um quadro refaz e o outro não.
+   */
+  private paceShadows(scene: THREE.Scene): void {
+    const lights = this.lightsOf(scene);
+    const turn = ++this.frames % Math.max(this.quality === 'low' ? 2 : 1, lights.length);
     lights.forEach(({ shadow }, i) => {
-      shadow.autoUpdate = this.quality !== 'low';
+      shadow.autoUpdate = this.quality === 'high';
       // Mapa ainda vazio deixaria tudo na sombra por um quadro.
       if (i === turn || !shadow.map) shadow.needsUpdate = true;
     });
+  }
+
+  /** Para onde a mão de quem está no fuzil aponta agora. */
+  sight(look: Readonly<{ yaw: number; tilt: number }> | null): void {
+    this.arena.sight = look;
   }
 
   handle(events: readonly AnyEvent[], session: PlaySession): void {

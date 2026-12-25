@@ -3,7 +3,12 @@ import { IDLE_INPUT, type PlayerInput } from '@juns/engine';
 /** Quantos passos repetir a última entrada antes de soltar os controles de quem sumiu. */
 const REPEAT_LIMIT = 15;
 /** Janela, em passos, para perceber que a fila está mais funda do que precisa. */
-const TRIM_WINDOW = 60;
+const TRIM_WINDOW = 45;
+/** Sobra que só um engasgo explica: não espera a janela inteira para sumir. */
+const FLOOD = 6;
+const FLOOD_WINDOW = 12;
+/** Folga que fica para a próxima rajada. */
+const SLACK = 2;
 const MAX_WAITING = 30;
 
 /**
@@ -19,6 +24,8 @@ export class InputQueue {
   private missed = 0;
   private lowest = Infinity;
   private steps = 0;
+  /** Entradas a mais que ainda serão gastas, uma por passo, para o atraso sumir sem um salto. */
+  private surplus = 0;
 
   push(first: number, inputs: readonly PlayerInput[]): void {
     inputs.forEach((input, i) => {
@@ -32,19 +39,25 @@ export class InputQueue {
 
   /** Junta as duas mais antigas sem perder um toque de botão. */
   private merge(): void {
-    const a = this.waiting.shift();
-    const b = this.waiting[0];
-    if (!a || !b || !a.input.action || b.input.action) return;
+    if (this.waiting.length < 2) return;
+    const a = this.waiting.shift()!;
+    const b = this.waiting[0]!;
+    if (!a.input.action || b.input.action) return;
     b.input = { ...b.input, action: true, aim: a.input.aim };
   }
 
   take(): PlayerInput {
     this.lowest = Math.min(this.lowest, this.waiting.length);
-    if (++this.steps >= TRIM_WINDOW) {
-      // Uma entrada de folga basta; o resto é atraso à toa.
-      if (this.lowest > 2) this.merge();
+    this.steps++;
+    if (this.steps >= TRIM_WINDOW || (this.steps >= FLOOD_WINDOW && this.lowest > FLOOD)) {
+      // O que ficou parado a janela inteira é atraso à toa.
+      this.surplus = Math.max(0, this.lowest - SLACK);
       this.steps = 0;
       this.lowest = Infinity;
+    }
+    if (this.surplus > 0) {
+      this.surplus--;
+      this.merge();
     }
     const next = this.waiting.shift();
     if (next) {

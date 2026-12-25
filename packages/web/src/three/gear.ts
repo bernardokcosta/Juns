@@ -622,7 +622,11 @@ export const MASKS: readonly Gear[] = [
 ];
 
 const built = new Map<string, Part[]>();
-export function gearParts(slot: 'hat' | 'mask', index: number, coarse: boolean): Part[] {
+/** Chapas mais finas que a malha leve, que sairia cheia de furos. */
+const THIN = { hat: [1, 2, 5, 6, 8], mask: [3, 5, 8] } as const;
+
+export function gearParts(slot: 'hat' | 'mask', index: number, light: boolean): Part[] {
+  const coarse = light && !(THIN[slot] as readonly number[]).includes(index);
   const key = `${slot}:${index}:${coarse}`;
   let parts = built.get(key);
   if (!parts) {

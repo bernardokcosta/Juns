@@ -16,7 +16,11 @@ Comandos e estrutura: `README.md`.
   `src/i18n/locales`, inclusive nomes de bots e avisos pintados no chão; o teste acusa chave faltando. Confira
   alemão e russo (palavras longas), japonês e árabe (direita para a esquerda: use propriedades lógicas no CSS).
 - **PC fraco conta.** Efeito novo caro precisa sair ou encolher em `Arena.setQuality('low')`. Não troque o número
-  de luzes durante a rodada: recompila os materiais e trava a tela.
+  de luzes durante a rodada: recompila os materiais e trava a tela. Esconder um grupo com luz dentro também conta.
+- **O que só aparece no meio da rodada já fica na cena, escondido**, para `GameView.warm` prepará-lo antes. Confira com
+  `tools/bench.ts`: `late` tem de vir vazio. Compare tempos na mesma execução, porque eles mudam com o uso do computador.
+- **A sombra das pessoas é uma malha só**, leve e invisível (`silhouette`, `shadowOnly`). Bonecos passam de uma rodada
+  para a outra: o que a cena muda neles tem de voltar em `Person.stand`.
 - **Celular e tablet são só toque.** Todo botão tem pelo menos `--tap` de lado, e os tamanhos são em `rem`, que cresce com
   a tela. Mexeu em tela? Confira 320×568, 390×844 e 820×1180, em pé e deitado, 1366×650 e 1920×1080, com e sem `.immersive`.
 - **Um material não serve a malhas de tipos diferentes** (comum, repetida, com osso): o Three.js procura o programa de novo a
@@ -33,6 +37,9 @@ Comandos e estrutura: `README.md`.
   cada retrato (`src/net/guestSession.ts`). Mortes e vitória só aparecem depois de confirmadas.
   - Todo minijogo precisa de `pack`/`unpack` curtos. `unpack` e `readEvent` validam tudo: os dados vêm de
     outra pessoa. `predict` avança sem matar nem pontuar, e `isOwnNow` diz quais eventos seus aparecem na hora.
+  - Decisão que depende do instante exato (o alçapão da Triagem) viaja no comando, por `claim`, e o anfitrião a aceita
+    com uma folga pequena. Sem isso, o que a pessoa viu acontecer é desfeito na tela dela.
+  - Engasgo do anfitrião não pode virar atraso: a `InputQueue` gasta o excesso aos poucos. `stall.test.ts` cobre.
   - `src/net` só conhece `Link` e `Network` (`link.ts`). O WebRTC fica em `peer.ts`; o canal da chamada, em
     `veyvox/callNetwork.ts`, com no máximo 1200 bytes por retrato e 14 KiB por mensagem garantida.
   - Mudou mensagem ou regra que afete a previsão? Suba `PROTOCOL` em `protocol.ts`.

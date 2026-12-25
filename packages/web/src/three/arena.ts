@@ -50,6 +50,8 @@ export abstract class Arena {
   /** 0 a 1: quem está olhando corre perigo agora. */
   danger = 0;
   flash = 0;
+  /** Mira de quem está jogando, direto da mão, sem esperar o próximo passo da simulação. */
+  sight: Readonly<{ yaw: number; tilt: number }> | null = null;
   onBeat: (beat: Beat) => void = () => {};
 
   protected readonly kit: Kit;
@@ -66,6 +68,9 @@ export abstract class Arena {
   private readonly shadowMaterial: THREE.MeshBasicMaterial;
   private readonly shadowPlane = new THREE.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2);
   private freshMatch = '';
+  private cast = '';
+  /** As pessoas desta rodada acabaram de ser montadas, em vez de continuar da anterior. */
+  protected fresh = true;
   protected quality: Quality = 'high';
 
   constructor(shared: Shared) {
@@ -146,17 +151,32 @@ export abstract class Arena {
 
   /** Monta as pessoas de uma rodada nova. O sangue só é limpo quando a partida muda. */
   reset(session: PlaySession): void {
-    for (const p of this.people) {
-      p.person.dispose();
-      p.shadow.removeFromParent();
-    }
     const match = session.roster.map((c) => c.id).join() + session.match.games.map((g) => g.id + g.rounds).join();
     if (session.match.finished === 0 || match !== this.freshMatch) {
       this.clean();
       this.freshMatch = match;
     }
+    // Vestir seis pessoas trava a tela por um instante: com as mesmas pessoas, elas só se levantam.
+    const cast = JSON.stringify([this.quality, session.roster.map((c) => [c.look, c.color, c.seat])]);
+    this.fresh = cast !== this.cast;
+    this.cast = cast;
+    if (!this.fresh) {
+      for (const v of this.people) {
+        v.mode = 'alive';
+        v.missing = 0;
+        v.person.stand();
+        v.person.settle(STILL);
+        v.person.root.position.set(0, 0, 0);
+        v.person.root.visible = v.shadow.visible = true;
+      }
+      return;
+    }
+    for (const p of this.people) {
+      p.person.dispose();
+      p.shadow.removeFromParent();
+    }
     this.people = session.roster.map((c) => {
-      const person = new Person(this.kit, c.look, { color: c.color, number: c.seat + 1 }, this.quality === 'low');
+      const person = new Person(this.kit, c.look, { color: c.color, number: c.seat + 1 }, this.quality);
       person.settle(STILL);
       this.scene.add(person.root);
       const shadow = new THREE.Mesh(this.shadowPlane, this.shadowMaterial);

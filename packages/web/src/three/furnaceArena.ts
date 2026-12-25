@@ -22,6 +22,8 @@ const RIM = { x: -0.635, y: BELT_Y + 0.115 } as const;
 const SLOPE = Math.atan2(BELT_Y - RAMP.low, RAMP.to - RAMP.from);
 /** Do fim da rampa ao fundo da caixa, em metros de esteira. */
 const TOSS = 0.8;
+/** Segundos que uma peça que caiu fica fora da esteira, mesmo que a rede ainda não tenha confirmado. */
+const CONFIRM = 1.5;
 /** Peças que ainda aparecem na caixa: as que o estado lembra. */
 const REMEMBERED = 8;
 
@@ -55,6 +57,8 @@ export class FurnaceArena extends Arena {
   /** Última peça que entrou na esteira de quem já foi, e as que caíram no poço aberto. */
   private readonly lastItem = new Map<number, number>();
   private readonly swallowed = new Set<string>();
+  /** Peças que a tela já mostrou caindo, e até quando esperar o estado da partida confirmar. */
+  private readonly dropped = new Map<string, number>();
   private readonly key = new THREE.SpotLight(0xf3e2c4, KEY, 40, 0.86, 0.6, 1.35);
   private readonly sky = new THREE.HemisphereLight(0x8d9aa0, 0x3a2418, 0.85);
   /** Clarão da fornalha mais importante do momento. */
@@ -65,6 +69,8 @@ export class FurnaceArena extends Arena {
   private snap = true;
   private you = -1;
   private surge = 0;
+  /** Quanto as esteiras já andaram na tela. */
+  private rolled = 0;
   private heat = 0;
 
   constructor(private readonly shared: Shared) {
@@ -117,9 +123,10 @@ export class FurnaceArena extends Arena {
     this.doomed = [];
     this.lastItem.clear();
     this.swallowed.clear();
+    this.dropped.clear();
     this.build(session.roster.length);
     super.reset(session);
-    for (const v of this.people) v.person.prepare(['rest', 'fist'], ['flat', 'flat']);
+    if (this.fresh) for (const v of this.people) v.person.prepare(['rest', 'fist'], ['flat', 'flat']);
   }
 
   private flames(x: number, count: number, power: number): void {
@@ -160,6 +167,7 @@ export class FurnaceArena extends Arena {
         if (mine) this.flames(x, 4, 0.7);
       } else if (e.type === 'burn') {
         this.lanes.drop(e.player);
+        this.dropped.set(`${e.player}:${e.item}`, this.time + CONFIRM);
         this.sink(state, e.player, e.item, x);
         if (!e.ok) this.punish(e.player, mine);
       } else if (e.type === 'miss') this.punish(e.player, mine);
@@ -226,6 +234,17 @@ export class FurnaceArena extends Arena {
     return { position, rotation };
   }
 
+  /**
+   * A esteira nunca anda para trás: quando a rede corrige o relógio, ela só segue um pouco mais devagar
+   * ou mais depressa até acertar.
+   */
+  private roll(target: number, speed: number, dt: number): number {
+    const next = this.rolled + speed * dt;
+    const off = target - next;
+    this.rolled = this.snap || Math.abs(off) > SPACING ? target : Math.max(this.rolled, next + off * (1 - Math.exp(-dt * 10)));
+    return this.rolled;
+  }
+
   private updateItems(state: TriagemState, travel: number, dt: number): number[] {
     const out: Placed[] = [];
     const near: number[] = [];
@@ -242,7 +261,7 @@ export class FurnaceArena extends Arena {
         const back = p.next - 1 - k;
         if (back >= 0 && (p.burnt >> back) & 1) continue;
         const name = `${i}:${k}`;
-        if (this.swallowed.has(name)) continue;
+        if (this.swallowed.has(name) || (this.dropped.get(name) ?? 0) > this.time) continue;
         // Com o poço aberto para a pessoa, o que chega cai junto.
         if (!p.alive && z > GATE.from && z < GATE.to && this.lanes.openness(i) > 0.5) {
           this.swallowed.add(name);
@@ -458,7 +477,8 @@ export class FurnaceArena extends Arena {
     const state = session.state as TriagemState;
     const running = state.phase === 'run';
     this.you = session.roster.findIndex((c) => c.you);
-    const travel = state.travel + (running ? rateAt(state.t) * SPACING * SIM_DT * (session.alpha - 1) : 0);
+    const speed = running ? rateAt(state.t) * SPACING : 0;
+    const travel = this.roll(state.travel + speed * SIM_DT * (session.alpha - 1), speed, dt);
     this.surge = running ? surgeAt(state.t) : 0;
     this.updatePeople(session, dt);
     this.updateDoomed(dt);

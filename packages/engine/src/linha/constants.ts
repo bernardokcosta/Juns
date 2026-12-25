@@ -100,9 +100,8 @@ export const STARTS: readonly (readonly number[])[] = [
 export const YAW_LIMIT = 1.2;
 export const PITCH_MIN = -1.2;
 export const PITCH_MAX = -0.04;
-/** A arma é pesada: a mira persegue o comando em vez de saltar. */
-export const AIM_RATE = 34;
-export const AIM_SPEED = 3.4;
+/** A mira vai aonde a mão manda, no mesmo instante. O teto só impede atravessar o pátio em um passo. */
+export const AIM_SPEED = 14;
 export const SWAY = 0.0022;
 
 /** Segundos até a coleira de quem não chegou explodir. */

@@ -63,6 +63,14 @@ const SPOTS: readonly Point[] = C.COVERS.flatMap((b) =>
   [-0.5, 0, 0.5].map((k) => ({ x: b.x + b.halfX * k, z: b.z + b.halfZ + C.RADIUS + 0.12 })),
 ).filter((p) => inField(p) && !exposed(p.x, p.z, C.LOW) && !exposed(p.x - 0.2, p.z, C.LOW) && !exposed(p.x + 0.2, p.z, C.LOW));
 
+/** O braço do bot: persegue o alvo com atraso e não gira mais depressa do que isto, em radianos por segundo. */
+const ARM_RATE = 34;
+const ARM_SPEED = 3.4;
+const swing = (from: number, to: number) => {
+  const most = ARM_SPEED * SIM_DT;
+  return from + Math.max(-most, Math.min(most, wrapAngle(to - from) * ARM_RATE * SIM_DT));
+};
+
 const GOAL: number = C.GOAL_Z - 0.2;
 const WIDE = C.FIELD.halfX - 1;
 
@@ -180,8 +188,8 @@ function shooter(state: LinhaState, me: LinhaPlayer, memory: LinhaBotMemory, inp
   // Persegue com um pouco de atraso, como a mão no mouse.
   const lag = 0.05;
   const { yaw, pitch } = aimAtPoint(p.x - p.walkX * lag + memory.errX, height + memory.errY, p.z - p.walkZ * lag);
-  input.aim = yaw;
-  input.tilt = pitch;
+  input.aim = swing(state.yaw, yaw);
+  input.tilt = swing(state.pitch, pitch);
   const on = Math.abs(wrapAngle(yaw - state.yaw)) < 0.02 && Math.abs(pitch - state.pitch) < 0.03;
   memory.settled = seen[memory.target] && on ? memory.settled + SIM_DT : Math.max(0, memory.settled - SIM_DT * 2);
   if (state.phase === 'run' && state.reload <= 0 && memory.settled > memory.reaction * 0.45) {

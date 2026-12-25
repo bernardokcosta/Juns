@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { COLORS, TONES, type Look } from '../game/look';
-import { bootsGeometry, clothes, clothesGeometry, collarGeometry, handsGeometry, headGeometry, HEAD_BONE_Y, HEAD_Y, patchGeometry, shellGeometry, type Bareness, type Build, type Glove, type Grip, type Rig } from './body';
+import { bootsGeometry, clothes, clothesGeometry, collarGeometry, handsGeometry, headGeometry, HEAD_BONE_Y, HEAD_Y, onHead, patchGeometry, shellGeometry, silhouette, type Bareness, type Build, type Glove, type Grip, type Rig } from './body';
 import { gearParts, HATS, MASKS, type GearInk } from './gear';
-import { box, merge, skinned, type Kit } from './kit';
+import { box, merge, shadowOnly, skinned, type Kit } from './kit';
 import type { Field } from './sdf';
+import type { Quality } from './quality';
 import { EXTRAS, FACE, facePattern, grime, OUTFITS, over, padOf, PATTERN, patternOf, type Pattern } from './outfits';
 import { backPrint } from './textures';
 
@@ -51,6 +52,8 @@ export function patternMaterial(kit: Kit, pattern: Pattern, window: { width: num
   };
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness });
   material.customProgramCacheKey = () => `pattern${coarse}`;
+  // Para quem envia as imagens à placa antes do primeiro quadro.
+  material.userData.images = [pattern.paint, pattern.map];
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${HEAD}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;');
@@ -110,20 +113,26 @@ const EYEBALLS = onEyes(() => new THREE.SphereGeometry(0.0128, 18, 12));
 const IRISES = onEyes(() => new THREE.SphereGeometry(0.013, 16, 6, 0, Math.PI * 2, 0, 0.44).rotateX(Math.PI / 2));
 const PUPILS = onEyes(() => new THREE.SphereGeometry(0.0132, 12, 4, 0, Math.PI * 2, 0, 0.2).rotateX(Math.PI / 2));
 
+const OUTLINE = new THREE.MeshBasicMaterial();
 const prints = new Map<string, THREE.CanvasTexture | null>();
 
 /** Veste o esqueleto com a aparência escolhida. */
-export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badge: { color: THREE.ColorRepresentation; number: number }, coarse: boolean): Dressed {
+export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badge: { color: THREE.ColorRepresentation; number: number }, quality: Quality): Dressed {
+  // De longe a malha leve é igual: o relevo e a cor vêm do molde, que só o mais leve perde.
+  const coarse = quality !== 'high';
+  const plain = quality === 'low';
   const mine: THREE.MeshStandardMaterial[] = [];
   const own = (color: number | THREE.Color, options: THREE.MeshStandardMaterialParameters) => {
     const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, ...options });
     mine.push(m);
     return m;
   };
-  const wear = (geometry: THREE.BufferGeometry, material: THREE.Material, shadow = true) => {
-    const mesh = skinned(geometry, material);
+  /** Peças que fazem sombra, sempre na malha leve. */
+  const casters: (() => THREE.BufferGeometry)[] = [];
+  const wear = (make: (coarse: boolean) => THREE.BufferGeometry, material: THREE.Material, shadow = true) => {
+    const mesh = skinned(make(coarse), material);
     mesh.bind(rig.skeleton, new THREE.Matrix4());
-    mesh.castShadow = shadow;
+    if (shadow) casters.push(() => make(true));
     mesh.receiveShadow = true;
     // A caixa da malha parada não acompanha os braços abertos nem a queda.
     mesh.frustumCulled = false;
@@ -135,14 +144,14 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   const build = look.build as Build;
 
   // ── Roupa ───────────────────────────────────────────────────────────────
-  const cloth = patternMaterial(kit, patternOf(look.outfit, coarse), PATTERN, 0.0042, coarse, outfit.roughness);
+  const cloth = patternMaterial(kit, patternOf(look.outfit, plain), PATTERN, 0.0042, plain, outfit.roughness);
   // O molde é um pouco cinza: compensa para a cor sair como foi escolhida.
   cloth.uniforms.uMain.value.set(color('main')).multiplyScalar(1.35);
   cloth.uniforms.uTrim.value.set(color('trim')).multiplyScalar(1.35);
   cloth.uniforms.uSkin.value.set(TONES[look.tone]!).multiplyScalar(1.5);
   mine.push(cloth.material);
-  wear(clothesGeometry(outfit.cut, build, coarse), cloth.material);
-  if (outfit.cut.neck !== 'none') wear(collarGeometry(outfit.cut, coarse), cloth.material);
+  wear((light) => clothesGeometry(outfit.cut, build, light), cloth.material);
+  if (outfit.cut.neck !== 'none') wear((light) => collarGeometry(outfit.cut, light), cloth.material);
 
   const inks = {
     leather: () => own(0x54402f, { roughness: 0.62, bumpMap: kit.paint.bumpMap, bumpScale: 0.5 }),
@@ -159,17 +168,23 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
       const field: Field = out ? (x, y, z) => s.field(x, y, z - Math.sign(z) * Math.min(Math.abs(z), out)) : s.field;
       const pad = padOf(outfit.cut);
       const room = (v: readonly [number, number, number], sign: number) => [v[0] + sign * pad, v[1], v[2] + sign * (pad + out)] as const;
-      const geometry = over(outfit.cut, () => shellGeometry(`${s.key}+${out}+${pad}`, field, room(s.min, -1), room(s.max, 1), build, coarse, s.size));
-      grime(geometry, bloody);
-      wear(geometry, inks[s.ink](), (s.size ?? 1) > 0.0095);
+      const make = (light: boolean) => {
+        const geometry = over(outfit.cut, () => shellGeometry(`${s.key}+${out}+${pad}`, field, room(s.min, -1), room(s.max, 1), build, light, s.size));
+        grime(geometry, bloody);
+        return geometry;
+      };
+      wear(make, inks[s.ink](), (s.size ?? 1) > 0.0095);
     }
   }
   if (look.extra === TANK) rig.bones.chest.add(tank(kit));
 
   const boots = own(color('bootColor'), { roughness: 0.58, bumpMap: kit.paint.bumpMap, bumpScale: 0.5 });
-  const bootsG = bootsGeometry(coarse);
-  grime(bootsG, 0);
-  wear(bootsG, boots);
+  const bootsOf = (light: boolean) => {
+    const geometry = bootsGeometry(light);
+    grime(geometry, 0);
+    return geometry;
+  };
+  wear(bootsOf, boots);
 
   // ── Pele ────────────────────────────────────────────────────────────────
   const mask = MASKS[look.mask]!;
@@ -177,7 +192,7 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   const kind = GLOVES[look.gloves]!;
   const flesh = new THREE.Color(TONES[look.tone]!);
   const pieces: { glove: Glove; mesh: THREE.SkinnedMesh }[] = [];
-  const hand = (glove: Glove, material: THREE.Material) => pieces.push({ glove, mesh: wear(handsGeometry(glove, outfit.cut, build, coarse), material, false) });
+  const hand = (glove: Glove, material: THREE.Material) => pieces.push({ glove, mesh: wear((light) => handsGeometry(glove, outfit.cut, build, light), material, false) });
   // Luva de dedos cortados: a mão nua aparece por baixo.
   if (kind === 'bare' || kind === 'cut') hand('bare', own(flesh, { roughness: 0.58 }));
   if (kind !== 'bare') {
@@ -185,10 +200,10 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   }
   const covered = mask.covers || hat.covers;
   const shown: Bareness = covered ? 'neck' : (mask.skin ?? 'full');
-  const face = patternMaterial(kit, facePattern(), FACE, 0.0016, coarse, 0.6);
+  const face = patternMaterial(kit, facePattern(), FACE, 0.0016, plain, 0.6);
   face.uniforms.uSkin.value.copy(flesh).multiplyScalar(1.42);
   mine.push(face.material);
-  wear(headGeometry(shown, coarse), face.material, !covered);
+  wear((light) => headGeometry(shown, light), face.material, !covered);
 
   // ── Costas ──────────────────────────────────────────────────────────────
   const key = `${look.print}:${look.print === 0 || look.print === 4 ? badge.number : 0}`;
@@ -199,7 +214,7 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
     const above = outfit.shells.filter((s) => s.key === 'vest' || s.key === 'straps');
     const field = (x: number, y: number, z: number) => above.reduce((d, s) => Math.min(d, s.field(x, y, z)), base(x, y, z)) - 0.0045;
     wear(
-      over(outfit.cut, () => patchGeometry(`${look.outfit}`, field, build, false, 0.1, 1.275)),
+      () => over(outfit.cut, () => patchGeometry(`${look.outfit}`, field, build, false, 0.1, 1.275)),
       own(new THREE.Color(badge.color).lerp(new THREE.Color(0xe8e0cc), 0.55), { map: print, transparent: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }),
       false,
     );
@@ -220,12 +235,12 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
       rope: kit.rope,
       lamp: kit.lamp,
     };
-    for (const [ink, geometry] of gearParts(slot, index, coarse)) {
+    casters.push(...gearParts(slot, index, true).filter(([ink]) => ink === 'tint' || ink === 'soft').map(([, geometry]) => () => onHead(geometry, scale)));
+    for (const [ink, geometry] of gearParts(slot, index, plain)) {
       if (ink === 'soft') materials.soft ??= own(tint, { roughness: 0.96, bumpMap: kit.weave, bumpScale: 1.2 });
       if (ink === 'tint') materials.tint ??= own(tint, soft ? { roughness: 0.55, bumpMap: kit.paint.bumpMap, bumpScale: 0.35 } : { roughness: 0.52, metalness: 0.22, bumpMap: kit.paint.bumpMap, bumpScale: 0.5 });
       const mesh = new THREE.Mesh(geometry, materials[ink]);
       mesh.scale.setScalar(scale);
-      mesh.castShadow = ink === 'tint' || ink === 'soft';
       mesh.receiveShadow = true;
       top.add(mesh);
     }
@@ -237,6 +252,13 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
   if (!covered) {
     top.add(new THREE.Mesh(EYEBALLS, kit.eye), new THREE.Mesh(IRISES, kit.iris), new THREE.Mesh(PUPILS, kit.black));
   }
+
+  // ── Sombra ──────────────────────────────────────────────────────────────
+  const outline = skinned(silhouette([look.outfit, look.extra, build, look.hat, look.mask].join(), () => casters.map((make) => make())), OUTLINE);
+  outline.bind(rig.skeleton, new THREE.Matrix4());
+  outline.frustumCulled = false;
+  shadowOnly(outline);
+  root.add(outline);
 
   const clean = mine.map((m) => m.color.clone());
   return {

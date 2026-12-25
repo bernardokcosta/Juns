@@ -38,7 +38,7 @@ export function triagemBotInput(state: TriagemState, playerId: string, memory: T
     memory.pressAt = wants ? (C.GATE.from + C.GATE.to) / 2 - 0.1 + wobble * speed : null;
   }
   if (memory.pressAt === null || itemZ(state, me.next) + speed * SIM_DT < memory.pressAt) return input;
-  if (me.coolIn > 0 || me.prevAction) return input;
+  if (me.coolIn > 0 || me.wait > 0 || me.prevAction) return input;
   input.action = true;
   // Se apertou cedo demais, tenta outra vez assim que notar.
   memory.pressAt += 0.16 * speed;

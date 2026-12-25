@@ -16,6 +16,14 @@ export const SURGE = { first: 13, every: 11, seconds: 2.6, boost: 0.4 } as const
 
 export const MAX_ERRORS = 3;
 export const COOLDOWN = 0.13;
+/**
+ * Folga para um quadro, em segundos: apertar um instante antes espera ele chegar, e um instante depois ainda
+ * vale. Sem ela, um tremor da rede na beirada do alçapão devolveria à esteira o que a pessoa já viu cair.
+ */
+export const EARLY = 0.1;
+export const LATE = 0.06;
+/** Quem viu o quadro já no alçapão tem este tempo para ele chegar também no relógio do anfitrião. */
+export const SEEN = 0.5;
 
 /** De quão longe do alçapão a corrente deixa ficar, com 0, 1, 2 e 3 erros. */
 export const LEASH = [1.72, 1.5, 1.28, 1.05] as const;

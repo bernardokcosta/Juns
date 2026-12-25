@@ -54,6 +54,8 @@ export interface Minigame<S extends MinigameState, E extends MinigameEvent, M> {
    * morte, pontos nem vitória. Muda o estado sem nunca deixá-lo inválido para `step`.
    */
   predict(state: S, inputs: InputMap): E[];
+  /** Acrescenta ao toque o que a pessoa via quando apertou, para um tremor da rede não mudar o que ela fez. */
+  claim?(state: S, player: number, input: PlayerInput): PlayerInput;
   /** Eventos da própria pessoa que o convidado mostra na hora, sem esperar o anfitrião. */
   isOwnNow(event: E, player: number): boolean;
   /** Número que cresce a cada troca de fase. */

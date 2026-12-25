@@ -81,6 +81,35 @@ describe('triagem', () => {
     expect(s.players[0]!.x).toBeGreaterThan(before);
   });
 
+  it('um quadro na beirada do alçapão vale: cedo espera ele chegar, tarde ainda queima', () => {
+    const run = () => {
+      const s = triagem.create(['a', 'b'], 4);
+      while (s.phase !== 'run') triagem.step(s, {});
+      return s;
+    };
+    const early = run();
+    while (itemZ(early, 0) < C.GATE.from - 0.12) triagem.step(early, {});
+    const seen = triagem.step(early, { a: PRESS }).map((e) => e.type);
+    expect(seen).toEqual([]);
+    for (let i = 0; i < 8; i++) seen.push(...triagem.step(early, {}).map((e) => e.type));
+    expect(seen).toEqual(['burn']);
+    expect(early.players[0]).toMatchObject({ hits: 1, errors: 0, next: 1, wait: 0 });
+
+    const tardy = run();
+    while (itemZ(tardy, 0) <= C.GATE.to) triagem.step(tardy, {});
+    expect(triagem.step(tardy, { a: PRESS }).map((e) => e.type)).toEqual(['burn']);
+    expect(tardy.players[0]).toMatchObject({ hits: 1, errors: 0 });
+  });
+
+  it('a folga não vale para ferramenta: cedo demais é só um aperto à toa', () => {
+    const s = triagem.create(['a', 'b'], 4);
+    while (s.players[0]!.next < 1) triagem.step(s, perfect(s, ['a']));
+    while (itemZ(s, 1) < C.GATE.from - 0.12) triagem.step(s, {});
+    expect(triagem.step(s, { a: PRESS }).map((e) => e.type)).toEqual(['pull']);
+    for (let i = 0; i < 12; i++) triagem.step(s, {});
+    expect(s.players[0]).toMatchObject({ errors: 0, next: 1 });
+  });
+
   it('no terceiro erro vai para a fornalha, e quem sobra vence', () => {
     const s = triagem.create(ids.slice(0, 3), 7);
     const events: TriagemEvent[] = [];

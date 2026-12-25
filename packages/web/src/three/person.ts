@@ -3,6 +3,7 @@ import type { Look } from '../game/look';
 import { ARM, buildRig, NECK_Y, type BoneName, type Grip, type Rig } from './body';
 import { dress, type Dressed } from './dress';
 import type { Kit } from './kit';
+import type { Quality } from './quality';
 import { pointBone, Ragdoll, restOf } from './ragdoll';
 
 export type PersonAction = 'free' | 'kneel' | 'hang' | 'grind' | 'won' | 'aim' | 'lever' | 'kick' | 'climb' | 'haul';
@@ -74,11 +75,11 @@ export class Person {
   /** Tranco que inclina o corpo e volta como mola. */
   private readonly tilt = { x: 0, z: 0, vx: 0, vz: 0 };
 
-  constructor(kit: Kit, look: Look, badge: { color: THREE.ColorRepresentation; number: number }, coarse = false) {
+  constructor(kit: Kit, look: Look, badge: { color: THREE.ColorRepresentation; number: number }, quality: Quality = 'high') {
     this.rig = buildRig();
     this.hipsY = this.rig.root.position.y;
     this.root.add(this.rig.root);
-    this.clothes = dress(this.root, this.rig, kit, look, badge, coarse);
+    this.clothes = dress(this.root, this.rig, kit, look, badge, quality);
     this.root.scale.setScalar(PERSON_SCALE);
   }
 
@@ -139,12 +140,11 @@ export class Person {
 
   /** Volta a ficar em pé, para uma vez nova. */
   stand(): void {
-    if (this.doll) {
-      this.doll = null;
-      this.root.rotation.set(0, 0, 0);
-      this.rig.root.position.set(0, this.hipsY, 0);
-      for (const bone of Object.values(this.rig.bones)) bone.rotation.set(0, 0, 0);
-    }
+    this.doll = null;
+    this.lungeT = 1;
+    this.root.rotation.set(0, 0, 0);
+    this.rig.root.position.set(0, this.hipsY, 0);
+    for (const bone of Object.values(this.rig.bones)) bone.rotation.set(0, 0, 0);
     this.hold('rest', 'rest');
     this.rig.bones.head.scale.setScalar(1);
     this.char(0);

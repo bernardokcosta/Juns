@@ -90,7 +90,10 @@ export class ShedArena extends Arena {
     this.crusher = new Crusher(this.kit);
     this.magnet = new MagnetView(this.kit, this.scene);
     this.weight = new Weight(this.kit);
-    this.scene.add(this.crusher.root, this.weight.root, this.arcs.mesh);
+    // Os restos só existem depois da primeira morte: a carne entra escondida para o material já nascer pronto.
+    const flesh = new THREE.Mesh(new THREE.TetrahedronGeometry(0.01), this.kit.flesh);
+    flesh.visible = false;
+    this.scene.add(this.crusher.root, this.weight.root, this.arcs.mesh, flesh);
   }
 
   /** 0 a 1: velocidade com que a corrente raspa no chão. */
@@ -154,6 +157,7 @@ export class ShedArena extends Arena {
     this.victim = null;
     this.wearer = -1;
     this.weight.root.visible = false;
+    this.weight.root.add(this.weight.collar);
     this.weight.stuckTo = null;
     this.magnet.at.set(0, MAGNET_REST_Y, 0);
     super.reset(session);

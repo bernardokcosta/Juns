@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SHEET_COLUMNS, SHEET_PARTS } from '../src/components/Wardrobe';
 import { PARTS, presetLook, type Look } from '../src/game/look';
-import { Kit } from '../src/three/kit';
+import { castUnseen, Kit } from '../src/three/kit';
 import { Person, PERSON_SCALE } from '../src/three/person';
 
 /**
@@ -41,6 +41,7 @@ export async function wardrobeSheet(): Promise<Blob> {
   renderer.setSize(SIZE, SIZE);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
+  castUnseen(renderer);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x15130f);
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;

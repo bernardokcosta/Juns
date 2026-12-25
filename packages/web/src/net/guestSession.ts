@@ -11,14 +11,19 @@ import {
   type PlayerInput,
 } from '@juns/engine';
 import type { Contestant } from '../game/roster';
-import { posesOf, type PlaySession, type Pose } from '../game/session';
+import { LONGEST_FRAME, posesOf, type PlaySession, type Pose } from '../game/session';
 import { MAX_INPUTS_PER_PACKET, writeInputs, type SnapshotPacket } from './protocol';
 
 /** Sem notícias do anfitrião, a previsão para depois deste tanto de passos. */
 const MAX_AHEAD = 45;
-const SEND_EVERY = 2;
+const SEND_EVERY = 1;
 /** Acima disto (em metros) a correção vai direto, sem deslizar. */
 const SNAP_DISTANCE = 3;
+/** Quanto da correção some por segundo: a sua logo, a dos outros sem parecer um salto. */
+const OWN_FADE = 12;
+const OTHERS_FADE = 7;
+/** Passos em que se supõe que os outros seguem na mesma direção. Depois disso param, em vez de sair correndo. */
+const TRUST_OTHERS = 20;
 
 /**
  * A partida vista por um convidado. Roda a mesma engine alguns passos à frente do
@@ -40,6 +45,8 @@ export class GuestSession implements PlaySession {
   private lastTick = -1;
   private live: boolean;
   private others: Record<string, PlayerInput> = {};
+  /** Os outros, quando o último retrato já é velho demais para adivinhar por onde andam. */
+  private othersStill: Record<string, PlayerInput> = {};
   private inbox: AnyEvent[] = [];
   private shift: Pose[];
   private phaseMark = 0;
@@ -69,7 +76,8 @@ export class GuestSession implements PlaySession {
 
   /** Um passo previsto: o que decide a partida só vale quando o anfitrião confirma. */
   private predict(input: PlayerInput): AnyEvent[] {
-    const inputs = this.you ? { ...this.others, [this.you.id]: input } : this.others;
+    const others = this.state.tick - this.lastTick > TRUST_OTHERS ? this.othersStill : this.others;
+    const inputs = this.you ? { ...others, [this.you.id]: input } : others;
     return MINIGAMES[this.minigame].predict(this.state, inputs);
   }
 
@@ -89,9 +97,13 @@ export class GuestSession implements PlaySession {
     // O canal rápido pode entregar fora de ordem.
     if (state.tick <= this.lastTick) return;
     this.others = {};
+    this.othersStill = {};
     this.roster.forEach((c, i) => {
       const packed = packet.inputs[i];
-      if (packed && !c.you) this.others[c.id] = { ...unpackInput(packed), action: false };
+      if (!packed || c.you) return;
+      const input = { ...unpackInput(packed), action: false };
+      this.others[c.id] = input;
+      this.othersStill[c.id] = { ...input, moveX: 0, moveZ: 0 };
     });
     this.lastTick = state.tick;
     // O anfitrião já começou.
@@ -144,11 +156,11 @@ export class GuestSession implements PlaySession {
     const out = this.inbox;
     this.inbox = [];
     this.quiet += dt;
-    const fade = Math.exp(-dt * 12);
-    for (const s of this.shift) {
+    this.shift.forEach((s, i) => {
+      const fade = Math.exp(-dt * (this.roster[i] === this.you ? OWN_FADE : OTHERS_FADE));
       s.x *= fade;
       s.z *= fade;
-    }
+    });
     if (this.settled) {
       this.alpha = 1;
       return out;
@@ -157,7 +169,7 @@ export class GuestSession implements PlaySession {
       this.hold = Math.max(0, this.hold - dt);
       return out;
     }
-    this.accumulator += Math.min(dt, 0.1);
+    this.accumulator += Math.min(dt, LONGEST_FRAME);
     while (this.accumulator >= SIM_DT) {
       this.accumulator -= SIM_DT;
       if (this.pending.length >= MAX_AHEAD) {
@@ -167,20 +179,34 @@ export class GuestSession implements PlaySession {
         break;
       }
       // Arredonda igual ao que vai pela rede, senão a previsão nunca bate.
-      const packed = packInput(read());
+      const packed = packInput(this.claimed(read()));
       const input = unpackInput(packed);
       this.pending.push({ seq: ++this.seq, input, packed });
       if (this.seq % SEND_EVERY === 0) this.flush();
       if (!this.live) continue;
       this.previous = posesOf(this.state);
       for (const e of this.predict(input)) {
-        if (this.isOwnNow(e)) out.push(e);
+        if (this.isOwnNow(e) && !this.repeated(e)) out.push(e);
       }
       this.markPhase(out);
     }
     this.alpha = Math.min(1, this.accumulator / SIM_DT);
     return out;
   }
+
+  private claimed(input: PlayerInput): PlayerInput {
+    if (!this.you || !this.live) return input;
+    return MINIGAMES[this.minigame].claim?.(this.state, this.roster.indexOf(this.you), input) ?? input;
+  }
+
+  /** Depois de uma correção, a mesma peça pode cair de novo na previsão: ela só cai uma vez na tela. */
+  private repeated(event: AnyEvent): boolean {
+    if (event.type !== 'burn') return false;
+    if (this.burnt.has(event.item)) return true;
+    this.burnt.add(event.item);
+    return false;
+  }
+  private readonly burnt = new Set<number>();
 
   /** A correção pode pular ou repetir o passo da troca de fase; assim cada uma soa uma vez. */
   private markPhase(out: AnyEvent[]): void {

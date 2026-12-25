@@ -24,6 +24,8 @@ export interface TriagemPlayer {
   /** Quanto demorou para queimar, somado. Desempata. */
   pace: number;
   coolIn: number;
+  /** Apertou com o quadro quase no alçapão: quanto ainda espera por ele. */
+  wait: number;
   /** Passo em que foi para a fornalha. */
   fell: number;
   prevAction: boolean;
@@ -137,6 +139,7 @@ export function createTriagem(playerIds: readonly string[], seed: string | numbe
       errors: 0,
       pace: 0,
       coolIn: 0,
+      wait: 0,
       fell: 0,
       prevAction: false,
     })),
@@ -164,20 +167,37 @@ function decide(state: TriagemState, index: number, burned: boolean, events: Tri
   else p.errors++;
 }
 
+/** Nesta esteira ninguém mira: `aim` preenchido diz que a pessoa apertou com um quadro no alçapão. */
+export function claimTriagem(state: TriagemState, index: number, input: PlayerInput): PlayerInput {
+  const { next } = state.players[index]!;
+  const seen = input.action && itemZ(state, next) >= C.GATE.from && itemAt(state.rng, next).burn;
+  return { ...input, aim: seen ? 0 : null };
+}
+
 function stepPlayer(state: TriagemState, index: number, input: PlayerInput, events: TriagemEvent[], decides: boolean): void {
   const p = state.players[index]!;
   const pressed = input.action && !p.prevAction;
   p.prevAction = input.action;
   p.coolIn = Math.max(0, p.coolIn - SIM_DT);
-  if (state.phase === 'run' && p.alive && pressed && p.coolIn <= 0) {
-    p.coolIn = C.COOLDOWN;
+  const speed = rateAt(state.t) * C.SPACING;
+  const patience = input.aim === null ? C.EARLY : C.SEEN;
+  const waiting = p.wait > 0;
+  p.wait = Math.max(0, p.wait - SIM_DT);
+  if (state.phase === 'run' && p.alive && (waiting || (pressed && p.coolIn <= 0))) {
     const at = itemZ(state, p.next);
     if (at >= C.GATE.from) {
-      if (decides) p.pace += (at - C.GATE.from) / (C.GATE.to - C.GATE.from);
+      p.wait = 0;
+      p.coolIn = C.COOLDOWN;
+      if (decides) p.pace += Math.min(1, (at - C.GATE.from) / (C.GATE.to - C.GATE.from));
       decide(state, index, true, events, decides);
-    } else events.push({ type: 'pull', player: index });
+    } else if (!waiting && at + speed * patience >= C.GATE.from && itemAt(state.rng, p.next).burn) p.wait = patience + SIM_DT;
+    else if (p.wait <= 0) {
+      p.coolIn = C.COOLDOWN;
+      events.push({ type: 'pull', player: index });
+    }
   }
-  while (itemZ(state, p.next) > C.GATE.to) decide(state, index, false, events, decides);
+  const late = () => (state.phase === 'run' && itemAt(state.rng, p.next).burn ? speed * C.LATE : 0);
+  while (itemZ(state, p.next) > C.GATE.to + late()) decide(state, index, false, events, decides);
 }
 
 /** Do melhor ao pior: quem durou mais, errou menos, acertou mais e foi mais rápido. */

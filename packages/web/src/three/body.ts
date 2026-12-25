@@ -417,6 +417,34 @@ export function skin(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return geometry;
 }
 
+/** Peça rígida da cabeça, no lugar em que fica quando o corpo é modelado. */
+export function onHead(geometry: THREE.BufferGeometry, scale: number): THREE.BufferGeometry {
+  const g = geometry.clone().scale(scale, scale, scale).translate(0, HEAD_Y, 0);
+  const { count } = g.attributes.position!;
+  const skinIndex = new Uint16Array(count * 4);
+  const skinWeight = new Float32Array(count * 4);
+  for (let i = 0; i < count * 4; i += 4) {
+    skinIndex[i] = BONE_INDEX.get('head')!;
+    skinWeight[i] = 1;
+  }
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+  return g;
+}
+
+/** Uma malha só com a silhueta de todas as peças, para a sombra sair em uma chamada em vez de dez. */
+export function silhouette(key: string, parts: () => readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  return once(`silhouette:${key}`, () => {
+    const outlines = parts().map((part) => {
+      const g = new THREE.BufferGeometry();
+      for (const name of ['position', 'skinIndex', 'skinWeight'] as const) g.setAttribute(name, part.attributes[name]!);
+      g.setIndex(part.index ?? Array.from({ length: part.attributes.position!.count }, (_, i) => i));
+      return g;
+    });
+    return mergeGeometries(outlines)!;
+  });
+}
+
 /** Porte: magro, comum ou forte. Engorda a malha pronta, sem refazer a conta. */
 export type Build = 0 | 1 | 2;
 export const BUILDS: readonly { core: number; limb: number }[] = [

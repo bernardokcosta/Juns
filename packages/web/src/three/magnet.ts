@@ -56,8 +56,6 @@ export class MagnetView {
       }
     }
     add(merge(iron), kit.darkSteel);
-    this.flash.position.y = -0.7;
-    this.body.add(this.flash);
 
     this.beamMaterial = new THREE.ShaderMaterial({
       transparent: true,
@@ -74,7 +72,8 @@ export class MagnetView {
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 1.5, MAGNET_REST_Y, 40, 1, true).translate(0, MAGNET_REST_Y / 2, 0), this.beamMaterial);
     this.spot.position.set(0, MAGNET_REST_Y, 0);
     this.cable = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 12, 8).translate(0, 6, 0), kit.darkSteel);
-    scene.add(this.root, this.beam, this.spot, this.spot.target, this.cable);
+    // Fora de `root`, que some no teto: uma luz a menos na cena refaz todos os materiais, bem na hora do ataque.
+    scene.add(this.root, this.beam, this.spot, this.spot.target, this.cable, this.flash);
   }
 
   /** `focus` é quem está com o peso; a luz persegue a pessoa com um pouco de atraso. */
@@ -99,6 +98,7 @@ export class MagnetView {
     const p = this.power * crackle;
     this.coil.color.setRGB(0.08 + p * 3, 0.05 + p * 5, 0.04 + p * 9);
     this.flash.intensity = p * 190;
+    this.flash.position.set(0, -0.52, 0).applyQuaternion(this.swing).add(this.root.position);
 
     const watching = focus !== null && !on;
     // Pulsa cada vez mais rápido, como um coração.

@@ -69,6 +69,9 @@ pnpm pack:plugin # monta em dist/ o pacote e o manifesto do Veyvox
 pnpm --filter @juns/engine balance   # simula centenas de rodadas só com bots
 ```
 
+Para medir o desenho, com `pnpm dev` aberto, no console do navegador:
+`(await import('/tools/bench.ts')).bench('linha', 'medium')`.
+
 ## Eletroímã
 
 Uma pessoa está acorrentada a um peso de ferro. **Quando o ímã ligar, ela morre. Encoste em outra para passar

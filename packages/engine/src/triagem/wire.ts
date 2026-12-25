@@ -25,12 +25,13 @@ export function packTriagem(state: TriagemState): unknown {
       round3(p.pace),
       round3(p.coolIn),
       p.fell,
+      round3(p.wait),
     ]),
   ];
 }
 
 function readPlayer(data: unknown, id: string, index: number, count: number): TriagemPlayer {
-  const p = readList(data, 8);
+  const p = readList(data, 9);
   const flags = readInt(p[0], 0, 3);
   const errors = readInt(p[4], 0, C.MAX_ERRORS + 1);
   return {
@@ -45,6 +46,7 @@ function readPlayer(data: unknown, id: string, index: number, count: number): Tr
     pace: readNumber(p[5]),
     coolIn: readNumber(p[6]),
     fell: readInt(p[7], 0, BIG),
+    wait: readNumber(p[8]),
   };
 }
 

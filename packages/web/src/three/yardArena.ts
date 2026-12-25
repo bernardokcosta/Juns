@@ -148,6 +148,7 @@ export class YardArena extends Arena {
   override reset(session: PlaySession): void {
     super.reset(session);
     for (const v of this.people) {
+      if (!this.fresh) continue;
       v.person.attachCollar(this.collar());
       v.person.prepare(['cradle', 'trigger'], ['flat', 'flat'], ['fist', 'fist']);
     }
@@ -626,7 +627,13 @@ export class YardArena extends Arena {
     this.rifle.position.y += ((dropped ? PARAPET + 0.13 : EYE.y) - this.rifle.position.y) * rest;
     this.rifle.position.z += ((dropped ? EYE.z + 0.3 : EYE.z) - this.rifle.position.z) * rest;
     const to = dropped ? { yaw: 0.35, pitch: -0.02 } : this.ended >= 0 && this.arrived >= 0 ? { yaw: this.aim.yaw, pitch: Math.max(-0.4, this.aim.pitch + dt) } : rifleAim(state);
-    const smooth = this.snap ? 1 : 1 - Math.exp(-dt * (this.ended >= 0 ? 9 : 70));
+    const own = live && !this.menu && session.roster[shooter]?.you ? this.sight : null;
+    if (own) {
+      // Só o balanço da respiração vem da simulação: o resto é a mão, no mesmo quadro.
+      to.yaw += own.yaw - state.yaw;
+      to.pitch += own.tilt - state.pitch;
+    }
+    const smooth = this.snap || own ? 1 : 1 - Math.exp(-dt * (this.ended >= 0 ? 9 : 40));
     this.aim.yaw += (to.yaw - this.aim.yaw) * smooth;
     this.aim.pitch += (to.pitch - this.aim.pitch) * smooth;
     this.kick = Math.max(0, this.kick - dt * 2.6);

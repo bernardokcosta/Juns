@@ -4,8 +4,9 @@ import type { MinigameId } from '@juns/engine';
 import { PARTS, presetLook, type Look } from '../src/game/look';
 import { buildRoster } from '../src/game/roster';
 import { Session } from '../src/game/session';
-import { Kit } from '../src/three/kit';
+import { castUnseen, Kit } from '../src/three/kit';
 import { Person, PERSON_SCALE, type PersonPose } from '../src/three/person';
+import type { Quality } from '../src/three/quality';
 import { GameView } from '../src/three/view';
 
 /**
@@ -46,6 +47,7 @@ function openStudio() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
+  castUnseen(renderer);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x3a3834);
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
@@ -73,7 +75,7 @@ export interface Shot {
   /** Câmera acima do alvo. */
   over?: number;
   label?: string;
-  coarse?: boolean;
+  quality?: Quality;
   after?: (person: Person, scene: THREE.Scene, kit: Kit) => void;
 }
 
@@ -82,7 +84,7 @@ export function people(shots: Shot[], columns = 6, size = 360): void {
   const { renderer, scene, camera, kit } = openStudio();
   renderer.setSize(size, size);
   const cells = shots.map((s) => {
-    const person = new Person(kit, { ...presetLook(0), ...s.look }, { color: '#a8402c', number: 1 }, s.coarse);
+    const person = new Person(kit, { ...presetLook(0), ...s.look }, { color: '#a8402c', number: 1 }, s.quality);
     person.root.rotation.y = s.yaw ?? 0.35;
     for (let k = 0; k < 60; k++) person.update(1 / 30, { ...REST, ...s.pose });
     const extra = new THREE.Group();
@@ -123,6 +125,7 @@ export interface Film {
   /** Muda a câmera antes de cada foto. */
   camera?: (camera: THREE.PerspectiveCamera, view: GameView, t: number) => void;
   limit?: number;
+  quality?: Quality;
 }
 
 /** Roda uma partida de verdade em passos fixos e fotografa os instantes pedidos. */
@@ -135,6 +138,7 @@ export async function film(f: Film): Promise<string> {
     stage = { host, view: new GameView(host, 'high', f.minigame), id: f.minigame };
   }
   const { host, view } = stage;
+  view.setGraphics(f.quality ?? 'high');
   host.style.width = `${width}px`;
   host.style.height = `${height}px`;
   const session = new Session(buildRoster(f.you === false ? null : 'Eu', f.count ?? 5, presetLook(0)), [{ id: f.minigame, rounds: 1 }], f.seed ?? 7);

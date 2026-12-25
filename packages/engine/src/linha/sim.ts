@@ -302,12 +302,11 @@ function stepShooter(state: LinhaState, input: PlayerInput, events: LinhaEvent[]
   p.prevAction = input.action;
   state.reload = Math.max(0, state.reload - SIM_DT);
   if (state.phase !== 'ready' && state.phase !== 'run') return;
-  const follow = Math.min(1, C.AIM_RATE * SIM_DT);
   const most = C.AIM_SPEED * SIM_DT;
   const toYaw = clamp(wrapAngle(input.aim ?? state.yaw), -C.YAW_LIMIT, C.YAW_LIMIT);
   const toPitch = input.aim === null ? state.pitch : clamp(input.tilt, C.PITCH_MIN, C.PITCH_MAX);
-  state.yaw += clamp((toYaw - state.yaw) * follow, -most, most);
-  state.pitch += clamp((toPitch - state.pitch) * follow, -most, most);
+  state.yaw += clamp(toYaw - state.yaw, -most, most);
+  state.pitch += clamp(toPitch - state.pitch, -most, most);
   p.face = state.yaw;
   if (state.phase !== 'run' || !pressed || state.reload > 0) return;
   state.reload = C.reloadFor(state.players.length - 1);

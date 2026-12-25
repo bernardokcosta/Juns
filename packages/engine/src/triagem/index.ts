@@ -1,6 +1,6 @@
 import type { Minigame } from '../types';
 import { createTriagemBot, triagemBotInput, type TriagemBotMemory } from './bot';
-import { createTriagem, predictTriagem, stepTriagem, TRIAGEM_PHASES, triagemPlacements, type TriagemEvent, type TriagemState } from './sim';
+import { claimTriagem, createTriagem, predictTriagem, stepTriagem, TRIAGEM_PHASES, triagemPlacements, type TriagemEvent, type TriagemState } from './sim';
 import { packTriagem, readTriagemEvent, unpackTriagem } from './wire';
 
 export const triagem: Minigame<TriagemState, TriagemEvent, TriagemBotMemory> = {
@@ -9,6 +9,7 @@ export const triagem: Minigame<TriagemState, TriagemEvent, TriagemBotMemory> = {
   create: createTriagem,
   step: stepTriagem,
   predict: predictTriagem,
+  claim: claimTriagem,
   isOwnNow: (e, player) => (e.type === 'burn' || e.type === 'pull') && e.player === player,
   mark: (s) => TRIAGEM_PHASES.indexOf(s.phase),
   readEvent: readTriagemEvent,
