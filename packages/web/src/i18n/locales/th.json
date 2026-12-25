@@ -75,6 +75,8 @@
   "openMenu": "เปิดเมนู",
   "soundOn": "เปิดเสียง",
   "soundOff": "ปิดเสียง",
+  "fullScreen": "เต็มหน้าจอ",
+  "leaveFullScreen": "ออกจากโหมดเต็มหน้าจอ",
   "settings": "ตั้งค่า",
   "language": "ภาษา",
   "automatic": "อัตโนมัติ",

@@ -30,6 +30,7 @@ A aparência fica salva, e todos na sala veem a sua. Quem não monta a própria 
 No canto da tela, com o jogo aberto ou no menu:
 
 - **Idioma:** 25, os mesmos do Juno e do Jolf. No automático, segue o do navegador ou o do Veyvox. Cada pessoa da sala vê no seu.
+- **Velocidade da mira**, no fuzil.
 - **Gráficos:** baixos, médios ou altos. No automático, o jogo reduz até rodar liso e desiste se reduzir não ajudar.
 - **Volume** e mudo.
 
@@ -103,11 +104,15 @@ passarem. No terceiro erro, quem queima é você.** O último vivo vence.
 
 | | Teclado e mouse | Controle | Toque |
 |---|---|---|---|
-| Correr | WASD ou setas | Alavanca esquerda | Lado esquerdo da tela |
+| Correr | WASD ou setas | Alavanca esquerda | Arrastar o dedo no lado esquerdo da tela |
 | Dar o bote, mergulhar | Espaço ou clique | A ou X | Botão vermelho |
 | Queimar | Espaço ou clique | A ou X | Botão vermelho ou qualquer lugar da tela |
-| Mirar o fuzil | Mouse | Alavanca | Arrastar o dedo |
+| Mirar o fuzil | Mouse | Alavanca | Arrastar o dedo, até em cima do botão de tiro |
 | Atirar | Clique ou Espaço | A ou X | Botão vermelho |
+
+O jogo se ajusta a telas do celular ao monitor de 24 polegadas, em pé ou deitado. No celular e no tablet dá para
+fazer tudo só com toque: o direcional nasce onde o dedo encosta e acompanha o dedo. Onde o navegador deixa, há um
+botão de tela cheia no menu, e a tela não apaga durante a partida.
 
 ## Jogar com amigos no navegador
 

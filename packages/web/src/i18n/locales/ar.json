@@ -75,6 +75,8 @@
   "openMenu": "فتح القائمة",
   "soundOn": "تشغيل الصوت",
   "soundOff": "كتم الصوت",
+  "fullScreen": "ملء الشاشة",
+  "leaveFullScreen": "الخروج من ملء الشاشة",
   "settings": "الإعدادات",
   "language": "اللغة",
   "automatic": "تلقائي",

@@ -4,7 +4,7 @@ import { Lobby } from './components/Lobby';
 import { CallWait, Menu, Setup } from './components/Menu';
 import { PauseScreen, ResultScreen } from './components/Screens';
 import { Wardrobe } from './components/Wardrobe';
-import { CornerButtons, SettingsPanel } from './components/Settings';
+import { CornerButtons, FullScreenButton, SettingsPanel } from './components/Settings';
 import { Game } from './game/game';
 import { floorFont, t, useT } from './i18n';
 import { useHud } from './store';
@@ -70,6 +70,7 @@ export function App({ call }: { call: Call | null }) {
       {game && paused && (settings ? <div className="veil" /> : <PauseScreen game={game} />)}
       {game && (screen === 'menu' || screen === 'setup' || screen === 'lobby') && (
         <div className="corner">
+          {screen === 'menu' && !game.call && <FullScreenButton />}
           <CornerButtons game={game} />
         </div>
       )}

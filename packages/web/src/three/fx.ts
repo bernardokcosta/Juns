@@ -138,6 +138,8 @@ export class Arcs {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
+        // Luz somada não tem frente nem fundo: uma passada basta.
+        forceSinglePass: true,
       }),
     );
     this.mesh.frustumCulled = false;

@@ -562,10 +562,11 @@ export class YardArena extends Arena {
       const body = mourning && follow === you ? this.people[you]?.person.doll?.point('hipL') : null;
       const at = body ?? (follow >= 0 && follow !== shooter ? this.placeOf(session, follow) : { x: 0, z: 0 });
       const back = this.narrow ? 7 : 6.3;
-      eye.set(at.x * 0.86, this.narrow ? 4.6 : 3.7, at.z + back);
+      // Em pé a tela é estreita: a câmera acompanha de lado, senão quem corre pela beirada sai do quadro.
+      eye.set(at.x * (this.narrow ? 0.96 : 0.86), this.narrow ? 4.6 : 3.7, at.z + back);
       // Perto da torre a câmera olha mais para cima, para o laser continuar à vista.
       const close = Math.max(0, Math.min(1, (-12 - at.z) / 22));
-      look.set(at.x * 0.55, 0.85 + close * 1.1, at.z - 7);
+      look.set(at.x * (this.narrow ? 0.88 : 0.55), 0.85 + close * 1.1, at.z - 7);
       fov = this.narrow ? 58 : 50;
       speed = 9;
     }
@@ -600,13 +601,13 @@ export class YardArena extends Arena {
       if (t.opacity === goal) continue;
       t.opacity += (goal - t.opacity) * Math.min(1, dt * 12);
       if (Math.abs(goal - t.opacity) < 0.01) t.opacity = goal;
-      for (const m of t.materials) {
-        m.opacity = t.opacity;
-        if (m.transparent !== t.opacity < 1) {
-          m.transparent = t.opacity < 1;
-          m.depthWrite = !m.transparent;
-          m.needsUpdate = true;
+      for (const { mesh, solid, faded } of t.parts) {
+        faded.opacity = t.opacity;
+        if (faded.bumpMap !== solid.bumpMap) {
+          faded.bumpMap = solid.bumpMap;
+          faded.needsUpdate = true;
         }
+        mesh.material = t.opacity < 1 ? faded : solid;
       }
     }
   }

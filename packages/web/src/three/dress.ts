@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { COLORS, TONES, type Look } from '../game/look';
 import { bootsGeometry, clothes, clothesGeometry, collarGeometry, handsGeometry, headGeometry, HEAD_BONE_Y, HEAD_Y, patchGeometry, shellGeometry, type Bareness, type Build, type Glove, type Grip, type Rig } from './body';
 import { gearParts, HATS, MASKS, type GearInk } from './gear';
-import { box, merge, type Kit } from './kit';
+import { box, merge, skinned, type Kit } from './kit';
 import type { Field } from './sdf';
 import { EXTRAS, FACE, facePattern, grime, OUTFITS, over, padOf, PATTERN, patternOf, type Pattern } from './outfits';
 import { backPrint } from './textures';
@@ -121,7 +121,7 @@ export function dress(root: THREE.Object3D, rig: Rig, kit: Kit, look: Look, badg
     return m;
   };
   const wear = (geometry: THREE.BufferGeometry, material: THREE.Material, shadow = true) => {
-    const mesh = new THREE.SkinnedMesh(geometry, material);
+    const mesh = skinned(geometry, material);
     mesh.bind(rig.skeleton, new THREE.Matrix4());
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;

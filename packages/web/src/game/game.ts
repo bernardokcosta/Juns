@@ -41,6 +41,7 @@ import { InputHub } from './input';
 import type { Look } from './look';
 import { drawGames, type MatchPlan } from './plan';
 import { buildRoster, COLORS } from './roster';
+import { keepAwake } from './screen';
 import { REEL_SECONDS, Session, type PlaySession } from './session';
 import { remember, tabToken } from './storage';
 import { aimFactor, savedCount, savedLook, savedPlan, saveLook } from './settings';
@@ -78,6 +79,7 @@ export class Game {
   /** Chamados a cada quadro, para o que muda rápido demais para o React. */
   readonly onFrame = new Set<(game: Game) => void>();
   private readonly stopLanguage: () => void;
+  private readonly stopAwake: () => void;
   private raf = 0;
   private last = 0;
   private hudIn = 0;
@@ -116,7 +118,10 @@ export class Game {
       return index < 0 ? null : this.view.aimFrom(index, x, y);
     };
     this.input.speed = aimFactor(useHud.getState().aimSpeed);
-    this.input.onTouch = () => useHud.setState({ touch: true });
+    this.input.anglePerPixel = () => this.view.anglePerPixel;
+    this.input.onTouch = () => {
+      if (!useHud.getState().touch) useHud.setState({ touch: true });
+    };
     this.input.onKeyboard = () => {
       if (useHud.getState().touch) useHud.setState({ touch: false });
     };
@@ -125,6 +130,8 @@ export class Game {
       if (!this.view.menu) this.sfx[beat]();
     };
     document.addEventListener('visibilitychange', this.onHidden);
+    window.addEventListener('pointerup', this.wakeSound);
+    this.stopAwake = call ? () => {} : keepAwake();
     this.session = this.demo();
     useHud.setState({ screen: 'menu', touch: window.matchMedia('(pointer: coarse)').matches });
     this.last = performance.now();
@@ -155,11 +162,18 @@ export class Game {
   }
 
   private readonly onHidden = (): void => {
-    if (!document.hidden) return;
+    if (!document.hidden) {
+      this.wakeSound();
+      return;
+    }
     this.input.clear();
     // Em sala a partida continua para os outros.
-    if (!this.room && useHud.getState().screen === 'play') useHud.setState({ paused: true });
+    const { screen, paused } = useHud.getState();
+    if (!this.room && screen === 'play' && !paused) this.togglePause();
   };
+
+  /** Ligação ou troca de aplicativo interrompe o som do celular, e ele não volta sozinho. */
+  private readonly wakeSound = (): void => this.sfx.wake();
 
   /** Fundo do menu: bots jogando sozinhos. */
   private demo(): Session {
@@ -750,8 +764,10 @@ export class Game {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.retry);
     this.stopLanguage();
+    this.stopAwake();
     this.leaveRoom();
     document.removeEventListener('visibilitychange', this.onHidden);
+    window.removeEventListener('pointerup', this.wakeSound);
     this.input.dispose();
     this.view.dispose();
     this.sfx.dispose();

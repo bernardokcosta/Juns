@@ -75,6 +75,8 @@
   "openMenu": "메뉴 열기",
   "soundOn": "소리 켜기",
   "soundOff": "소리 끄기",
+  "fullScreen": "전체 화면",
+  "leaveFullScreen": "전체 화면 종료",
   "settings": "설정",
   "language": "언어",
   "automatic": "자동",

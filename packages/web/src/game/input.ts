@@ -13,15 +13,47 @@ const MOVE_KEYS: Record<string, [number, number]> = {
 const ACTION_KEYS = new Set(['Space', 'KeyJ', 'KeyE']);
 /** Todas as teclas que o jogo usa. */
 export const GAME_KEYS = [...Object.keys(MOVE_KEYS), ...ACTION_KEYS, 'Escape'];
-/** Radianos por segundo da mira no teclado e no controle, e por pixel no toque e no mouse. */
+/** Radianos por segundo da mira no teclado e no controle, e por pixel no mouse. */
 const KEY_LOOK = 0.42;
-const DRAG_LOOK = 0.0019;
 const MOUSE_LOOK = 0.0009;
 /** Com o cursor solto e encostado na borda, a mira continua girando. */
 const EDGE = 0.035;
 const EDGE_LOOK = 0.85;
 
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
+
+/** Até onde o botão do direcional anda, em pixels, o começo que não conta e onde já se corre a toda. */
+export const STICK_REACH = 46;
+const STICK_DEAD = 7;
+const STICK_FULL = 34;
+
+export interface StickPush {
+  /** O centro anda atrás do dedo: inverter a direção responde na hora, por mais longe que ele tenha ido. */
+  base: { x: number; y: number };
+  x: number;
+  z: number;
+}
+
+export function pushStick(base: { x: number; y: number }, finger: { x: number; y: number }): StickPush {
+  const dx = finger.x - base.x;
+  const dy = finger.y - base.y;
+  const d = Math.hypot(dx, dy);
+  const force = clamp((d - STICK_DEAD) / (STICK_FULL - STICK_DEAD), 0, 1);
+  const extra = d > STICK_REACH ? 1 - STICK_REACH / d : 0;
+  return {
+    base: { x: base.x + dx * extra, y: base.y + dy * extra },
+    x: d > 0 ? (dx / d) * force : 0,
+    z: d > 0 ? (dy / d) * force : 0,
+  };
+}
+
+/**
+ * Quanto a mira anda para cada pixel que a imagem andaria, pela velocidade do dedo em pixels por
+ * milissegundo: devagar acerta de longe, depressa atravessa o pátio.
+ */
+export function dragGain(speed: number): number {
+  return 1.2 + 1.4 * clamp((speed - 0.25) / 1.5, 0, 1);
+}
 
 /** Quanto a mira gira a mais, fora da tela, perto de cada borda: de -1 a 1. */
 export function edgePush(v: number): number {
@@ -37,6 +69,8 @@ export class InputHub {
   onPause: () => void = () => {};
   /** Converte o cursor em direção no chão a partir do jogador. */
   aimAt: (clientX: number, clientY: number) => number | null = () => null;
+  /** Radianos que um pixel da tela cobre agora: o dedo gira igual no celular e no tablet. */
+  anglePerPixel: () => number = () => 0.0012;
 
   /** Com o fuzil na mão, os mesmos controles movem a mira. */
   private aiming = false;
@@ -60,6 +94,7 @@ export class InputHub {
     window.addEventListener('keyup', this.keyup);
     window.addEventListener('blur', this.clear);
     window.addEventListener('pointermove', this.pointermove);
+    window.addEventListener('pointerdown', this.device, true);
     surface.addEventListener('pointerdown', this.pointerdown);
     surface.addEventListener('contextmenu', this.block);
     document.addEventListener('pointerlockchange', this.lockchange);
@@ -98,9 +133,11 @@ export class InputHub {
     else this.release();
   }
 
-  /** Arrastar o dedo na tela. */
-  drag(dx: number, dy: number): void {
-    this.turn(-dx * DRAG_LOOK, -dy * DRAG_LOOK);
+  /** Arrastar o dedo na tela, em pixels e milissegundos. */
+  drag(dx: number, dy: number, ms: number): void {
+    if (this.paused) return;
+    const k = this.anglePerPixel() * dragGain(Math.hypot(dx, dy) / Math.max(1, ms)) * this.speed;
+    this.turn(-dx * k, -dy * k);
   }
 
   private turn(yaw: number, tilt: number): void {
@@ -137,7 +174,7 @@ export class InputHub {
   };
 
   private readonly pointermove = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch') return;
+    if (e.pointerType !== 'mouse') return;
     const rect = this.surface.getBoundingClientRect();
     const before = this.cursor;
     this.cursor = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height, px: e.clientX, py: e.clientY };
@@ -150,16 +187,21 @@ export class InputHub {
     this.turn(-dx * MOUSE_LOOK * this.speed, -dy * MOUSE_LOOK * this.speed);
   };
 
-  private readonly pointerdown = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch') {
-      // No toque a mira é arrastada, não segue um cursor antigo.
-      this.cursor = null;
-      this.onTouch();
+  /** Dedo ou mouse, em qualquer lugar da página: decide quais controles aparecem. A caneta conta como dedo. */
+  private readonly device = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse') {
+      this.onKeyboard();
       return;
     }
+    // No toque a mira é arrastada, não segue um cursor antigo.
+    this.cursor = null;
+    this.onTouch();
+  };
+
+  private readonly pointerdown = (e: PointerEvent): void => {
+    if (e.pointerType !== 'mouse') return;
     if (e.button === 0) this.press(this.aiming ? null : this.aimAt(e.clientX, e.clientY));
     this.grab();
-    this.onKeyboard();
   };
 
   read(): PlayerInput {
@@ -214,6 +256,7 @@ export class InputHub {
     window.removeEventListener('keyup', this.keyup);
     window.removeEventListener('blur', this.clear);
     window.removeEventListener('pointermove', this.pointermove);
+    window.removeEventListener('pointerdown', this.device, true);
     this.surface.removeEventListener('pointerdown', this.pointerdown);
     this.surface.removeEventListener('contextmenu', this.block);
   }

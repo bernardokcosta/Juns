@@ -75,6 +75,8 @@
   "openMenu": "打开菜单",
   "soundOn": "打开声音",
   "soundOff": "关闭声音",
+  "fullScreen": "全屏",
+  "leaveFullScreen": "退出全屏",
   "settings": "设置",
   "language": "语言",
   "automatic": "自动",

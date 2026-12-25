@@ -190,6 +190,8 @@ export class Items {
     const art = new THREE.MeshStandardMaterial({ map: paintings(), color: 0xc9c4ba, roughness: 0.9, envMapIntensity: 0.4 });
     const make = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
       const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+      // Já nasce com cor por peça: ganhar uma no meio da rodada trocaria o programa do material.
+      mesh.setColorAt(0, this.tint);
       mesh.count = 0;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;

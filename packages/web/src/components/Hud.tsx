@@ -18,20 +18,35 @@ interface Placed {
   h: number;
 }
 
-/** Afasta etiquetas umas das outras e tira de baixo da ordem. A primeira não sai do lugar. */
-function arrange(tags: Placed[], order: DOMRect | undefined): void {
-  const covered = (t: Placed) =>
-    order !== undefined && t.x + t.w / 2 > order.left && t.x - t.w / 2 < order.right && t.y - t.h < order.bottom + 3;
+const overlaps = (t: Placed, r: DOMRect) =>
+  r.width > 0 && t.x + t.w / 2 > r.left && t.x - t.w / 2 < r.right && t.y - t.h < r.bottom + 3;
+
+/**
+ * Afasta etiquetas umas das outras e tira de baixo dos textos do alto da tela. O placar e o canto são
+ * altos no celular deitado: ali a etiqueta sai para o meio da tela se for mais perto do que descer.
+ */
+function arrange(tags: Placed[], order: DOMRect | undefined, sides: DOMRect[], width: number): void {
+  const covered = (t: Placed) => order !== undefined && overlaps(t, order);
   const done: Placed[] = [];
   for (const t of tags) {
+    for (const r of sides) {
+      if (!overlaps(t, r)) continue;
+      const down = r.bottom + 3 + t.h - t.y;
+      const aside = r.left + r.right < width ? r.right + 4 + t.w / 2 - t.x : r.left - 4 - t.w / 2 - t.x;
+      if (Math.abs(aside) < down) t.x += aside;
+      else t.y += down;
+    }
     if (covered(t)) t.y = order!.bottom + 3 + t.h;
-    for (let pass = 0; pass < tags.length; pass++) {
+    // Sobe até bater em algum texto. Daí em diante só desce, senão ficaria indo e voltando entre dois nomes.
+    let falling = false;
+    for (let pass = 0; pass < tags.length * 2; pass++) {
       const hit = done.find(
         (o) => Math.abs(o.x - t.x) < (o.w + t.w) / 2 + 2 && t.y > o.y - o.h - 2 && t.y - t.h < o.y + 2,
       );
       if (!hit) break;
-      t.y = hit.y - hit.h - 3;
-      if (covered(t) || t.y - t.h < 0) t.y = hit.y + 3 + t.h;
+      if (!falling) t.y = hit.y - hit.h - 3;
+      falling ||= covered(t) || sides.some((r) => overlaps(t, r)) || t.y - t.h < 0;
+      if (falling) t.y = hit.y + 3 + t.h;
     }
     done.push(t);
   }
@@ -58,7 +73,9 @@ function Tags({ game, players, holderId }: { game: Game; players: HudPlayer[]; h
         if (g.session.roster[i]?.you) shown.unshift(tag);
         else shown.push(tag);
       });
-      arrange(shown, document.querySelector('.order')?.getBoundingClientRect());
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      const sides = [box('.hud .roster'), box('.hud .corner'), box('.hud .round')].filter((r) => r !== undefined);
+      arrange(shown, box('.order'), sides, width);
       for (const t of shown) {
         t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`;
       }
@@ -172,15 +189,16 @@ function orderOf(s: HudState): Order {
   return ORDERS[s.minigame](s, you);
 }
 
-/** O que o botão faz agora, ou null quando não faz nada. */
+/** O que o botão de ação faz, ou null para quem não joga agora. */
 function verbOf(s: HudState): string | null {
   const you = s.players.find((p) => p.you);
-  if (!you?.alive) return null;
-  if (s.minigame === 'eletroima') return s.phase !== 'chase' ? null : t(s.holderId === you.id ? 'grab' : 'shove');
-  if (s.phase !== 'run' && s.phase !== 'ready') return null;
+  if (!you?.alive || s.phase === 'over' || s.phase === 'end') return null;
+  if (s.minigame === 'eletroima') return t(s.holderId === you.id ? 'grab' : 'shove');
   if (s.minigame === 'triagem') return t('burn');
   return t(s.scoped ? 'shoot' : 'dive');
 }
+/** Falso enquanto apertar não adianta. */
+const verbCounts = (s: HudState): boolean => (s.minigame === 'eletroima' ? s.phase === 'chase' : s.phase === 'run' || s.phase === 'ready');
 
 export function Hud({ game }: { game: Game }) {
   useT();
@@ -204,11 +222,13 @@ export function Hud({ game }: { game: Game }) {
     return [o.word, o.detail, o.tone, o.quick ? 'quick' : ''].join('\n');
   }).split('\n') as [string, string, string, string];
   const verb = useHud(verbOf);
+  const live = useHud(verbCounts);
+  const mode = scoped ? 'aim' : minigame === 'triagem' ? 'tap' : 'move';
   const playing = screen === 'play' && poster === null;
   const menuLabel = t(inRoom ? 'openMenu' : 'pause');
 
   return (
-    <div className="hud">
+    <div className={`hud${screen === 'play' ? '' : ' resting'}`}>
       {playing && scoped && <div className={`scope${armed ? ' armed' : ''}`} aria-hidden="true" />}
       {playing && !scoped && <Tags game={game} players={players} holderId={holderId} />}
       <ul className="roster" hidden={!playing}>
@@ -236,6 +256,8 @@ export function Hud({ game }: { game: Game }) {
         </div>
       )}
       {screen === 'play' && poster !== null && <Poster key={minigame} game={game} seconds={poster} />}
+      {/* Antes dos botões do canto: a área de toque cobre a tela inteira e não pode tapar a pausa. */}
+      {touch && playing && verb && <TouchControls key={mode} game={game} label={verb} live={live} mode={mode} />}
       <div className="corner">
         <span className="round">
           {t(INFO[minigame].name)}
@@ -243,18 +265,17 @@ export function Hud({ game }: { game: Game }) {
           {turns > 1 && <small>{t('turnOf', { n: turn, total: turns })}</small>}
         </span>
         <CornerButtons game={game} />
-        <button className="icon" onClick={() => game.togglePause()} aria-label={menuLabel} title={menuLabel}>
+        <button className="icon pause-button" onClick={() => game.togglePause()} aria-label={menuLabel} title={menuLabel}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             {inRoom ? <path d="M4 7h16M4 12h16M4 17h16" /> : <path d="M8 6v12M16 6v12" strokeWidth="4" />}
           </svg>
         </button>
       </div>
-      {!touch && playing && verb && (
+      {!touch && playing && verb && live && (
         <p className="prompt">
           <kbd>{t(scoped ? 'click' : 'space')}</kbd> {verb}
         </p>
       )}
-      {touch && playing && verb && <TouchControls key={String(scoped)} game={game} label={verb} mode={scoped ? 'aim' : minigame === 'triagem' ? 'tap' : 'move'} />}
     </div>
   );
 }

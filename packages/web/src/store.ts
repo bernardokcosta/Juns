@@ -78,7 +78,7 @@ export interface HudState {
   dressing: boolean;
   /** Painel de ajustes aberto. */
   settings: boolean;
-  /** Velocidade da mira no mouse, de 0 a 1. */
+  /** Velocidade da mira no mouse e no dedo, de 0 a 1. */
   aimSpeed: number;
   room: RoomView | null;
   /** Dentro da chamada do Veyvox: a sala já existe, e não há menu. */

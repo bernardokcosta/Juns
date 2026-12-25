@@ -75,6 +75,8 @@
   "openMenu": "Открыть меню",
   "soundOn": "Включить звук",
   "soundOff": "Выключить звук",
+  "fullScreen": "Во весь экран",
+  "leaveFullScreen": "Выйти из полноэкранного режима",
   "settings": "Настройки",
   "language": "Язык",
   "automatic": "Автоматически",

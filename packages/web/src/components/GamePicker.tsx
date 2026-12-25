@@ -3,6 +3,7 @@ import { MAX_GAME_ROUNDS, MINIGAME_IDS, type MinigameId } from '@juns/engine';
 import { INFO } from '../game/minigames';
 import type { MatchPlan } from '../game/plan';
 import { useT } from '../i18n';
+import { fit } from './fit';
 
 function Rounds({ value, onChange }: { value: number; onChange?: (n: number) => void }) {
   const t = useT();
@@ -82,7 +83,7 @@ export function GamePicker({ plan, onPlan }: { plan: MatchPlan; onPlan?: (plan: 
             <li key={id} className={`thumb${on ? ' on' : ''}${id === shown ? ' shown' : ''}`}>
               <button type="button" aria-pressed={id === shown} onClick={() => look(id)}>
                 <img src={INFO[id].image} alt="" width={640} height={400} />
-                <span className="thumb-name">{t(INFO[id].name)}</span>
+                <span className="thumb-name" style={fit(t(INFO[id].name))}>{t(INFO[id].name)}</span>
               </button>
               {on && <span className="thumb-rounds">{plan.rounds[id]}×</span>}
               {onPlan && several && (

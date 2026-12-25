@@ -75,6 +75,8 @@
   "openMenu": "Öppna menyn",
   "soundOn": "Slå på ljud",
   "soundOff": "Stäng av ljud",
+  "fullScreen": "Helskärm",
+  "leaveFullScreen": "Avsluta helskärm",
   "settings": "Inställningar",
   "language": "Språk",
   "automatic": "Automatiskt",

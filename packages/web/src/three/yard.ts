@@ -29,7 +29,8 @@ export const LAMPS: readonly { x: number; z: number }[] = Array.from({ length: 7
 /** Cobertura alta: some um pouco quando fica entre a câmera e quem está jogando. */
 export interface Tall {
   cover: Cover;
-  materials: THREE.Material[];
+  /** Inteira, a peça usa o material comum do pátio, e trocar menos de material alivia o celular. */
+  parts: { mesh: THREE.Mesh; solid: THREE.MeshStandardMaterial; faded: THREE.MeshStandardMaterial }[];
   opacity: number;
 }
 
@@ -177,13 +178,17 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
   const pipes: THREE.BufferGeometry[] = [];
   const tall: Tall[] = [];
   const paints = [0x7c3a2a, 0x3e5a66, 0x6b6640, 0x7a5a2c, 0x4a5a48];
-  const addTall = (cover: Cover, parts: [THREE.BufferGeometry, THREE.Material][]) => {
-    const materials = parts.map(([geometry, material]) => {
-      const own = material.clone();
-      add(geometry, own);
-      return own;
+  const addTall = (cover: Cover, parts: [THREE.BufferGeometry, THREE.MeshStandardMaterial][]) => {
+    tall.push({
+      cover,
+      opacity: 1,
+      parts: parts.map(([geometry, solid]) => {
+        const faded = solid.clone();
+        faded.transparent = true;
+        faded.depthWrite = false;
+        return { mesh: add(geometry, solid), solid, faded };
+      }),
     });
-    tall.push({ cover, materials, opacity: 1 });
   };
   const cars: Cover[] = [];
   for (const b of COVERS) {

@@ -75,6 +75,8 @@
   "openMenu": "Menü öffnen",
   "soundOn": "Ton einschalten",
   "soundOff": "Ton ausschalten",
+  "fullScreen": "Vollbild",
+  "leaveFullScreen": "Vollbild beenden",
   "settings": "Einstellungen",
   "language": "Sprache",
   "automatic": "Automatisch",

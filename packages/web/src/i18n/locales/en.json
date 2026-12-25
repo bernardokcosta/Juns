@@ -75,6 +75,8 @@
   "openMenu": "Open menu",
   "soundOn": "Turn sound on",
   "soundOff": "Turn sound off",
+  "fullScreen": "Full screen",
+  "leaveFullScreen": "Exit full screen",
   "settings": "Settings",
   "language": "Language",
   "automatic": "Automatic",

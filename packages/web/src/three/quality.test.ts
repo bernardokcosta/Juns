@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { LADDER, Pacer, rungOf } from './quality';
+import { LADDER, Pacer, pixelRatio, rungOf } from './quality';
 
 /** Roda uns 40 s com uma máquina que leva `cost(degrau)` segundos por quadro. */
 function play(start: number, cost: (rung: number) => number): Pacer {
@@ -28,4 +28,13 @@ it('não piora a imagem à toa quando a tela é de 30 Hz', () => {
 
 it('para no último degrau', () => {
   expect(play(0, (rung) => 0.12 * 0.8 ** rung).rung).toBe(LADDER.length - 1);
+});
+
+it('dá mais pixels à tela pequena, sem passar dos que ela tem', () => {
+  expect(pixelRatio(1.25, 1920, 1080, 2)).toBe(1.25);
+  expect(pixelRatio(1.25, 390, 844, 3)).toBeGreaterThan(1.9);
+  expect(pixelRatio(1.25, 390, 844, 1)).toBe(1);
+  // Continua custando no máximo o mesmo que a tela com que os tetos foram escolhidos.
+  const ratio = pixelRatio(1.25, 390, 844, 3);
+  expect(390 * 844 * ratio ** 2).toBeLessThanOrEqual(1280 * 720 * 1.25 ** 2 + 1);
 });

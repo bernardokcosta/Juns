@@ -153,6 +153,37 @@ export class Kit {
   }
 }
 
+/** Sombra de quem dobra e de quem é repetido. Com uma só para todos, a mesma troca de `separate` se repete. */
+const SKIN_SHADOW = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+const COPY_SHADOW = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+
+/**
+ * Dá material próprio às malhas repetidas. Um material dividido entre malhas de tipos diferentes faz
+ * o Three.js procurar o programa de novo a cada troca, em todo quadro, e isso pesa em celular.
+ */
+export function separate(scene: THREE.Object3D): void {
+  const single = new Set<unknown>();
+  const copies: THREE.InstancedMesh[] = [];
+  scene.traverse((o) => {
+    if (o instanceof THREE.InstancedMesh) copies.push(o);
+    else if (o instanceof THREE.Mesh) for (const m of [o.material].flat()) single.add(m);
+  });
+  const own = new Map<THREE.Material, THREE.Material>();
+  for (const mesh of copies) {
+    mesh.customDepthMaterial = COPY_SHADOW;
+    const shared = mesh.material as THREE.Material;
+    if (!single.has(shared)) continue;
+    if (!own.has(shared)) own.set(shared, shared.clone());
+    mesh.material = own.get(shared)!;
+  }
+}
+
+export function skinned(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.SkinnedMesh {
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  mesh.customDepthMaterial = SKIN_SHADOW;
+  return mesh;
+}
+
 /** Junta geometrias mesmo quando só parte delas é indexada. */
 export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const merged = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));

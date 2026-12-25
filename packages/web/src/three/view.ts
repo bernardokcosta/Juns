@@ -10,8 +10,8 @@ import type { Look } from '../game/look';
 import type { PlaySession } from '../game/session';
 import type { Arena, Beat, Shared } from './arena';
 import { gradePass } from './grade';
-import { Kit } from './kit';
-import { guessQuality, LADDER, Pacer, rungOf, type Graphics, type Quality } from './quality';
+import { Kit, separate } from './kit';
+import { guessQuality, LADDER, Pacer, pixelRatio, rungOf, type Graphics, type Quality } from './quality';
 import { FurnaceArena } from './furnaceArena';
 import { ShedArena } from './shedArena';
 import { softDot } from './textures';
@@ -53,6 +53,7 @@ export class GameView {
   /** Só no automático. */
   private pacer: Pacer | null = null;
   private frames = 0;
+  private readonly casters = new WeakMap<THREE.Scene, (THREE.DirectionalLight | THREE.SpotLight)[]>();
 
   constructor(
     private readonly host: HTMLElement,
@@ -71,9 +72,7 @@ export class GameView {
     this.rung = rungOf(graphics === 'auto' ? this.guess : graphics);
     if (graphics === 'auto') this.pacer = new Pacer(this.rung);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    const environment = this.reflections();
     this.shared = {
       kit: new Kit(),
       camera: this.camera,
@@ -93,6 +92,31 @@ export class GameView {
     this.composer.addPass(this.grade);
     this.arena = this.arenaOf(first);
     this.applyQuality();
+    // O celular joga fora o que está na placa de vídeo quando o jogo fica em segundo plano.
+    this.canvas.addEventListener('webglcontextrestored', this.restore);
+  }
+
+  /** A luz do ambiente refletida nos materiais. É desenhada na placa, sem cópia na memória. */
+  private reflections(): THREE.Texture {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const { texture } = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    pmrem.dispose();
+    return texture;
+  }
+
+  private readonly restore = (): void => {
+    const environment = this.reflections();
+    this.shared.environment = environment;
+    for (const arena of [...this.built.values(), ...(this.wardrobe ? [this.wardrobe] : [])]) arena.scene.environment = environment;
+    this.prepared.clear();
+    this.prepare(this.scenePass.scene);
+    this.resize(true);
+    this.pacer?.rest();
+  };
+
+  /** Radianos que um pixel da tela cobre na vertical. */
+  get anglePerPixel(): number {
+    return THREE.MathUtils.degToRad(this.camera.fov) / this.height;
   }
 
   private arenaOf(minigame: MinigameId): Arena {
@@ -162,6 +186,7 @@ export class GameView {
     if (!this.dressing) this.scenePass.scene = this.arena.scene;
     this.inMenu = this.arena.menu = menu;
     this.arena.reset(session);
+    separate(this.arena.scene);
     this.arena.snapCamera();
     this.prepare(this.arena.scene);
     this.resize(true);
@@ -198,8 +223,7 @@ export class GameView {
   }
 
   private applyQuality(): void {
-    const { quality, ratio, samples } = LADDER[this.rung]!;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, ratio));
+    const { quality, samples } = LADDER[this.rung]!;
     for (const arena of [...this.built.values(), ...(this.wardrobe ? [this.wardrobe] : [])]) arena.setQuality(quality);
     this.bloom.enabled = quality !== 'low';
     for (const target of [this.composer.renderTarget1, this.composer.renderTarget2]) {
@@ -207,8 +231,6 @@ export class GameView {
       target.samples = samples;
       target.dispose();
     }
-    // No mais leve, as sombras são refeitas um quadro sim, outro não.
-    this.renderer.shadowMap.autoUpdate = quality !== 'low';
     this.resize(true);
   }
 
@@ -218,6 +240,7 @@ export class GameView {
     if (!force && width === this.width && height === this.height) return;
     this.width = width;
     this.height = height;
+    this.renderer.setPixelRatio(pixelRatio(LADDER[this.rung]!.ratio, width, height, window.devicePixelRatio));
     this.renderer.setSize(width, height);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(width, height);
@@ -225,6 +248,24 @@ export class GameView {
     this.camera.updateProjectionMatrix();
     this.grade.uniforms.aspect!.value = this.camera.aspect;
     this.arena.resize(height * this.renderer.getPixelRatio());
+  }
+
+  /** No mais leve, as luzes se revezam: cada quadro refaz a sombra de uma só, ou de nenhuma se houver só uma. */
+  private paceShadows(scene: THREE.Scene): void {
+    let lights = this.casters.get(scene);
+    if (!lights) {
+      lights = [];
+      scene.traverse((o) => {
+        if ((o instanceof THREE.DirectionalLight || o instanceof THREE.SpotLight) && o.castShadow) lights!.push(o);
+      });
+      this.casters.set(scene, lights);
+    }
+    const turn = ++this.frames % Math.max(2, lights.length);
+    lights.forEach(({ shadow }, i) => {
+      shadow.autoUpdate = this.quality !== 'low';
+      // Mapa ainda vazio deixaria tudo na sombra por um quadro.
+      if (i === turn || !shadow.map) shadow.needsUpdate = true;
+    });
   }
 
   handle(events: readonly AnyEvent[], session: PlaySession): void {
@@ -241,7 +282,7 @@ export class GameView {
     u.time!.value = this.time % 10;
     u.flash!.value = shown.flash * this.shared.calm;
     u.danger!.value = shown.danger;
-    if (this.quality === 'low') this.renderer.shadowMap.needsUpdate = ++this.frames % 2 === 0;
+    this.paceShadows(shown.scene);
     if (!this.prepared.get(shown.scene)) {
       // O vestiário abre escuro: o último quadro do jogo mostraria outra pessoa no lugar da sua.
       if (shown === this.wardrobe) {
@@ -271,6 +312,7 @@ export class GameView {
   }
 
   dispose(): void {
+    this.canvas.removeEventListener('webglcontextrestored', this.restore);
     this.composer.dispose();
     this.renderer.dispose();
     this.canvas.remove();

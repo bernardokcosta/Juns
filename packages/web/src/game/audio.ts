@@ -121,6 +121,11 @@ export class Sfx {
     air.start();
   }
 
+  /** Retoma o som que o aparelho interrompeu. Quem nunca foi liberado continua calado. */
+  wake(): void {
+    if (this.ctx instanceof AudioContext && this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+  }
+
   /** De 0 a 1. */
   setVolume(volume: number): void {
     this.volume = volume;

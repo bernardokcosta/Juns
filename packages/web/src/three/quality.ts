@@ -19,7 +19,21 @@ export const LADDER: readonly Rung[] = [
   { quality: 'low', ratio: 1, samples: 2 },
   { quality: 'low', ratio: 0.8, samples: 2 },
   { quality: 'low', ratio: 0.65, samples: 0 },
+  { quality: 'low', ratio: 0.5, samples: 0 },
 ];
+
+/** Tela com que os tetos acima foram escolhidos, em pixels da página, e o quanto uma menor pode passar deles. */
+const USUAL_AREA = 1280 * 720;
+const MOST_BOOST = 1.7;
+
+/**
+ * Pixels por pixel da página. A tela do celular tem poucos da página e muitos de verdade: com o mesmo
+ * teto do computador a imagem ficaria borrada, e sobraria placa de vídeo.
+ */
+export function pixelRatio(ceiling: number, width: number, height: number, screen: number): number {
+  const boost = Math.min(MOST_BOOST, Math.max(1, Math.sqrt(USUAL_AREA / (width * height))));
+  return Math.min(screen, ceiling * boost);
+}
 
 export const rungOf = (quality: Quality) => LADDER.findIndex((r) => r.quality === quality);
 

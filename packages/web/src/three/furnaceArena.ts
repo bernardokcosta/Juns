@@ -433,8 +433,9 @@ export class FurnaceArena extends Arena {
       } else if (focus >= 0) {
         const x = laneX(focus, this.count);
         // A própria esteira manda no quadro; as vizinhas aparecem dos lados.
-        at.set(x - 0.15, this.narrow ? 6.4 : 5.2, this.narrow ? 5.9 : 5.7);
-        to.set(x - 0.15, 0.5, this.narrow ? -1.5 : -1.35);
+        const side = this.narrow ? 0.5 : 0.15;
+        at.set(x - side, this.narrow ? 6.4 : 5.2, this.narrow ? 5.9 : 5.7);
+        to.set(x - side, 0.5, this.narrow ? -1.5 : -1.35);
       } else {
         const far = this.narrow ? 2.1 : 1;
         at.set(0, 5.6 + wide * 0.62 * far, 6 + wide * 0.95 * far);

@@ -75,6 +75,8 @@
   "openMenu": "Avaa valikko",
   "soundOn": "Äänet päälle",
   "soundOff": "Äänet pois",
+  "fullScreen": "Koko näyttö",
+  "leaveFullScreen": "Poistu koko näytöstä",
   "settings": "Asetukset",
   "language": "Kieli",
   "automatic": "Automaattinen",

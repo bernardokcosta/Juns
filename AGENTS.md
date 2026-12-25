@@ -17,6 +17,10 @@ Comandos e estrutura: `README.md`.
   alemão e russo (palavras longas), japonês e árabe (direita para a esquerda: use propriedades lógicas no CSS).
 - **PC fraco conta.** Efeito novo caro precisa sair ou encolher em `Arena.setQuality('low')`. Não troque o número
   de luzes durante a rodada: recompila os materiais e trava a tela.
+- **Celular e tablet são só toque.** Todo botão tem pelo menos `--tap` de lado, e os tamanhos são em `rem`, que cresce com
+  a tela. Mexeu em tela? Confira 320×568, 390×844 e 820×1180, em pé e deitado, 1366×650 e 1920×1080, com e sem `.immersive`.
+- **Um material não serve a malhas de tipos diferentes** (comum, repetida, com osso): o Three.js procura o programa de novo a
+  cada quadro. `separate` e `skinned` (`three/kit.ts`) cuidam disso.
 - **Bots devolvem o mesmo `PlayerInput` de uma pessoa.** Nada de atalho nas regras.
 - **Mudou número de equilíbrio? Rode `balance`.** Medianas com 2, 3, 4 e 6 bots:
   - Eletroímã: 25, 40, 55 e 85 s. Ninguém deve morrer sem o peso ter trocado de mãos ao menos uma vez.
