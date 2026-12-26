@@ -58,6 +58,8 @@ export interface HudState {
   arrivedId: string | null;
   /** Você está com o olho na luneta. */
   scoped: boolean;
+  /** O navegador soltou o mouse no meio da mira: falta um clique para prender de novo. */
+  loose: boolean;
   /** Triagem: o que dizer agora sobre a sua esteira, e quantos erros você tem. */
   cue: 'burn' | 'let' | 'tool' | 'art' | 'faster' | null;
   errors: number;
@@ -111,6 +113,7 @@ export const useHud = create<HudState>(() => ({
   aimedAt: false,
   arrivedId: null,
   scoped: false,
+  loose: false,
   cue: null,
   errors: 0,
   news: null,

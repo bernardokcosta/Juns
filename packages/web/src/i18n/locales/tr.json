@@ -149,6 +149,8 @@
   "laserOn": "Lazer açık: ateş edilebilir",
   "reloading": "{name} şarjör dolduruyor",
   "wasShot": "{name} vuruldu",
+  "oClick": "Tıkla",
+  "looseMouse": "Fare serbest kaldı. Yeniden nişan almak için tıkla",
   "triName": "Ayıklama",
   "triRule": "Tabloları yak. Aletleri bırak geçsin. Üçüncü hatada yanan sensin.",
   "burn": "Yak",

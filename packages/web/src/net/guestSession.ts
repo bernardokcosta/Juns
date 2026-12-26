@@ -16,12 +16,11 @@ import { MAX_INPUTS_PER_PACKET, writeInputs, type SnapshotPacket } from './proto
 
 /** Sem notícias do anfitrião, a previsão para depois deste tanto de passos. */
 const MAX_AHEAD = 45;
-const SEND_EVERY = 1;
 /** Acima disto (em metros) a correção vai direto, sem deslizar. */
 const SNAP_DISTANCE = 3;
 /** Quanto da correção some por segundo: a sua logo, a dos outros sem parecer um salto. */
 const OWN_FADE = 12;
-const OTHERS_FADE = 7;
+const OTHERS_FADE = 6;
 /** Passos em que se supõe que os outros seguem na mesma direção. Depois disso param, em vez de sair correndo. */
 const TRUST_OTHERS = 20;
 
@@ -43,6 +42,8 @@ export class GuestSession implements PlaySession {
   private seq = 0;
   private accumulator = 0;
   private lastTick = -1;
+  /** O retrato mais novo, à espera do próximo quadro: refazer a previsão para cada um de uma rajada seria à toa. */
+  private arrived: { state: AnyState; ack: number; inputs: readonly PackedInput[] } | null = null;
   private live: boolean;
   private others: Record<string, PlayerInput> = {};
   /** Os outros, quando o último retrato já é velho demais para adivinhar por onde andam. */
@@ -95,11 +96,18 @@ export class GuestSession implements PlaySession {
     if (this.settled) return;
     const state = MINIGAMES[this.minigame].unpack(packet.state, this.ids);
     // O canal rápido pode entregar fora de ordem.
-    if (state.tick <= this.lastTick) return;
+    if (state.tick <= Math.max(this.lastTick, this.arrived?.state.tick ?? -1)) return;
+    this.arrived = { state, ack: packet.ack, inputs: packet.inputs };
+    this.quiet = 0;
+  }
+
+  /** Volta ao estado do anfitrião e refaz por cima dele o que ele ainda não viu. */
+  private adopt({ state, ack, inputs }: NonNullable<GuestSession['arrived']>): void {
+    this.arrived = null;
     this.others = {};
     this.othersStill = {};
     this.roster.forEach((c, i) => {
-      const packed = packet.inputs[i];
+      const packed = inputs[i];
       if (!packed || c.you) return;
       const input = { ...unpackInput(packed), action: false };
       this.others[c.id] = input;
@@ -108,12 +116,11 @@ export class GuestSession implements PlaySession {
     this.lastTick = state.tick;
     // O anfitrião já começou.
     this.hold = 0;
-    this.quiet = 0;
     const shown = this.live ? this.shown() : null;
     this.live = true;
     this.state = state;
     this.previous = posesOf(state);
-    this.pending = this.pending.filter((p) => p.seq > packet.ack);
+    this.pending = this.pending.filter((p) => p.seq > ack);
     this.pending.forEach((p, i) => {
       if (i === this.pending.length - 1) this.previous = posesOf(this.state);
       this.predict(p.input);
@@ -156,6 +163,7 @@ export class GuestSession implements PlaySession {
     const out = this.inbox;
     this.inbox = [];
     this.quiet += dt;
+    if (this.arrived && !this.settled) this.adopt(this.arrived);
     this.shift.forEach((s, i) => {
       const fade = Math.exp(-dt * (this.roster[i] === this.you ? OWN_FADE : OTHERS_FADE));
       s.x *= fade;
@@ -182,7 +190,8 @@ export class GuestSession implements PlaySession {
       const packed = packInput(this.claimed(read()));
       const input = unpackInput(packed);
       this.pending.push({ seq: ++this.seq, input, packed });
-      if (this.seq % SEND_EVERY === 0) this.flush();
+      // Um pacote por passo, cada um com os anteriores: a menos de 60 quadros, a cópia salva o que se perder.
+      this.flush();
       if (!this.live) continue;
       this.previous = posesOf(this.state);
       for (const e of this.predict(input)) {

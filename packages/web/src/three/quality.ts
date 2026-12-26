@@ -49,9 +49,12 @@ export function guessQuality(gpu: string): Quality {
 /** Segundos medidos antes de cada decisão, e os primeiros, que pagam a montagem da cena. */
 const WINDOW = 1.2;
 const WARMUP = 0.8;
-/** Abaixo de uns 48 quadros por segundo desce um degrau; abaixo de 24, dois. */
-const SLOW = 1 / 48;
-const CRAWL = 1 / 24;
+/**
+ * Abaixo de quatro quintos da taxa da tela desce um degrau; abaixo de dois quintos, dois. Acima de 90 Hz a
+ * conta para em 90: dali em diante a imagem bonita vale mais que o quadro a mais.
+ */
+const ENOUGH = 0.8;
+const MOST_WANTED = 90;
 
 /**
  * Decide quando descer um degrau. Se descer não acelera nada, o limite é outro (tela de
@@ -65,6 +68,12 @@ export class Pacer {
   private before = 0;
   private useless = 0;
   private settled = false;
+  /** Já houve uma janela lenta. Uma só pode ser a chamada ou outro programa abrindo. */
+  private doubt = false;
+  /** Segundos por quadro da última janela medida. */
+  average = 0;
+  /** Quadros por segundo que a tela mostraria se o computador desse conta. */
+  wanted = 60;
 
   constructor(start: number) {
     this.rung = this.start = start;
@@ -85,12 +94,18 @@ export class Pacer {
     if (this.total <= 0) return false;
     this.frames++;
     if (this.total < WINDOW) return false;
-    const average = this.total / this.frames;
+    const average = (this.average = this.total / this.frames);
     this.rest();
     if (this.before > 0) this.useless = average > this.before * 0.92 ? this.useless + 1 : 0;
-    if (average <= SLOW) {
+    const slow = 1 / (ENOUGH * Math.min(MOST_WANTED, this.wanted));
+    if (average <= slow) {
       this.before = 0;
       this.useless = 0;
+      this.doubt = false;
+      return false;
+    }
+    if (this.before === 0 && !this.doubt) {
+      this.doubt = true;
       return false;
     }
     if (this.useless >= 2) {
@@ -104,7 +119,7 @@ export class Pacer {
       return false;
     }
     this.before = average;
-    this.rung = Math.min(LADDER.length - 1, this.rung + (average > CRAWL ? 2 : 1));
+    this.rung = Math.min(LADDER.length - 1, this.rung + (average > slow * 2 ? 2 : 1));
     return true;
   }
 }

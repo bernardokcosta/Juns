@@ -186,6 +186,8 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
         const faded = solid.clone();
         faded.transparent = true;
         faded.depthWrite = false;
+        // Fica na cena, escondida, para ser preparada com o resto: montada só quando a câmera passa atrás dela, trava a tela.
+        add(geometry, faded).visible = false;
         return { mesh: add(geometry, solid), solid, faded };
       }),
     });

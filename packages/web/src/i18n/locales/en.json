@@ -149,6 +149,8 @@
   "laserOn": "Laser on: a shot can come",
   "reloading": "{name} is reloading",
   "wasShot": "{name} got shot",
+  "oClick": "Click",
+  "looseMouse": "The mouse got loose. Click to aim again",
   "triName": "Sorting",
   "triRule": "Burn the paintings. Let the tools through. On your third mistake, you burn.",
   "burn": "Burn",

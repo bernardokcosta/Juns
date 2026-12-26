@@ -126,7 +126,6 @@ export class FurnaceArena extends Arena {
     this.dropped.clear();
     this.build(session.roster.length);
     super.reset(session);
-    if (this.fresh) for (const v of this.people) v.person.prepare(['rest', 'fist'], ['flat', 'flat']);
   }
 
   private flames(x: number, count: number, power: number): void {

@@ -149,6 +149,8 @@
   "laserOn": "Lasern är på: skottet kan komma",
   "reloading": "{name} laddar om",
   "wasShot": "{name} blev skjuten",
+  "oClick": "Klicka",
+  "looseMouse": "Musen släppte. Klicka för att sikta igen",
   "triName": "Sortering",
   "triRule": "Bränn tavlorna. Släpp igenom verktygen. Vid tredje felet brinner du.",
   "burn": "Bränn",

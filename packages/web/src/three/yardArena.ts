@@ -147,11 +147,7 @@ export class YardArena extends Arena {
 
   override reset(session: PlaySession): void {
     super.reset(session);
-    for (const v of this.people) {
-      if (!this.fresh) continue;
-      v.person.attachCollar(this.collar());
-      v.person.prepare(['cradle', 'trigger'], ['flat', 'flat'], ['fist', 'fist']);
-    }
+    if (this.fresh) for (const v of this.people) v.person.attachCollar(this.collar());
     this.turn = -1;
     this.startTurn(session.state as LinhaState);
   }
@@ -604,10 +600,6 @@ export class YardArena extends Arena {
       if (Math.abs(goal - t.opacity) < 0.01) t.opacity = goal;
       for (const { mesh, solid, faded } of t.parts) {
         faded.opacity = t.opacity;
-        if (faded.bumpMap !== solid.bumpMap) {
-          faded.bumpMap = solid.bumpMap;
-          faded.needsUpdate = true;
-        }
         mesh.material = t.opacity < 1 ? faded : solid;
       }
     }

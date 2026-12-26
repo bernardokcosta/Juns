@@ -149,6 +149,8 @@
   "laserOn": "Láser encendido: puede disparar",
   "reloading": "{name} está recargando",
   "wasShot": "{name} recibió un disparo",
+  "oClick": "Haz clic",
+  "looseMouse": "El ratón se soltó. Haz clic para volver a apuntar",
   "triName": "Clasificación",
   "triRule": "Quema los cuadros. Deja pasar las herramientas. Al tercer error, ardes tú.",
   "burn": "Quemar",

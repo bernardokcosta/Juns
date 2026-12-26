@@ -149,6 +149,8 @@
   "laserOn": "Laser svítí: může padnout výstřel",
   "reloading": "{name} nabíjí",
   "wasShot": "{name} dostává zásah",
+  "oClick": "Klikni",
+  "looseMouse": "Myš se uvolnila. Klikni a miř dál",
   "triName": "Třídírna",
   "triRule": "Obrazy spal. Nářadí nech projet. Při třetí chybě hoříš ty.",
   "burn": "Spálit",

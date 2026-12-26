@@ -149,6 +149,8 @@
   "laserOn": "Laser an: Gleich kann es knallen",
   "reloading": "{name} lädt nach",
   "wasShot": "{name} wurde getroffen",
+  "oClick": "Klick",
+  "looseMouse": "Die Maus ist frei. Klick, um weiter zu zielen",
   "triName": "Aussortiert",
   "triRule": "Verbrenne die Gemälde. Lass die Werkzeuge durch. Beim dritten Fehler brennst du.",
   "burn": "Verbrennen",

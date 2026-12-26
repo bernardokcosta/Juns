@@ -149,6 +149,8 @@
   "laserOn": "Laser tændt: skuddet kan falde",
   "reloading": "{name} lader om",
   "wasShot": "{name} blev skudt",
+  "oClick": "Klik",
+  "looseMouse": "Musen slap fri. Klik for at sigte igen",
   "triName": "Sortering",
   "triRule": "Brænd malerierne. Lad værktøjet passere. Ved tredje fejl brænder du.",
   "burn": "Brænd",

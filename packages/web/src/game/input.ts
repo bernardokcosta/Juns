@@ -25,6 +25,8 @@ const FALSE_JUMP = 400;
 
 /** Espera entre dois pedidos para prender o mouse, em milissegundos. */
 const ASK_EVERY = 600;
+/** Recusas seguidas antes de desistir de prender o mouse. Logo depois de um Escape o navegador recusa por um segundo. */
+const MOST_REFUSED = 4;
 
 const findPad = () => navigator.getGamepads?.().find((g) => g?.connected);
 
@@ -88,6 +90,15 @@ export class InputHub {
   private mouse = false;
   private askAgainAt = 0;
   private locked = false;
+  /** O navegador já deixou prender o mouse uma vez: onde ele nunca deixa, não há o que avisar. */
+  private canLock = false;
+  /** Foi solto por Escape, tela cheia ou outra janela: só um clique no jogo prende de novo. */
+  private letGo = false;
+  /** Mirando com o mouse solto, à espera de um clique. */
+  loose = false;
+  /** `dropped`: o mouse estava preso e escapou agora. */
+  onLoose: (loose: boolean, dropped: boolean) => void = () => {};
+  private refused = 0;
   /** O próximo movimento não conta: o cursor saiu da tela, ou acabou de ser preso. */
   private skip = false;
   /** Velocidade da mira escolhida nos ajustes: 1 é o normal. */
@@ -123,17 +134,35 @@ export class InputHub {
     ask({ unadjustedMovement: true })
       .catch(() => ask())
       // O iframe pode não deixar: a borda da tela continua girando a mira.
-      .catch(() => {});
+      .catch(() => {
+        if (!this.canLock || !this.aiming || this.paused || this.locked) return;
+        // Recusou várias vezes seguidas: os cliques voltam a atirar com o mouse solto mesmo.
+        if (++this.refused > MOST_REFUSED) this.canLock = this.letGo = false;
+        this.setLoose(this.canLock);
+      });
+  }
+
+  private setLoose(loose: boolean, dropped = false): void {
+    if (loose === this.loose) return;
+    this.loose = loose;
+    this.onLoose(loose, dropped);
   }
 
   private readonly lockchange = (): void => {
     const was = this.locked;
     this.locked = document.pointerLockElement === this.surface;
     this.skip = true;
-    // A vez acabou enquanto o navegador ainda prendia o mouse.
-    if (this.locked && !this.aiming) this.release();
-    // Escape com o mouse preso só solta o mouse: a pausa precisa vir junto.
-    if (was && !this.locked && this.aiming && !this.paused) this.onPause();
+    if (this.locked) {
+      this.canLock = true;
+      this.letGo = false;
+      this.refused = 0;
+      this.setLoose(false);
+      // A vez acabou enquanto o navegador ainda prendia o mouse.
+      if (!this.aiming) this.release();
+    } else if (was && this.aiming && !this.paused) {
+      this.letGo = true;
+      this.setLoose(true, true);
+    }
   };
   /** Solta o mouse para usar os botões da tela. */
   free(): void {
@@ -148,6 +177,9 @@ export class InputHub {
     if (on === this.aiming) return;
     this.aiming = on;
     this.presses = [];
+    this.letGo = false;
+    this.refused = 0;
+    this.setLoose(false);
     if (on) {
       Object.assign(this.look, { yaw, tilt });
       // Já na chegada da vez, sem esperar o primeiro clique, que seria um tiro com o mouse ainda solto.
@@ -204,7 +236,7 @@ export class InputHub {
     if (!e.repeat && ACTION_KEYS.has(e.code)) this.press();
     this.keys.add(e.code);
     this.onKeyboard();
-    if (!e.repeat) this.grab();
+    if (!e.repeat && !this.letGo) this.grab();
   };
 
   private readonly keyup = (e: KeyboardEvent): void => {
@@ -219,7 +251,7 @@ export class InputHub {
     this.cursor = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height, px: e.clientX, py: e.clientY };
     if (!this.aiming || this.paused) return;
     // O navegador só prende o mouse pouco depois de um clique ou tecla, e às vezes recusa a primeira vez.
-    if (!this.locked && navigator.userActivation?.isActive && performance.now() > this.askAgainAt) this.grab();
+    if (!this.locked && !this.letGo && navigator.userActivation?.isActive && performance.now() > this.askAgainAt) this.grab();
     if (this.skip) {
       this.skip = false;
       return;
@@ -256,12 +288,14 @@ export class InputHub {
     }
     // No toque a mira é arrastada, não segue um cursor antigo.
     this.cursor = null;
+    this.setLoose(false);
     this.onTouch();
   };
 
   private readonly pointerdown = (e: PointerEvent): void => {
     if (e.pointerType !== 'mouse') return;
-    if (e.button === 0) this.press(this.aiming ? null : this.aimAt(e.clientX, e.clientY));
+    // O clique que prende o mouse de novo não é um tiro.
+    if (e.button === 0 && !this.loose) this.press(this.aiming ? null : this.aimAt(e.clientX, e.clientY));
     this.grab();
   };
 

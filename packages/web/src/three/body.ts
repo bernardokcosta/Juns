@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ball, brick, limb, noise3, polygonize, smax, smin, solidify, step, type Field, type Paint, type V } from './sdf';
+import { keep } from './slices';
 
 /** Corpo humano gerado por código: campos de distância presos a um esqueleto. */
 
@@ -472,11 +473,7 @@ function fatten(geometry: THREE.BufferGeometry, build: Build): THREE.BufferGeome
 
 const cached = new Map<string, THREE.BufferGeometry>();
 
-function once(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
-  let ready = cached.get(key);
-  if (!ready) cached.set(key, (ready = make()));
-  return ready;
-}
+const once = (key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry => keep(cached, key, make);
 
 const carve = (field: Field, min: V, max: V, size: number, coarse: boolean, paint?: Paint): THREE.BufferGeometry =>
   skin(solidify(field, polygonize(field, min, max, coarse ? size * 1.65 : size), paint));

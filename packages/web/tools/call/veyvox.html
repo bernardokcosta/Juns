@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chamada de mentira</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  iframe.away { width: 0; height: 0; }
+</style>
+<script type="module">
+  // Faz o papel do Veyvox: uma pessoa por iframe, cada um em um endereço próprio para ganhar um processo próprio.
+  const q = new URLSearchParams(location.search);
+  const people = Number(q.get('people') ?? 2);
+  /** Quem aparece na tela; os outros ficam minimizados. */
+  const seen = Number(q.get('seen') ?? 1);
+  const [delay, jitter, loss] = (q.get('net') ?? '0,0,0').split(',').map(Number);
+  /** Um Veyvox de antes da 1.18.6 não diz o motivo da perda de foco nem o estado da rede. */
+  const old = q.has('old');
+  const frames = [];
+  const wait = () => delay + Math.random() * jitter;
+  const stats = { fast: 0, fastBytes: 0, reliable: 0, biggest: 0 };
+
+  const tell = (to, type, fields = {}) => to.frame.contentWindow?.postMessage({ type: `host:${type}`, ...fields }, '*');
+  const peersOf = (me) => frames.filter((p) => p !== me && p.open).map((p) => ({ userId: p.id, displayName: p.name, avatarUrl: null, connected: true }));
+  const stateOf = () => ({ state: 'open', congested: false, ...(old ? {} : { rttMs: 2 * delay + jitter, lossPercent: loss * 100 }) });
+
+  const answers = {
+    ready(me) {
+      tell(me, 'init', {
+        gameId: 'juns', version: '0', roomId: 'sala', channelId: 'c', spaceId: 's', user: { id: me.id, displayName: me.name },
+        locale: q.get('locale') ?? 'pt', reducedMotion: false, audio: { deafened: false, sfxVolume: 0 }, focused: me.seen, visible: me.seen, capabilities: {},
+        features: { realtime: 1, visibility: 1, keyEvents: 1, presentation: 1, registeredSfx: 1, ...(old ? {} : { focusReason: 1, realtimeStats: 1 }) },
+      });
+    },
+    api_request(me, { requestId, endpoint }) {
+      const data = endpoint === 'ranking' ? { entries: [], me: { totalXp: 0, user: { id: me.id } } } : { hostId: 'p0' };
+      tell(me, 'api_response', { requestId, ok: true, data });
+    },
+    storage_get: (me, { requestId, key }) => tell(me, 'storage_response', { requestId, value: q.get(key) }),
+    audio_register_sfx: (me, { id }) => tell(me, 'audio_sfx_registered', { id, ok: true }),
+    set_presentation: (me) => tell(me, 'presentation_changed', { immersive: q.has('immersive'), orientation: 'any', keepAwake: true }),
+    realtime_open(me, { requestId }) {
+      me.open = true;
+      tell(me, 'realtime_opened', { requestId, ok: true, selfId: me.id, maxFastBytes: 1200, maxReliableBytes: 14336 });
+      tell(me, 'realtime_state', stateOf());
+      for (const p of frames) if (p.open) tell(p, 'realtime_peers', { peers: peersOf(p) });
+    },
+    realtime_send(me, { to, channel, data }) {
+      stats[channel]++;
+      if (channel === 'fast') {
+        stats.fastBytes += data.length;
+        stats.biggest = Math.max(stats.biggest, data.length);
+      }
+      for (const id of to) {
+        const peer = frames.find((p) => p.id === id);
+        if (!peer?.open) continue;
+        const deliver = () => tell(peer, 'realtime_message', { from: me.id, channel, data });
+        if (channel === 'fast') {
+          if (Math.random() < loss) continue;
+          const ms = wait();
+          if (ms > 0) setTimeout(deliver, ms);
+          else deliver();
+        } else {
+          // Garantido e em ordem.
+          const key = me.id + id;
+          const ready = new Promise((resolve) => setTimeout(resolve, wait()));
+          last.set(key, Promise.all([last.get(key), ready]).then(deliver));
+        }
+      }
+    },
+  };
+  const last = new Map();
+  addEventListener('message', (e) => {
+    const me = frames.find((p) => p.frame.contentWindow === e.source);
+    if (me && typeof e.data?.type === 'string') answers[e.data.type.slice(5)]?.(me, e.data);
+  });
+  for (let i = 0; i < people; i++) {
+    const frame = document.createElement('iframe');
+    frame.sandbox = 'allow-scripts allow-pointer-lock';
+    frame.allow = 'fullscreen; gamepad; autoplay';
+    if (i !== seen) frame.className = 'away';
+    frame.src = `http://p${i}.localhost:${location.port}/${q.get('build')}/index.html?r=sala`;
+    frames.push({ id: `p${i}`, name: ['Ana', 'Bia', 'Caio', 'Duda', 'Edu', 'Fabi'][i], frame, open: false, seen: i === seen });
+    document.body.append(frame);
+  }
+  Object.assign(window, {
+    stats,
+    /** Minimiza ou mostra o jogo, como o Veyvox faz. */
+    show(i, visible) {
+      frames[i].frame.className = visible ? '' : 'away';
+      tell(frames[i], 'visibility_changed', { visible, reason: visible ? 'shown' : 'minimized' });
+      tell(frames[i], 'focus_changed', visible ? { focused: true } : { focused: false, ...(old ? {} : { reason: 'hidden' }) });
+    },
+    focusChanged: (i, message) => tell(frames[i], 'focus_changed', message),
+    tellState: (i, message) => tell(frames[i], 'realtime_state', { ...stateOf(), ...message }),
+  });
+</script>

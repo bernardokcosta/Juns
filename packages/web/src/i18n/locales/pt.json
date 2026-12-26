@@ -149,6 +149,8 @@
   "laserOn": "Laser aceso: o tiro pode sair",
   "reloading": "{name} está recarregando",
   "wasShot": "{name} levou um tiro",
+  "oClick": "Clique",
+  "looseMouse": "O mouse se soltou. Clique para voltar a mirar",
   "triName": "Triagem",
   "triRule": "Queime os quadros. Deixe as ferramentas passarem. No terceiro erro, quem queima é você.",
   "burn": "Queimar",

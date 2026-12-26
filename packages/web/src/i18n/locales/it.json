@@ -149,6 +149,8 @@
   "laserOn": "Laser acceso: può sparare",
   "reloading": "{name} sta ricaricando",
   "wasShot": "Colpo a segno su {name}",
+  "oClick": "Clicca",
+  "looseMouse": "Il mouse si è liberato. Clicca per tornare a mirare",
   "triName": "Smistamento",
   "triRule": "Brucia i quadri. Lascia passare gli attrezzi. Al terzo errore, bruci tu.",
   "burn": "Bruciare",

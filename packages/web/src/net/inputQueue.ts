@@ -8,7 +8,7 @@ const TRIM_WINDOW = 45;
 const FLOOD = 6;
 const FLOOD_WINDOW = 12;
 /** Folga que fica para a próxima rajada. */
-const SLACK = 2;
+const SLACK = 1;
 const MAX_WAITING = 30;
 
 /**

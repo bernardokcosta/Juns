@@ -56,6 +56,8 @@ export class GameView {
   private readonly built = new Map<MinigameId, Arena>();
   /** Cenários com os materiais prontos (`true`) ou em preparo (`false`). */
   private readonly prepared = new Map<THREE.Scene, boolean>();
+  /** Muda quando o que foi preparado deixa de valer. */
+  private edition = 0;
   private arena: Arena;
   private wardrobe: Wardrobe | null = null;
   /** Com o vestiário aberto, o jogo ao fundo não é desenhado. */
@@ -64,11 +66,21 @@ export class GameView {
   private time = 0;
   private width = 1;
   private height = 1;
+  /** Pixels desenhados por pixel da página. */
+  private ratio = 1;
   private rung: number;
+  /** Qualidade em que as cenas estão montadas. No meio da rodada pode ficar acima da do degrau. */
+  quality: Quality;
+  /** O degrau já é do mais leve, e as cenas ainda não: a troca refaz os materiais e travaria a rodada por segundos. */
+  private owed = false;
   private readonly guess: Quality;
+  /** Quadros por segundo a que o jogo tenta chegar nesta tela. */
+  wanted = 60;
   /** Só no automático. */
   private pacer: Pacer | null = null;
   private frames = 0;
+  /** Enquanto as pessoas da rodada são vestidas, o que aconteceu e ainda não foi mostrado. */
+  private waiting: AnyEvent[] | null = null;
   private readonly casters = new WeakMap<THREE.Scene, (THREE.DirectionalLight | THREE.SpotLight)[]>();
 
   constructor(
@@ -87,6 +99,7 @@ export class GameView {
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     this.guess = guessQuality(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
     this.rung = rungOf(graphics === 'auto' ? this.guess : graphics);
+    this.quality = LADDER[this.rung]!.quality;
     if (graphics === 'auto') this.pacer = new Pacer(this.rung);
 
     const environment = this.reflections();
@@ -126,11 +139,17 @@ export class GameView {
     const environment = this.reflections();
     this.shared.environment = environment;
     for (const arena of [...this.built.values(), ...(this.wardrobe ? [this.wardrobe] : [])]) arena.scene.environment = environment;
-    this.prepared.clear();
-    this.prepare(this.scenePass.scene);
+    this.prepareAgain();
     this.resize(true);
     this.pacer?.rest();
   };
+
+  private prepareAgain(): void {
+    this.edition++;
+    this.prepared.clear();
+    // Com gente por vestir, o preparo vem depois dela: antes, as roupas ficariam de fora.
+    if (!this.waiting || this.dressing) this.prepare(this.scenePass.scene);
+  }
 
   /** Radianos que um pixel da tela cobre na vertical. */
   get anglePerPixel(): number {
@@ -155,6 +174,7 @@ export class GameView {
   private prepare(scene: THREE.Scene): void {
     if (this.prepared.has(scene)) return;
     this.prepared.set(scene, false);
+    const { edition } = this;
     // O programa depende de para onde se desenha: tem de ser o mesmo alvo do quadro de verdade.
     this.renderer.setRenderTarget(this.composer.readBuffer);
     this.renderer.compile(scene, this.camera);
@@ -163,6 +183,7 @@ export class GameView {
     // até o limite. Aqui a pergunta é aos programas que ainda existem.
     const limit = performance.now() + PREPARE_LIMIT;
     const check = () => {
+      if (edition !== this.edition) return;
       const programs = (this.renderer.info.programs ?? []) as unknown as { isReady(): boolean }[];
       if (performance.now() > limit || programs.every((p) => p.isReady())) load();
       else setTimeout(check, 10);
@@ -170,28 +191,57 @@ export class GameView {
     const textures = [...texturesOf(scene)];
     /** Uma fatia por vez, para a página e a chamada continuarem respondendo. */
     const load = () => {
+      if (edition !== this.edition) return;
       const until = performance.now() + SLICE;
       while (textures.length && performance.now() < until) this.renderer.initTexture(textures.pop()!);
       if (textures.length) return void setTimeout(load);
-      this.warm(scene);
-      this.prepared.set(scene, true);
+      warm(4);
+    };
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const done = new WeakSet<THREE.Object3D>();
+    const warm = (count: number) => {
+      if (edition !== this.edition) return;
+      const from = performance.now();
+      if (!this.warm(scene, done, count)) return void this.prepared.set(scene, true);
+      const sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      // A próxima fatia espera a placa terminar esta: sem isso todas se amontoariam no primeiro quadro.
+      const wait = () => {
+        const state = sent ? gl.clientWaitSync(sent, 0, 0) : gl.CONDITION_SATISFIED;
+        if (state === gl.TIMEOUT_EXPIRED && performance.now() < limit) return void setTimeout(wait);
+        gl.deleteSync(sent);
+        const took = performance.now() - from;
+        warm(took < SLICE * 2 ? Math.min(64, count * 2) : took > SLICE * 5 ? Math.ceil(count / 2) : count);
+      };
+      wait();
     };
     check();
   }
 
   /**
-   * Desenha tudo uma vez fora da tela, até o que está escondido. O que a placa só monta no primeiro
-   * uso (sombras, malhas, materiais das mortes) travaria o jogo no meio da rodada.
+   * Desenha uma vez fora da tela mais `count` peças, até as escondidas. O que a placa só monta no primeiro
+   * uso (sombras, malhas, materiais das mortes) travaria o jogo no meio da rodada. Vai em fatias porque de uma
+   * vez leva segundos, e o computador do anfitrião pararia a partida de todos. Devolve false quando não falta nada.
    */
-  private warm(scene: THREE.Scene): void {
+  private warm(scene: THREE.Scene, done: WeakSet<THREE.Object3D>, count: number): boolean {
     const hidden: THREE.Object3D[] = [];
     const culled: THREE.Object3D[] = [];
+    const masks: [THREE.Object3D, number][] = [];
+    let left = count;
     scene.traverse((o) => {
       if (!o.visible && !o.getObjectByProperty('isLight', true as never)) hidden.push(o);
-      if (o.frustumCulled) culled.push(o);
+      if (!(o as THREE.Mesh).material) return;
+      if (left > 0 && !done.has(o)) {
+        left--;
+        done.add(o);
+        if (o.frustumCulled) culled.push(o);
+      } else masks.push([o, o.layers.mask]);
     });
+    if (left === count) return false;
     for (const o of hidden) o.visible = true;
     for (const o of culled) o.frustumCulled = false;
+    // Esconder pela camada, e não por `visible`, para não apagar as luzes presas a uma peça.
+    for (const [o] of masks) o.layers.mask = 0;
     this.renderer.setRenderTarget(this.composer.readBuffer);
     // A sombra é preparada com a contagem de luzes do quadro anterior: só o segundo é igual aos do jogo.
     for (let n = 0; n < 2; n++) {
@@ -201,13 +251,12 @@ export class GameView {
     this.renderer.setRenderTarget(null);
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
-  }
-
-  get quality(): Quality {
-    return LADDER[this.rung]!.quality;
+    for (const [o, mask] of masks) o.layers.mask = mask;
+    return true;
   }
 
   setGraphics(graphics: Graphics): void {
+    this.owed = false;
     this.rung = rungOf(graphics === 'auto' ? this.guess : graphics);
     this.pacer = graphics === 'auto' ? new Pacer(this.rung) : null;
     this.applyQuality();
@@ -230,18 +279,39 @@ export class GameView {
     return this.arena.chainNoise;
   }
 
-  /** Troca para o cenário do minijogo desta sessão e monta as pessoas. */
+  /** O cenário já pode ser desenhado: as pessoas estão vestidas e os materiais, prontos. */
+  get ready(): boolean {
+    return !this.waiting && this.prepared.get(this.arena.scene) === true;
+  }
+
+  /** Troca para o cenário do minijogo desta sessão e monta as pessoas. Até elas ficarem prontas, a tela fica com o último quadro. */
   reset(session: PlaySession, menu: boolean): void {
+    const missed: AnyEvent[] = (this.waiting = []);
+    // O cartaz cobre o preparo; as rodadas seguintes do mesmo minijogo começam na hora.
+    if (this.owed && (menu || session.hold > 0)) {
+      this.owed = false;
+      this.rung = Math.max(this.rung, rungOf('low'));
+      this.pacer = new Pacer(this.rung);
+      this.applyQuality();
+    }
     this.arena = this.arenaOf(session.minigame);
     // Com o vestiário aberto, a partida do fundo pode recomeçar, mas não toma a tela.
     if (!this.dressing) this.scenePass.scene = this.arena.scene;
     this.inMenu = this.arena.menu = menu;
-    this.arena.reset(session);
-    separate(this.arena.scene);
-    this.arena.snapCamera();
-    this.prepare(this.arena.scene);
-    this.resize(true);
-    this.pacer?.rest();
+    const { arena } = this;
+    const enter = () => {
+      if (this.waiting !== missed) return;
+      if (!arena.sew(session, SLICE)) return void setTimeout(enter);
+      this.waiting = null;
+      arena.reset(session);
+      separate(arena.scene);
+      arena.snapCamera();
+      this.prepare(arena.scene);
+      this.resize(true);
+      this.pacer?.rest();
+      arena.handle(missed, session);
+    };
+    enter();
   }
 
   /** Abre o vestiário, ou troca a roupa de quem já está nele. */
@@ -270,11 +340,14 @@ export class GameView {
     this.dressing = false;
     this.wardrobe?.leave();
     this.scenePass.scene = this.arena.scene;
+    if (!this.waiting) this.prepare(this.arena.scene);
     this.arena.snapCamera();
   }
 
-  private applyQuality(): void {
+  private applyQuality(keep = false): void {
     const { quality, samples } = LADDER[this.rung]!;
+    const rebuilt = (quality === 'low') !== (this.quality === 'low');
+    this.quality = quality;
     for (const arena of [...this.built.values(), ...(this.wardrobe ? [this.wardrobe] : [])]) arena.setQuality(quality);
     this.bloom.enabled = quality !== 'low';
     const target = this.composer.renderTarget2;
@@ -282,25 +355,36 @@ export class GameView {
       target.samples = samples;
       target.dispose();
     }
-    this.resize(true);
+    if (rebuilt) this.prepareAgain();
+    this.resize(true, keep);
   }
 
-  private resize(force = false): void {
+  /**
+   * Com `keep`, só muda o tamanho dos alvos de dentro, e o último passe estica a imagem até a tela: mexer no
+   * canvas espera a placa esvaziar a fila, e com ela no limite isso trava a rodada por até um segundo.
+   */
+  private resize(force = false, keep = false): void {
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
     if (!force && width === this.width && height === this.height) return;
     this.width = width;
     this.height = height;
-    this.renderer.setPixelRatio(pixelRatio(LADDER[this.rung]!.ratio, width, height, window.devicePixelRatio));
-    this.renderer.setSize(width, height);
-    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    const { ratio, quality } = LADDER[this.rung]!;
+    // Com a troca de materiais esperando, só a nitidez alivia a placa.
+    const ceiling = quality === 'low' && this.quality !== 'low' ? Math.max(0.5, ratio * 0.8) : ratio;
+    this.ratio = pixelRatio(ceiling, width, height, window.devicePixelRatio);
+    if (!keep) {
+      this.renderer.setPixelRatio(this.ratio);
+      this.renderer.setSize(width, height);
+    }
+    this.composer.setPixelRatio(this.ratio);
     this.composer.setSize(width, height);
     // O brilho é borrado de qualquer jeito: com metade dos pontos custa um quarto.
-    if (this.quality === 'medium') this.bloom.setSize((width * this.renderer.getPixelRatio()) / 2, (height * this.renderer.getPixelRatio()) / 2);
+    if (this.quality === 'medium') this.bloom.setSize((width * this.ratio) / 2, (height * this.ratio) / 2);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.grade.uniforms.aspect!.value = this.camera.aspect;
-    this.arena.resize(height * this.renderer.getPixelRatio());
+    this.arena.resize(height * this.ratio);
   }
 
   /** Luzes que fazem sombra. */
@@ -336,14 +420,16 @@ export class GameView {
   }
 
   handle(events: readonly AnyEvent[], session: PlaySession): void {
-    this.arena.handle(events, session);
+    if (this.waiting) this.waiting.push(...events);
+    else this.arena.handle(events, session);
   }
 
   render(session: PlaySession, dt: number): void {
+    if (this.waiting && !this.dressing) return;
     this.resize();
     this.time += dt;
     const shown = this.dressing && this.wardrobe ? this.wardrobe : this.arena;
-    if (shown === this.wardrobe) shown.resize(this.height * this.renderer.getPixelRatio());
+    if (shown === this.wardrobe) shown.resize(this.height * this.ratio);
     shown.update(session, dt);
     const u = this.grade.uniforms;
     u.time!.value = this.time % 10;
@@ -359,14 +445,26 @@ export class GameView {
       return;
     }
     this.composer.render(dt);
+    if (this.pacer) this.pacer.wanted = this.wanted;
     if (!document.hidden && this.pacer?.frame(dt)) {
       this.rung = this.pacer.rung;
-      this.applyQuality();
+      if (LADDER[this.rung]!.quality === 'low' && this.quality !== 'low') {
+        this.owed = true;
+        this.resize(true, true);
+      } else {
+        // Menos pontos não ajudaram. Se ainda assim roda bem, os materiais mais leves não fazem falta.
+        if (this.pacer.average < 1 / 48) this.owed = false;
+        this.applyQuality(true);
+      }
     }
   }
 
   /** Posição na tela, em pixels, logo acima da cabeça da pessoa. */
   labelAt(index: number, out: { x: number; y: number; visible: boolean }): void {
+    if (this.waiting) {
+      out.visible = false;
+      return;
+    }
     this.arena.labelAt(index, out);
     out.x *= this.width;
     out.y *= this.height;
@@ -374,6 +472,7 @@ export class GameView {
 
   /** Direção no chão da pessoa até o cursor. */
   aimFrom(index: number, clientX: number, clientY: number): number | null {
+    if (this.waiting) return null;
     const rect = this.canvas.getBoundingClientRect();
     return this.arena.aimFrom(index, ((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
   }

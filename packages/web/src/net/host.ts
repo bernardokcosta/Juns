@@ -44,10 +44,10 @@ export interface RoomListener {
 }
 
 /**
- * Passos entre um retrato da partida e o próximo, se a rede de quem recebe aguentar: 30 por segundo com até
- * dois convidados e 20 com mais, para caber na internet de quem roda a partida.
+ * Passos entre um retrato da partida e o próximo, se a rede de quem recebe aguentar: 30 por segundo. Com a sala
+ * cheia são 150 mensagens e uns 70 kB por segundo, dentro do que o canal da chamada aceita (200 e 256 kB).
  */
-const snapshotEvery = (guests: number) => (guests <= 2 ? 2 : 3);
+const SNAPSHOT_EVERY = 2;
 export const PING_EVERY = 2;
 /** Sem nenhum sinal por este tempo, a conexão é dada como perdida. */
 export const SILENCE_LIMIT = 8;
@@ -86,6 +86,8 @@ export class HostRoom {
   private pingIn = PING_EVERY;
   private closed = false;
   private readonly key = newCode();
+  /** Comandos do último passo, quando há um retrato por mandar. */
+  private fresh: Readonly<Record<string, PlayerInput>> | null = null;
 
   constructor(
     private readonly network: Network,
@@ -288,6 +290,7 @@ export class HostRoom {
 
   private beginRound(): void {
     this.round++;
+    this.fresh = null;
     this.phase = 'play';
     for (const m of this.members) m.queue = new InputQueue();
     this.announce();
@@ -324,18 +327,27 @@ export class HostRoom {
     // As fases o convidado calcula sozinho.
     const news = events.filter((e) => e.type !== 'phase');
     if (news.length > 0) this.broadcast({ type: 'events', round: this.round, events: news });
-    const every = snapshotEvery(this.members.filter((m) => m.link).length);
-    const due = this.members.filter((m) => ++m.waited >= every || session.state.done);
-    if (!due.some((m) => m.link)) return;
+    for (const m of this.members) m.waited++;
+    this.fresh = inputs;
+  }
+
+  /** Um quadro lento anda vários passos de uma vez: só o último vira retrato, porque os outros já nasceriam velhos. */
+  private sendSnapshots(): void {
+    const { fresh, session } = this;
+    if (!fresh || !session) return;
+    const due = this.members.filter((m) => m.link && (m.waited >= SNAPSHOT_EVERY || session.state.done));
+    if (due.length === 0) return;
+    this.fresh = null;
     const state = MINIGAMES[session.minigame].pack(session.state);
-    const packed = session.roster.map((c) => packInput(inputs[c.id]!));
+    const packed = session.roster.map((c) => packInput(fresh[c.id]!));
     // Quem tem a rede lenta recebe menos retratos, sempre o mais novo, sem atrasar os outros.
-    for (const m of due) if (m.link?.sendFast(writeSnapshot(this.round, m.queue.ack, packed, state))) m.waited = 0;
+    for (const m of due) if (m.link?.sendFast(writeSnapshot(this.round, m.queue.ack, packed, state))) m.waited = Math.min(SNAPSHOT_EVERY - 1, m.waited - SNAPSHOT_EVERY);
   }
 
   /** Chamado a cada quadro, depois de a sessão avançar. */
   update(dt: number): void {
     if (this.closed) return;
+    this.sendSnapshots();
     if (this.phase === 'play' && this.session?.settled) {
       this.phase = this.session.matchOver ? 'final' : 'round';
       this.broadcast({ type: 'result', round: this.round, match: this.session.match });

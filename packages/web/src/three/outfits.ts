@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ARM_OPEN, collar, SLEEVES, torso, type Cut } from './body';
 import { limb, noise3, smax, smin, step, type Field, type V } from './sdf';
+import { keep } from './slices';
 import { canvas, seeded, toTexture } from './textures';
 
 /**
@@ -896,20 +897,14 @@ export const OUTFITS: readonly Outfit[] = [
 ];
 
 const drawn = new Map<string, Pattern>();
-export function patternOf(outfit: number, coarse: boolean): Pattern {
-  const key = `${outfit}:${coarse}`;
-  let pattern = drawn.get(key);
-  if (!pattern) drawn.set(key, (pattern = OUTFITS[outfit]!.draw(coarse ? 0.5 : 1)));
-  return pattern;
-}
+export const patternOf = (outfit: number, coarse: boolean): Pattern => keep(drawn, `${outfit}:${coarse}`, () => OUTFITS[outfit]!.draw(coarse ? 0.5 : 1));
 
 /** Janela do rosto, para o mesmo sombreador. */
 export const FACE = { width: 0.3, height: 0.46, bottom: 1.4 } as const;
-let face: Pattern | null = null;
+export const facePattern = (): Pattern => keep(drawn, 'face', drawFace);
 
 /** Rosto cansado: olheiras, barba por fazer, cortes. */
-export function facePattern(): Pattern {
-  if (face) return face;
+function drawFace(): Pattern {
   const random = seeded(77);
   const half = 1024;
   const k = half / FACE.width;
@@ -1007,8 +1002,7 @@ export function facePattern(): Pattern {
     const [px, py] = at(x, 1.768 + random() ** 0.7 * 0.08 + Math.abs(x) * -0.25);
     tone.fillRect(px, py, 1.6, 2 + random() * 2);
   }
-  face = { map: toTexture(tc, true), paint: toTexture(ic, false) };
-  return face;
+  return { map: toTexture(tc, true), paint: toTexture(ic, false) };
 }
 
 /** Lama e uso das peças por cima da roupa, nos vértices. */

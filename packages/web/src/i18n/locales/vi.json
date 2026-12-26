@@ -149,6 +149,8 @@
   "laserOn": "Laser đang bật: có thể bị bắn",
   "reloading": "{name} đang nạp đạn",
   "wasShot": "{name} trúng đạn",
+  "oClick": "Nhấp chuột",
+  "looseMouse": "Chuột bị thả ra. Nhấp để ngắm lại",
   "triName": "Phân loại",
   "triRule": "Đốt tranh. Để dụng cụ đi qua. Sai lần thứ ba, chính bạn sẽ cháy.",
   "burn": "Đốt",

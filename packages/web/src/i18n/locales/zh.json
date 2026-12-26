@@ -149,6 +149,8 @@
   "laserOn": "激光亮着：随时可能开枪",
   "reloading": "{name} 正在装弹",
   "wasShot": "{name} 中枪了",
+  "oClick": "点击",
+  "looseMouse": "鼠标已松开。点击继续瞄准",
   "triName": "分拣",
   "triRule": "烧掉画作，放过工具。错第三次，烧的就是你。",
   "burn": "烧掉",

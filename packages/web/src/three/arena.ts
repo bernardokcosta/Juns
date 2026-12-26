@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { AnyEvent } from '@juns/engine';
 import type { PlaySession } from '../game/session';
+import type { Grip } from './body';
 import { Particles, Stains } from './fx';
 import type { Kit } from './kit';
 import type { Quality } from './quality';
 import { Person, type PersonPose } from './person';
+import { slice } from './slices';
 
 /** Momentos do desenho que têm som próprio. */
 export type Beat = 'slam' | 'yank' | 'drop' | 'grind' | 'shove' | 'splat' | 'roast' | 'door' | 'hatch';
@@ -33,6 +35,12 @@ export const BLOOD = new THREE.Color(0.13, 0.004, 0.003);
 export const SPARK = new THREE.Color(1, 0.62, 0.25);
 const DUST = new THREE.Color(0.2, 0.19, 0.17);
 const FLOOR_UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Poses de mão de todos os cenários. São a parte mais demorada de vestir alguém: o menu já deixa prontas as de
+ * todos, e a partida abre sem esperar por elas.
+ */
+const HOLDS: readonly (readonly [Grip, Grip])[] = [['cradle', 'trigger'], ['flat', 'flat'], ['fist', 'fist'], ['rest', 'fist']];
 
 /** Em pé, sem fazer nada. */
 export const STILL: PersonPose = { speed: 0, action: 'free', holding: false, fear: 0.12, lunging: false, tired: false, stunned: false };
@@ -72,6 +80,9 @@ export abstract class Arena {
   /** As pessoas desta rodada acabaram de ser montadas, em vez de continuar da anterior. */
   protected fresh = true;
   protected quality: Quality = 'high';
+  /** Quantas pessoas do elenco `sewing` já têm as peças prontas. */
+  private sewn = 0;
+  private sewing = '';
 
   constructor(shared: Shared) {
     this.kit = shared.kit;
@@ -149,6 +160,29 @@ export abstract class Arena {
     this.fitCamera();
   }
 
+  private castOf(session: PlaySession): string {
+    return JSON.stringify([this.quality, session.roster.map((c) => [c.look, c.color, c.seat])]);
+  }
+
+  private dressed({ look, color, seat }: PlaySession['roster'][number]): Person {
+    const person = new Person(this.kit, look, { color, number: seat + 1 }, this.quality);
+    person.prepare(...HOLDS);
+    return person;
+  }
+
+  /**
+   * Deixa prontas as peças de quem vai entrar, por perto de `ms`, e devolve se não falta nenhuma. Vestir seis
+   * pessoas de uma vez leva segundos, e o computador do anfitrião pararia a partida de todos.
+   */
+  sew(session: PlaySession, ms: number): boolean {
+    const cast = this.castOf(session);
+    if (cast === this.cast) return true;
+    if (cast !== this.sewing) [this.sewing, this.sewn] = [cast, 0];
+    return slice(() => {
+      for (; this.sewn < session.roster.length; this.sewn++) this.dressed(session.roster[this.sewn]!).dispose();
+    }, ms);
+  }
+
   /** Monta as pessoas de uma rodada nova. O sangue só é limpo quando a partida muda. */
   reset(session: PlaySession): void {
     const match = session.roster.map((c) => c.id).join() + session.match.games.map((g) => g.id + g.rounds).join();
@@ -156,8 +190,8 @@ export abstract class Arena {
       this.clean();
       this.freshMatch = match;
     }
-    // Vestir seis pessoas trava a tela por um instante: com as mesmas pessoas, elas só se levantam.
-    const cast = JSON.stringify([this.quality, session.roster.map((c) => [c.look, c.color, c.seat])]);
+    // Com as mesmas pessoas, elas só se levantam.
+    const cast = this.castOf(session);
     this.fresh = cast !== this.cast;
     this.cast = cast;
     if (!this.fresh) {
@@ -176,7 +210,7 @@ export abstract class Arena {
       p.shadow.removeFromParent();
     }
     this.people = session.roster.map((c) => {
-      const person = new Person(this.kit, c.look, { color: c.color, number: c.seat + 1 }, this.quality);
+      const person = this.dressed(c);
       person.settle(STILL);
       this.scene.add(person.root);
       const shadow = new THREE.Mesh(this.shadowPlane, this.shadowMaterial);

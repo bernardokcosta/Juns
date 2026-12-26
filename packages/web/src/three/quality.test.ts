@@ -2,8 +2,9 @@ import { expect, it } from 'vitest';
 import { LADDER, Pacer, pixelRatio, rungOf } from './quality';
 
 /** Roda uns 40 s com uma máquina que leva `cost(degrau)` segundos por quadro. */
-function play(start: number, cost: (rung: number) => number): Pacer {
+function play(start: number, cost: (rung: number) => number, hz = 60): Pacer {
   const p = new Pacer(start);
+  p.wanted = hz;
   for (let t = 0; t < 40; ) {
     const dt = cost(p.rung);
     p.frame(dt);
@@ -24,6 +25,25 @@ it('desce só até ficar liso', () => {
 it('não piora a imagem à toa quando a tela é de 30 Hz', () => {
   expect(play(0, () => 1 / 30).rung).toBe(0);
   expect(play(rungOf('medium'), () => 1 / 30).rung).toBe(rungOf('medium'));
+});
+
+it('em monitor rápido quer mais que 60 quadros, sem perseguir os 300', () => {
+  const machine = (rung: number) => 1 / (58 + rung * 9);
+  expect(play(0, machine, 60).rung).toBe(0);
+  expect(play(0, machine, 144).rung).toBe(2);
+  expect(play(0, machine, 300).rung).toBe(2);
+});
+
+it('um tropeço passageiro não muda a imagem', () => {
+  const p = new Pacer(0);
+  let changes = 0;
+  for (let t = 0; t < 30; ) {
+    // Lento por um segundo e meio a cada dez, como quando outro programa abre.
+    const dt = t % 10 > 4 && t % 10 < 5.5 ? 1 / 25 : 1 / 60;
+    if (p.frame(dt)) changes++;
+    t += dt;
+  }
+  expect(changes).toBe(0);
 });
 
 it('para no último degrau', () => {

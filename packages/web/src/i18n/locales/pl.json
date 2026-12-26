@@ -149,6 +149,8 @@
   "laserOn": "Laser świeci: może paść strzał",
   "reloading": "{name} przeładowuje",
   "wasShot": "{name} dostaje kulkę",
+  "oClick": "Kliknij",
+  "looseMouse": "Mysz się uwolniła. Kliknij, by znów celować",
   "triName": "Sortownia",
   "triRule": "Pal obrazy. Przepuszczaj narzędzia. Przy trzecim błędzie płoniesz ty.",
   "burn": "Spal",

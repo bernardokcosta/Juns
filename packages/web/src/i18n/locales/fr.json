@@ -149,6 +149,8 @@
   "laserOn": "Laser allumé : le tir peut partir",
   "reloading": "{name} recharge",
   "wasShot": "{name} a pris une balle",
+  "oClick": "Clique",
+  "looseMouse": "La souris est libre. Clique pour viser à nouveau",
   "triName": "Tri",
   "triRule": "Brûle les tableaux. Laisse passer les outils. À la troisième erreur, c'est toi qui brûles.",
   "burn": "Brûler",

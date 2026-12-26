@@ -149,6 +149,8 @@
   "laserOn": "Laser aan: er kan een schot komen",
   "reloading": "{name} is aan het herladen",
   "wasShot": "{name} is geraakt",
+  "oClick": "Klik",
+  "looseMouse": "De muis is los. Klik om weer te richten",
   "triName": "Sorteren",
   "triRule": "Verbrand de schilderijen. Laat het gereedschap door. Bij je derde fout brand jij.",
   "burn": "Verbranden",

@@ -39,6 +39,7 @@ import { GameView } from '../three/view';
 import { Sfx } from './audio';
 import { InputHub } from './input';
 import type { Look } from './look';
+import { FramePace } from './pace';
 import { drawGames, type MatchPlan } from './plan';
 import { buildRoster, COLORS } from './roster';
 import { keepAwake } from './screen';
@@ -66,6 +67,8 @@ const AIMED_FAR = 4.4;
 /** Sem quadro por este tempo, a partida da sala anda pelo relógio do worker. */
 const STALLED_MS = 45;
 const NEWS_SECONDS = 2.2;
+/** Quanto o cartaz ainda fica depois de a cena aparecer atrás dele. */
+const CURTAIN = 0.5;
 const WRONG_SECONDS = 1.1;
 /** Na chamada, a espera antes de tentar entrar de novo na sala. */
 const RETRY_MS = 2500;
@@ -84,6 +87,9 @@ export class Game {
   private readonly stopAwake: () => void;
   private raf = 0;
   private last = 0;
+  private readonly pace = new FramePace();
+  /** Tempo que a partida andou desde o último desenho. */
+  private undrawn = 0;
   private hudIn = 0;
   private nextDemoIn = 0;
   private demoOf: MinigameId = 'linha';
@@ -128,6 +134,11 @@ export class Game {
       if (useHud.getState().touch) useHud.setState({ touch: false });
     };
     this.input.onPause = () => this.togglePause();
+    // A tela pede um clique. Sozinho, perder o mouse também pausa; em sala a partida continua.
+    this.input.onLoose = (loose, dropped) => {
+      useHud.setState({ loose });
+      if (dropped && !this.room) this.togglePause();
+    };
     this.view.onBeat = (beat) => {
       if (!this.view.menu) this.sfx[beat]();
     };
@@ -141,8 +152,12 @@ export class Game {
     if (!call) return;
     useHud.setState({ call: true, joining: true });
     this.shown = call.bridge.init.visible;
-    // Perder o teclado a própria janela do jogo percebe. O `focus_changed` do Veyvox também muda ao
-    // ensurdecer ou reconectar, e soltaria as teclas de quem está correndo.
+    // Perder o teclado a própria janela do jogo quase sempre percebe. O Veyvox avisa também ao ensurdecer e ao
+    // reconectar, com o teclado ainda aqui: soltar as teclas pararia quem está correndo. Antes da 1.18.6 ele não
+    // diz o motivo, e fica só com o que a janela percebe.
+    call.bridge.on('focus_changed', ({ focused, reason }) => {
+      if (!focused && (reason === 'hidden' || reason === 'window' || reason === 'covered')) this.input.clear();
+    });
     call.bridge.on('visibility_changed', ({ visible }) => {
       this.shown = visible;
       if (!visible) this.input.clear();
@@ -240,7 +255,8 @@ export class Game {
   /** Quem joga sozinho não precisa esperar o cartaz. */
   skipPoster(): void {
     if (this.room || !(this.session instanceof Session)) return;
-    this.session.hold = 0;
+    // Com a cena ainda por montar, um resto de cartaz espera por ela.
+    this.session.hold = this.view.ready ? 0 : 0.01;
     this.input.clear();
   }
 
@@ -512,7 +528,8 @@ export class Game {
 
   private readonly frame = (now: number): void => {
     this.raf = requestAnimationFrame(this.frame);
-    this.advance(now, this.shown);
+    if (!this.view.ready) this.pace.forget();
+    if (this.pace.due(now, this.view.menu, this.input.sight !== null)) this.advance(now, this.shown);
   };
 
   private advance(now: number, draw: boolean): void {
@@ -520,21 +537,28 @@ export class Game {
     this.last = now;
     const { paused, screen } = useHud.getState();
     if (paused && !this.room) {
-      this.view.render(this.session, 0);
+      if (draw) this.view.render(this.session, 0);
       return;
     }
     this.updateAim();
     this.input.steer(dt);
     // Atrás do vestiário ninguém vê a partida de demonstração: ela espera.
     const waiting = this.view.menu && useHud.getState().dressing;
+    // O cartaz espera a cena de quem roda a partida: num computador lento ela começaria sem nada na tela.
+    if (this.session instanceof Session && this.session.hold > 0 && !this.view.ready) this.session.hold = Math.max(this.session.hold, CURTAIN + dt);
     const events = waiting ? [] : this.session.advance(dt, () => (paused ? IDLE_INPUT : this.input.read()));
     this.gatherNews(events, dt);
     this.view.handle(events, this.session);
     if (!this.view.menu) this.playSounds(events, dt);
     this.room?.update(dt);
+    // O relógio do worker anda com a partida entre dois desenhos: sem somar, o corpo ficaria em câmera lenta
+    // e um computador lento pareceria rápido para quem escolhe os gráficos.
+    this.undrawn = Math.min(0.25, this.undrawn + dt);
     if (draw) {
       this.view.sight(this.input.sight);
-      this.view.render(this.session, dt);
+      this.view.wanted = 1 / (this.pace.period * this.pace.every(this.view.menu, this.input.sight !== null));
+      this.view.render(this.session, this.undrawn);
+      this.undrawn = 0;
       for (const listener of this.onFrame) listener(this);
     }
 
@@ -567,7 +591,7 @@ export class Game {
       // Sem mouse, começa olhando para o meio do pátio.
       this.input.setAiming(on, state.yaw, state.pitch);
     } else this.input.setAiming(false);
-    const cursor = on && !useHud.getState().paused ? 'none' : '';
+    const cursor = on && !useHud.getState().paused && !this.input.loose ? 'none' : '';
     if (this.view.canvas.style.cursor !== cursor) this.view.canvas.style.cursor = cursor;
   }
 

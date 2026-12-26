@@ -32,6 +32,7 @@ No canto da tela, com o jogo aberto ou no menu:
 - **Idioma:** 25, os mesmos do Juno e do Jolf. No automático, segue o do navegador ou o do Veyvox. Cada pessoa da sala vê no seu.
 - **Velocidade da mira**, no fuzil.
 - **Gráficos:** baixos, médios ou altos. No automático, o jogo reduz até rodar liso e desiste se reduzir não ajudar.
+  No meio da rodada só a nitidez muda; materiais e luzes mais leves esperam o próximo minijogo.
 - **Volume** e mudo.
 
 ## No Veyvox
@@ -71,6 +72,14 @@ pnpm --filter @juns/engine balance   # simula centenas de rodadas só com bots
 
 Para medir o desenho, com `pnpm dev` aberto, no console do navegador:
 `(await import('/tools/bench.ts')).bench('linha', 'medium')`.
+
+Para medir como na chamada, com uma pessoa por iframe e rede com atraso, tremor e perda (precisa do Chrome instalado),
+dentro de `packages/web`:
+
+```bash
+node tools/call/build.mjs . /tmp/depois           # e outra pasta para a versão a comparar
+node tools/call/measure.mjs --build antes=/tmp/antes --build depois=/tmp/depois --game linha --seat 1
+```
 
 ## Eletroímã
 
@@ -157,7 +166,7 @@ packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
   src/three/        view.ts (renderização), quality.ts (níveis gráficos) e uma arena por minijogo
                     person.ts, outfits.ts, gear.ts e ragdoll.ts: corpo, roupas, equipamento e quedas
   src/components/   menu, vestiário, escolha dos minijogos, sala, ajustes, sorteio e telas
-  tools/            wardrobeSheet.ts: fotos das peças do vestiário; lab.ts: bonecos e cenas quadro a quadro
+  tools/            wardrobeSheet.ts: fotos das peças do vestiário; lab.ts: bonecos e cenas quadro a quadro; call/: medição como na chamada
 scripts/          pack-plugin.mjs: monta o pacote do Veyvox
 ```
 

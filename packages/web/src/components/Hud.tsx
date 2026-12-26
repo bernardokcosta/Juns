@@ -146,6 +146,7 @@ function linhaOrder(s: HudState, you: HudPlayer | undefined): Order {
     return { word: shooter.you ? t('oGoodAim') : '', detail: t('nobody'), tone: 'calm' };
   }
   if (shooter.you) {
+    if (s.loose) return { word: t('oClick'), detail: t('looseMouse'), tone: 'danger' };
     if (s.phase === 'ready') return { word: t('oShoot'), detail: t('shootHint'), tone: 'danger' };
     const detail = s.news ?? '';
     return s.armed ? { word: t('oShoot'), detail, tone: 'danger', quick: true } : { word: t('oReload'), detail, tone: 'calm', quick: true };

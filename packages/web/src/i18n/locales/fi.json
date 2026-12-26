@@ -149,6 +149,8 @@
   "laserOn": "Laser päällä: laukaus voi tulla",
   "reloading": "{name} lataa asetta",
   "wasShot": "{name} sai osuman",
+  "oClick": "Klikkaa",
+  "looseMouse": "Hiiri irtosi. Klikkaa ja jatka tähtäämistä",
   "triName": "Lajittelu",
   "triRule": "Polta taulut. Päästä työkalut läpi. Kolmannesta virheestä palat itse.",
   "burn": "Polta",

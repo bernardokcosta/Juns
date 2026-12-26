@@ -149,6 +149,8 @@
   "laserOn": "Laser menyala: tembakan bisa datang",
   "reloading": "{name} sedang mengisi peluru",
   "wasShot": "{name} tertembak",
+  "oClick": "Klik",
+  "looseMouse": "Mouse terlepas. Klik untuk membidik lagi",
   "triName": "Penyortiran",
   "triRule": "Bakar lukisan. Biarkan perkakas lewat. Pada kesalahan ketiga, kamu yang terbakar.",
   "burn": "Bakar",

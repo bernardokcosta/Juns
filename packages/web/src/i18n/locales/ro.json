@@ -149,6 +149,8 @@
   "laserOn": "Laser aprins: poate veni focul",
   "reloading": "{name} reîncarcă",
   "wasShot": "{name} a fost lovit",
+  "oClick": "Clic",
+  "looseMouse": "Mouse-ul s-a eliberat. Dă clic ca să ochești din nou",
   "triName": "Sortare",
   "triRule": "Arde tablourile. Lasă uneltele să treacă. La a treia greșeală, arzi tu.",
   "burn": "Arde",

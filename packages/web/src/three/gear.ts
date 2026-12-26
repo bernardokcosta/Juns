@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { head as bareHead, HEAD_Y, type Bareness } from './body';
 import { box, merge } from './kit';
 import { ball, brick, limb, noise3, sculpt as carve, smax, smin, step, type Field, type Paint, type V } from './sdf';
+import { keep } from './slices';
 
 /** Capacetes e máscaras. A origem é o meio da cabeça, com o rosto para +Z. */
 
@@ -628,11 +629,8 @@ const THIN = { hat: [1, 2, 5, 6, 8], mask: [3, 5, 8] } as const;
 export function gearParts(slot: 'hat' | 'mask', index: number, light: boolean): Part[] {
   const coarse = light && !(THIN[slot] as readonly number[]).includes(index);
   const key = `${slot}:${index}:${coarse}`;
-  let parts = built.get(key);
-  if (!parts) {
+  return keep(built, key, () => {
     grain = coarse ? 1.6 : 1;
-    parts = (slot === 'hat' ? HATS : MASKS)[index]!.build();
-    built.set(key, parts);
-  }
-  return parts;
+    return (slot === 'hat' ? HATS : MASKS)[index]!.build();
+  });
 }

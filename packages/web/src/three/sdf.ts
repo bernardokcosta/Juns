@@ -10,6 +10,8 @@ export const step = (a: number, b: number, v: number) => {
   const t = clamp((v - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+/** `Math.hypot` cuida de números gigantes que aqui não existem, e custa várias vezes mais. */
+export const length3 = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
 /** União com solda de largura `k`. */
 export const smin = (a: number, b: number, k: number) => {
   const h = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1);
@@ -26,14 +28,14 @@ export function limb(x: number, y: number, z: number, a: V, b: V, ra: number, rb
   const py = y - a[1];
   const pz = z - a[2];
   const t = clamp((px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz), 0, 1);
-  return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (ra + (rb - ra) * t);
+  return length3(px - bx * t, py - by * t, pz - bz * t) - (ra + (rb - ra) * t);
 }
 
 export function ball(x: number, y: number, z: number, at: V, r: V): number {
   const px = (x - at[0]) / r[0];
   const py = (y - at[1]) / r[1];
   const pz = (z - at[2]) / r[2];
-  const k = Math.hypot(px, py, pz);
+  const k = length3(px, py, pz);
   return (k - 1) * Math.min(r[0], r[1], r[2]) * (k > 1 ? 1 : 1 / Math.max(0.35, k) ** 0.5);
 }
 
@@ -42,7 +44,7 @@ export function brick(x: number, y: number, z: number, at: V, half: V, r: number
   const px = Math.abs(x - at[0]) - half[0] + r;
   const py = Math.abs(y - at[1]) - half[1] + r;
   const pz = Math.abs(z - at[2]) - half[2] + r;
-  return Math.hypot(Math.max(px, 0), Math.max(py, 0), Math.max(pz, 0)) + Math.min(Math.max(px, py, pz), 0) - r;
+  return length3(Math.max(px, 0), Math.max(py, 0), Math.max(pz, 0)) + Math.min(Math.max(px, py, pz), 0) - r;
 }
 
 function hash3(x: number, y: number, z: number): number {

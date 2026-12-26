@@ -19,8 +19,16 @@ Comandos e estrutura: `README.md`.
   de luzes durante a rodada: recompila os materiais e trava a tela. Esconder um grupo com luz dentro também conta.
 - **O que só aparece no meio da rodada já fica na cena, escondido**, para `GameView.warm` prepará-lo antes. Confira com
   `tools/bench.ts`: `late` tem de vir vazio. Compare tempos na mesma execução, porque eles mudam com o uso do computador.
+  Para comparar versões como na chamada, `tools/call/measure.mjs` as intercala, com rede ruim e um iframe por pessoa.
+- **Montagem cara vai em fatias.** Peça de boneco entra por `keep` (`three/slices.ts`), e `Arena.sew` veste as pessoas aos
+  poucos atrás do cartaz. Trocar de ou para `low` refaz os materiais: só acontece no cartaz ou no menu. Não mude o
+  tamanho do canvas no meio da rodada: com a placa cheia isso trava por até um segundo.
+- **Quadros:** `FramePace` (`game/pace.ts`) limita acima de 170 Hz, menos com a mira na mão. O `dt` do desenho é o tempo
+  desde o último desenho, e não desde o último passo: em sala o relógio do worker anda entre os dois.
 - **A sombra das pessoas é uma malha só**, leve e invisível (`silhouette`, `shadowOnly`). Bonecos passam de uma rodada
   para a outra: o que a cena muda neles tem de voltar em `Person.stand`.
+- **Mouse preso:** o navegador o solta ao trocar de tela cheia, e só um clique prende de novo. `InputHub.onLoose` avisa, a tela
+  pede o clique, e esse clique não atira. Em sala, só motivo de teclado perdido (`hidden`, `window`, `covered`) solta as teclas.
 - **Celular e tablet são só toque.** Todo botão tem pelo menos `--tap` de lado, e os tamanhos são em `rem`, que cresce com
   a tela. Mexeu em tela? Confira 320×568, 390×844 e 820×1180, em pé e deitado, 1366×650 e 1920×1080, com e sem `.immersive`.
 - **Um material não serve a malhas de tipos diferentes** (comum, repetida, com osso): o Three.js procura o programa de novo a
@@ -44,12 +52,13 @@ Comandos e estrutura: `README.md`.
     `veyvox/callNetwork.ts`, com no máximo 1200 bytes por retrato e 14 KiB por mensagem garantida.
   - Mudou mensagem ou regra que afete a previsão? Suba `PROTOCOL` em `protocol.ts`.
   - Mudou a rede? Os testes usam `fakeNetwork.ts`, com atraso, tremor e perda. `REPORT=1 pnpm test` mostra o erro.
+    `smooth.test.ts` mede correção, saltos e atraso do comando em cada tipo de rede.
 - **Aparência** (`game/look.ts`) é uma lista curta de números, validada por `readLook`. Peça nova entra **no fim**
   da lista dela, senão muda a roupa de quem já salvou, e pede `PROTOCOL` novo. Depois gere de novo
   `assets/wardrobe.webp` com `tools/wardrobeSheet.ts`, no navegador com `pnpm dev` aberto.
 - **Força aplicada a cada quadro depende de `dt`.** Há monitor de 300 Hz: empurrão fixo por quadro fez o corpo voar.
   Use `Ragdoll.drive`, e `shove` só uma vez. `towerFall.test.ts` cobre a queda de 24 a 500 Hz.
-- **Mãos:** `Person.hold` escolhe a pose dos dedos e `grasp` agarra; o que a cena usa entra em `prepare`.
+- **Mãos:** `Person.hold` escolhe a pose dos dedos e `grasp` agarra; toda pose usada entra em `HOLDS` (`three/arena.ts`).
 - **Mexeu em boneco, roupa ou cena? Fotografe** com `tools/lab.ts`, de frente e de costas, nos três portes.
 - **Nada surge nem some de repente.** Porta abre, peça sai pela cortina, corpo cai com `ragdoll.ts`. Confira de
   perto se algo atravessa parede, roupa ou cenário.

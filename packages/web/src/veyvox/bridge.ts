@@ -1,6 +1,6 @@
 /**
  * Conversa com a página do Veyvox, que é quem mostra o jogo dentro de um iframe sem rede própria.
- * Contrato: docs/systems/games-platform.md do Veyvox, versão 1.18.4.
+ * Contrato: docs/systems/games-platform.md do Veyvox, versão 1.18.6. O que veio depois da 1.18.4 é opcional.
  */
 
 export interface CallPeer {
@@ -19,10 +19,13 @@ export interface HostInit {
   visible: boolean;
 }
 
+/** Por que o jogo está sem foco. Com mais de um motivo, vem o primeiro desta ordem. */
+export type FocusReason = 'hidden' | 'window' | 'covered' | 'reconnecting' | 'deafened';
+
 /** O que o Veyvox avisa, com o nome da mensagem sem o `host:`. */
 interface Signals {
   ws_invalidated: object;
-  focus_changed: { focused: boolean };
+  focus_changed: { focused: boolean; reason?: FocusReason };
   visibility_changed: { visible: boolean };
   locale_changed: { locale: string };
   presentation_changed: { immersive: boolean };
