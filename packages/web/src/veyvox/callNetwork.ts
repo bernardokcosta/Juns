@@ -1,3 +1,4 @@
+import { join, type Bytes } from '../net/bytes';
 import { cleanName } from '../net/protocol';
 import { NetError, type Link, type Network, type Person } from '../net/link';
 import type { Bridge, CallPeer, CallState } from './bridge';
@@ -23,24 +24,33 @@ function readFrame(data: unknown): Frame | null {
 }
 
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(ID_LENGTH / 2)), (b) => b.toString(16).padStart(2, '0')).join('');
+/** O código de uma conexão nos pacotes rápidos: quatro bytes. */
+const idBytes = (id: string) => Uint8Array.from({ length: ID_LENGTH / 2 }, (_, i) => parseInt(id.slice(2 * i, 2 * i + 2), 16));
 
 class CallLink implements Link {
   onMessage: (message: unknown) => void = () => {};
-  onFast: (text: unknown) => void = () => {};
+  onFast: (data: unknown) => void = () => {};
   onClose: () => void = () => {};
   closed = false;
+  readonly bytes: Uint8Array;
 
   constructor(
     private readonly net: CallNetwork,
     readonly id: string,
     readonly who: Person,
-  ) {}
+  ) {
+    this.bytes = idBytes(id);
+  }
+
+  get direct(): boolean {
+    return this.net.isDirect(this.who.id);
+  }
 
   send(message: unknown): void {
     if (!this.closed) this.net.post(this.who.id, ['msg', this.id, message]);
   }
-  sendFast(text: string): boolean {
-    return !this.closed && this.net.postFast(this.who.id, this.id + text);
+  sendFast(bytes: Bytes): boolean {
+    return this.net.cast([this], bytes).length > 0;
   }
   close(): void {
     if (this.closed) return;
@@ -93,6 +103,10 @@ export class CallNetwork implements Network {
 
   reaches(userId: string): boolean {
     return this.state === 'open' && this.peers.get(userId)?.connected === true;
+  }
+
+  isDirect(userId: string): boolean {
+    return this.peers.get(userId)?.direct === true;
   }
 
   /** O canal funciona, e quem roda a partida não está mais nele. */
@@ -199,9 +213,13 @@ export class CallNetwork implements Network {
   }
 
   private receiveFast(from: string, data: unknown): void {
-    if (typeof data !== 'string') return;
+    if (!(data instanceof ArrayBuffer)) return;
     const link = this.links.get(from);
-    if (link && data.startsWith(link.id)) link.onFast(data.slice(ID_LENGTH));
+    const bytes = new Uint8Array(data);
+    const start = 1 + (bytes[0] ?? 0) * 4;
+    if (!link || bytes.length < start) return;
+    // Quem reabriu o jogo não ouve o que era para a conexão antiga.
+    for (let at = 1; at < start; at += 4) if (link.bytes.every((b, i) => b === bytes[at + i])) return link.onFast(bytes.subarray(start));
   }
 
   post(to: string, frame: Frame): void {
@@ -215,10 +233,16 @@ export class CallNetwork implements Network {
     this.bridge.post('realtime_send', { to: [to], channel: 'reliable', data });
   }
 
-  /** O canal rápido só leva números e sinais, então letras e bytes são a mesma conta. */
-  postFast(to: string, data: string): boolean {
-    if (!this.reaches(to) || this.congested || data.length > MAX_FAST) return false;
-    this.bridge.post('realtime_send', { to: [to], channel: 'fast', data });
-    return true;
+  /**
+   * Um pacote só para todos: o servidor da chamada o copia. Um por pessoa enchia o canal, que com perda de pacotes
+   * jogava fora um em cada quatro retratos. No começo vão o número de conexões e o código de cada uma.
+   */
+  cast(links: readonly CallLink[], bytes: Bytes): readonly CallLink[] {
+    // O aviso de fila cheia é do servidor: quem está ligado direto não espera por ele.
+    const open = links.filter((l) => !l.closed && this.reaches(l.who.id) && (l.direct || !this.congested));
+    const data = join([Uint8Array.of(open.length), ...open.map((l) => l.bytes), bytes]);
+    if (open.length === 0 || data.length > MAX_FAST) return [];
+    this.bridge.post('realtime_send', { to: open.map((l) => l.who.id), channel: 'fast', data: data.buffer }, [data.buffer]);
+    return open;
   }
 }

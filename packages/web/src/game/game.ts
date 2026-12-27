@@ -65,7 +65,7 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 const AIMED_NEAR = 2.8;
 const AIMED_FAR = 4.4;
 /** Sem quadro por este tempo, a partida da sala anda pelo relógio do worker. */
-const STALLED_MS = 45;
+const STALLED_MS = 30;
 const NEWS_SECONDS = 2.2;
 /** Quanto o cartaz ainda fica depois de a cena aparecer atrás dele. */
 const CURTAIN = 0.5;

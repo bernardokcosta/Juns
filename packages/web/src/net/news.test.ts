@@ -1,13 +1,13 @@
 import { SIM_DT, type AnyEvent, type MinigameId, type PlayerInput } from '@juns/engine';
 import { afterEach, expect, it, vi } from 'vitest';
-import { FakeNetwork } from './fakeNetwork';
+import { FakeNetwork, settle } from './fakeNetwork';
 import { GuestRoom } from './guest';
 import { GuestSession } from './guestSession';
 import { HostRoom } from './host';
 
 /** Quanto tempo leva para a pessoa ver que alguém morreu ou recebeu o peso, com pacotes se perdendo. */
 const NET = { delay: 0.05, jitter: 0.025, loss: 0.05 };
-const DECISIVE = ['pass', 'caught', 'hit', 'boom', 'arrive', 'cleared', 'doom', 'win'];
+const DECISIVE = ['pass', 'caught', 'hit', 'wound', 'boom', 'arrive', 'cleared', 'doom', 'win'];
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -44,7 +44,7 @@ async function play(game: MinigameId, seconds: number) {
     host.update(SIM_DT);
     note(seen, guest.session?.advance(SIM_DT, hand) ?? [], t);
     guest.update(SIM_DT);
-    for (let i = 0; i < 8; i++) await Promise.resolve();
+    await settle();
   }
   return { happened, waits: seen.map((s, i) => (s.at - happened[i]!.at) * 1000), seen };
 }

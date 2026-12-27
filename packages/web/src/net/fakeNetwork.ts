@@ -1,3 +1,4 @@
+import type { Bytes } from './bytes';
 import { NetError, type Link, type Network } from './link';
 
 interface Options {
@@ -8,6 +9,8 @@ interface Options {
   loss: number;
   /** Bytes por segundo em cada sentido. Sem isto, a rede não tem limite. */
   bandwidth?: number;
+  /** Como quando a chamada não consegue ligar as pessoas direto. */
+  relayed?: boolean;
 }
 
 /** Segundos até o canal garantido perceber uma perda e reenviar. */
@@ -24,6 +27,10 @@ class FakeLink implements Link {
   private busyUntil = 0;
 
   constructor(private readonly net: FakeNetwork) {}
+
+  get direct(): boolean {
+    return !this.net.options.relayed;
+  }
 
   /** Ocupa a rede com este tanto de bytes e devolve a espera até tudo sair. */
   private occupy(bytes: number): number {
@@ -44,15 +51,15 @@ class FakeLink implements Link {
     this.lastArrival = Math.max(this.lastArrival, this.net.arrival() + wait + again);
     this.net.at(this.lastArrival, () => this.peer.open && this.peer.onMessage(JSON.parse(text)));
   }
-  sendFast(text: string): boolean {
+  sendFast(bytes: Bytes): boolean {
     const { bandwidth = Infinity, loss } = this.net.options;
-    this.net.fastBytes = Math.max(this.net.fastBytes, text.length);
+    this.net.fastBytes = Math.max(this.net.fastBytes, bytes.length);
     // O mesmo limite de fila do WebRTC.
-    if (!this.open || (this.busyUntil - this.net.now) * bandwidth > 700) return false;
-    this.net.totalFast += text.length;
-    const wait = this.occupy(text.length);
+    if (!this.open || (this.busyUntil - this.net.now) * bandwidth > 600) return false;
+    this.net.totalFast += bytes.length;
+    const wait = this.occupy(bytes.length);
     if (this.net.random() < loss) return true;
-    this.net.at(this.net.arrival() + wait, () => this.peer.open && this.peer.onFast(text));
+    this.net.at(this.net.arrival() + wait, () => this.peer.open && this.peer.onFast(bytes));
     return true;
   }
   close(): void {
@@ -118,4 +125,14 @@ export class FakeNetwork implements Network {
     link.open = false;
     link.peer.open = false;
   }
+}
+
+/** O relógio de verdade, guardado antes de os testes trocarem os relógios. */
+const breathe = setTimeout;
+let settled = 0;
+
+/** Espera as promessas em aberto. De vez em quando cede a vez: preso num teste longo, o Vitest o daria por travado. */
+export async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  if (++settled % 600 === 0) await new Promise<void>((done) => void breathe(done, 0));
 }

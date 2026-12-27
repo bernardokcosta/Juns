@@ -139,7 +139,7 @@ export const SLIDE = 0.88;
 export const DIVE_COOLDOWN = 1.7;
 
 /** Recarga pelo número de corredores: contra um só, ele precisa de tempo; contra cinco, o atirador precisa de tiros. */
-const RELOADS = [6.2, 3.3, 2.3, 1.75, 1.4] as const;
+const RELOADS = [14.9, 7.9, 5.5, 4.2, 3.35] as const;
 export function reloadFor(runners: number): number {
   return RELOADS[Math.max(1, Math.min(RELOADS.length, runners)) - 1]!;
 }

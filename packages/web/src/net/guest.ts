@@ -81,14 +81,14 @@ export class GuestRoom {
     };
     link.onFast = (raw) => {
       if (this.link !== link) return;
-      const packet = readSnapshot(raw);
+      const packet = readSnapshot(raw, this.youId);
       if (!packet || packet.round !== this.session?.round) return;
       this.silence = 0;
       try {
         this.hear(this.session, packet.first, packet.events, false);
         this.session.receiveSnapshot(packet);
       } catch {
-        // Retrato quebrado: o próximo chega em 50 ms.
+        // Retrato quebrado: o próximo já vem.
       }
     };
     link.onClose = () => {
@@ -128,9 +128,10 @@ export class GuestRoom {
         if (!seats || !match || typeof message.seed !== 'string' || !isMinigameId(message.minigame)) return;
         const hold = typeof message.hold === 'number' ? Math.max(0, Math.min(10, message.hold)) : 0;
         const roster = seats.map((s) => contestant(s.id, s.name, s.seat, s.bot, s.id === this.youId, s.look));
-        this.session = new GuestSession(message.round, message.minigame, roster, match, message.seed, message.tick > 30, hold, (text) =>
-          this.link?.sendFast(text) ?? false,
-        );
+        this.session = new GuestSession(message.round, message.minigame, roster, match, message.seed, message.tick > 30, hold, {
+          send: (bytes) => this.link?.sendFast(bytes) ?? false,
+          direct: () => this.link?.direct ?? false,
+        });
         this.listener.round(this.session);
         break;
       }

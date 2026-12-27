@@ -12,18 +12,16 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { packLook, PARTS, presetLook, randomLook, readLook, type Look } from '../game/look';
 import type { PlaySession } from '../game/session';
-import { FakeNetwork } from './fakeNetwork';
+import { decode, encode } from './bytes';
+import { FakeNetwork, settle } from './fakeNetwork';
 import { GuestRoom } from './guest';
 import { GuestSession } from './guestSession';
 import { HostRoom } from './host';
 import { InputQueue } from './inputQueue';
-import { cleanCode, cleanName, readInputs, readSeats, readSnapshot, readToHost, writeInputs } from './protocol';
+import { cleanCode, cleanName, readInputs, readSeats, readSnapshot, readToHost, writeInputs, writeSnapshot } from './protocol';
 
 const DT = 1 / 60;
 const GOOD = { delay: 0.05, jitter: 0.03, loss: 0.05 };
-const flush = async () => {
-  for (let i = 0; i < 8; i++) await Promise.resolve();
-};
 
 /** Uma pessoa simulada: anda em círculos, mudando de direção, e aperta os botões. */
 const walker = (phase: number) => {
@@ -68,7 +66,7 @@ class Table {
       this.tick(this.host, DT);
       for (const g of this.guests) this.tick(g, DT);
       each();
-      await flush();
+      await settle();
     }
   }
 }
@@ -166,6 +164,7 @@ describe('partida pela rede', () => {
     ['linha', 'boa', GOOD],
     ['linha', 'ruim', BAD],
     ['linha', 'lenta', SLOW],
+    ['linha', 'ruim, pelo servidor da chamada', { ...BAD, relayed: true }],
     ['triagem', 'boa', GOOD],
     ['triagem', 'ruim', BAD],
     ['triagem', 'lenta', SLOW],
@@ -336,7 +335,8 @@ describe('dados que chegam de fora', () => {
     for (const junk of [null, 5, 'x', [], {}, { type: 'hello' }, { type: 'start' }, { type: 'hello', version: 1, token: 'x'.repeat(999), name: {} }]) {
       link.send(junk);
     }
-    for (const junk of ['', '{', '[]', '[1,1,[[9999,0,null,0]]]', '[1,-5,[]]', JSON.stringify([1, 1, Array(500).fill([0, 0, null, 0, 0])])]) {
+    const many = Array(500).fill([0, 0, null, 0, 0]);
+    for (const junk of [encode(), encode([]), encode(1, 1, [[9999, 0, null, 0]]), encode(1, -5, []), encode(1, 1, many), encode(1, 1, many).slice(0, 90), Uint8Array.of(0x84, 255, 255, 255, 127)]) {
       link.sendFast(junk);
     }
     await t.run(4);
@@ -351,8 +351,12 @@ describe('dados que chegam de fora', () => {
     expect(cleanName('   ', 'Visita')).toBe('Visita');
     expect(cleanCode(' ab-c2 3x')).toBe('ABC23');
     expect(readToHost({ type: 'hello', version: 1, token: 'curto', name: 'x' })).toBeNull();
-    expect(readInputs('[1,1,[[0,0,null,1,0]]]')?.inputs).toEqual([{ ...IDLE_INPUT, action: true }]);
-    expect(readSnapshot('[1,2]')).toBeNull();
+    expect(readInputs(encode(1, 1, [[0, 0, null, 1, 0]]))?.inputs).toEqual([{ ...IDLE_INPUT, action: true }]);
+    expect(readSnapshot(encode(1, 2), 'p1')).toBeNull();
+    expect(readSnapshot('[1,2]', 'p1')).toBeNull();
+    const packet = writeSnapshot(3, [{ id: 'p1', ack: 40 }, { id: 'p12', ack: 7 }], [], [1.5], 9, [encode({ type: 'win', player: 2 })]);
+    expect(readSnapshot(packet, 'p12')).toEqual({ round: 3, ack: 7, inputs: [], state: [1.5], first: 9, events: [{ type: 'win', player: 2 }] });
+    expect(readSnapshot(packet, 'p2')).toBeNull();
   });
 
   it('aparência inválida é trocada pela do lugar', () => {
@@ -372,17 +376,17 @@ describe('dados que chegam de fora', () => {
     const go = packInput({ ...IDLE_INPUT, moveX: 1 });
     const hit = packInput({ ...IDLE_INPUT, moveX: 1, action: true });
     const sent = [go, go, go, hit, go, go];
-    const text = writeInputs(2, 7, sent);
-    expect(text).toBe(`[2,7,[${JSON.stringify(go)},2,${JSON.stringify(hit)},${JSON.stringify(go)},1]]`);
-    expect(readInputs(text)).toEqual({ round: 2, first: 7, inputs: sent.map(unpackInput) });
-    expect(readInputs('[1,1,[[0,0,null,0,0],30]]')).toBeNull();
-    expect(readInputs('[1,1,[5]]')?.inputs).toEqual([]);
+    const bytes = writeInputs(2, 7, sent);
+    expect(decode(bytes)).toEqual([2, 7, [go, 2, hit, go, 1]]);
+    expect(readInputs(bytes)).toEqual({ round: 2, first: 7, inputs: sent.map(unpackInput) });
+    expect(readInputs(encode(1, 1, [[0, 0, null, 0, 0], 30]))).toBeNull();
+    expect(readInputs(encode(1, 1, [5]))?.inputs).toEqual([]);
   });
 });
 
 it('prever o sorteio com alguém encostado não deixa o peso sem dono', () => {
   const roster = ['a', 'b'].map((id, i) => ({ id, name: id, color: '#fff', seat: i, look: presetLook(i), bot: false, you: i === 0 }));
-  const s = new GuestSession(1, 'eletroima', roster, createMatch(['a', 'b'], [{ id: 'eletroima', rounds: 1 }]), 'x', false, 0, () => true);
+  const s = new GuestSession(1, 'eletroima', roster, createMatch(['a', 'b'], [{ id: 'eletroima', rounds: 1 }]), 'x', false, 0, { send: () => true, direct: () => true });
   Object.assign(s.state, { phase: 'pick', picked: 1, t: 1, duration: 1.05 });
   s.state.players.forEach((p, i) => Object.assign(p, { x: i * 0.85, z: 0 }));
   for (let i = 0; i < 20; i++) s.advance(DT, () => IDLE_INPUT);

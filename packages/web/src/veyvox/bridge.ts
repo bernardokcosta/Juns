@@ -7,6 +7,8 @@ export interface CallPeer {
   userId: string;
   displayName: string;
   connected: boolean;
+  /** Os pacotes rápidos vão direto a esta pessoa, sem passar pelo servidor da chamada. Só no Veyvox que sabe ligar. */
+  direct?: boolean;
 }
 
 export type CallState = 'open' | 'reconnecting' | 'closed';

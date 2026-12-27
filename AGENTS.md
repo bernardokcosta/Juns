@@ -36,8 +36,8 @@ Comandos e estrutura: `README.md`.
 - **Bots devolvem o mesmo `PlayerInput` de uma pessoa.** Nada de atalho nas regras.
 - **Mudou número de equilíbrio? Rode `balance`.** Medianas com 2, 3, 4 e 6 bots:
   - Eletroímã: 25, 40, 55 e 85 s. Ninguém deve morrer sem o peso ter trocado de mãos ao menos uma vez.
-  - Linha de Tiro: 100, 150, 215 e 310 s, com metade a dois terços dos corredores mortos e quase todos feridos.
-    Com 2, cada lado vence perto de metade das vezes.
+  - Linha de Tiro: 105, 145, 200 e 295 s, com perto de metade dos corredores mortos e três quartos feridos. Com 2, quem
+    corre vence três de cada quatro vezes. A recarga longa (15 a 3,4 s) foi pedida: cada tiro tem de pesar.
   - Triagem: 34, 38, 40 e 43 s, com a primeira morte perto de 25 s.
 - **Tom: 16+, sombrio e pesado, nada de brinquedo.** O que fazer tem de estar claro nos primeiros segundos, sem
   ler instruções: uma regra por minijogo, poucas ações e a ordem do momento em letras enormes.
@@ -49,7 +49,11 @@ Comandos e estrutura: `README.md`.
     com uma folga pequena. Sem isso, o que a pessoa viu acontecer é desfeito na tela dela.
   - O canal garantido trava de 200 a 500 ms quando perde um pacote. Por isso morte, tiro e troca do peso vão também nos
     retratos, numerados (`receiveEvents`): vale o que chegar primeiro. `news.test.ts` mede a demora.
-  - Não suba os retratos para 60 por segundo: com 10% de perda, a conexão direta engasgou por mais de meio segundo.
+  - O canal rápido leva bytes (`net/bytes.ts`), e um retrato só serve a todos (`Network.cast`). Pacote grande ou demais
+    enfileira: com 850 bytes a 60 por segundo e perda, até a conexão direta engasgou. Confira o tamanho com `REPORT=1`.
+  - `Link.direct` decide o ritmo: 60 retratos por segundo direto, 30 pelo servidor da chamada, que para por cerca de 1 s
+    quando perde certos pacotes. Isso é do LiveKit e não tem conserto daqui; quem liga as pessoas direto é o Veyvox.
+  - 120 passos por segundo foram medidos: 10 a 25 ms a menos no comando, pelo dobro de processador e de rede. Ficou em 60.
   - Engasgo do anfitrião não pode virar atraso: a `InputQueue` gasta o excesso aos poucos. `stall.test.ts` cobre.
   - `src/net` só conhece `Link` e `Network` (`link.ts`). O WebRTC fica em `peer.ts`; o canal da chamada, em
     `veyvox/callNetwork.ts`, com no máximo 1200 bytes por retrato e 14 KiB por mensagem garantida.

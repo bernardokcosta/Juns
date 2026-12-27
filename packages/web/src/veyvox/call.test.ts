@@ -14,6 +14,9 @@ class FakeCall {
   readonly people = new Map<string, FakeBridge>();
   fast = 0;
   reliable = 0;
+  sent = { fast: 0, reliable: 0 };
+  /** Quem o Veyvox conseguiu ligar direto. */
+  direct = false;
   /** O servidor: quem é o anfitrião e o que ele ouviu. */
   hostId = 'ana';
   commands: Record<string, unknown>[] = [];
@@ -26,7 +29,7 @@ class FakeCall {
     return bridge;
   }
   announce(): void {
-    const peers = [...this.people.values()].map((p) => ({ userId: p.id, displayName: p.name, connected: p.online }));
+    const peers = [...this.people.values()].map((p) => ({ userId: p.id, displayName: p.name, connected: p.online, direct: this.direct }));
     for (const p of this.people.values()) if (p.online) p.tell('realtime_peers', { peers: peers.filter((x) => x.userId !== p.id) });
   }
 }
@@ -61,11 +64,14 @@ class FakeBridge {
       this.state('open');
       this.tell('realtime_opened', { requestId: m.requestId, ok: true });
     } else if (type === 'realtime_send') {
-      const { to, channel, data } = m as { to: string[]; channel: 'fast' | 'reliable'; data: string };
-      const bytes = new TextEncoder().encode(data).length;
+      const { to, channel, data } = m as { to: string[]; channel: 'fast' | 'reliable'; data: string | ArrayBuffer };
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data).length : data.byteLength;
       this.call[channel] = Math.max(this.call[channel], bytes);
-      const target = this.call.people.get(to[0]!);
-      queueMicrotask(() => target?.online && target.tell('realtime_message', { from: this.id, channel, data }));
+      this.call.sent[channel]++;
+      for (const id of to) {
+        const target = this.call.people.get(id);
+        queueMicrotask(() => target?.online && target.tell('realtime_message', { from: this.id, channel, data }));
+      }
     }
   }
   async readRoom(query: Record<string, string>): Promise<unknown> {
@@ -136,6 +142,20 @@ describe('rede da chamada', () => {
     expect(call.reliable).toBeLessThanOrEqual(14 * 1024);
   }, 60_000);
 
+  it.each([[false, 30], [true, 60]])('um retrato só serve a todos (direto: %s)', async (direct, rate) => {
+    const { call, host, rooms, run } = await table(['Bia', 'Caio', 'Duda', 'Edu', 'Fabi'], ['eletroima'], 3);
+    call.direct = direct;
+    call.announce();
+    host.start();
+    await run(12, () => host.session!.state.tick > 60);
+    call.sent.fast = 0;
+    await run(2);
+    // Os retratos do anfitrião e as entradas dos cinco convidados. Antes eram 150 e 300 por segundo.
+    expect(call.sent.fast / 2).toBeGreaterThan(rate * 6 * 0.9);
+    expect(call.sent.fast / 2).toBeLessThan(rate * 6 * 1.15);
+    for (const room of rooms) expect(Math.abs(room.session!.state.tick - host.session!.state.tick)).toBeLessThan(8);
+  });
+
   it('o resultado leva as contas de quem jogou, e uma chave diferente por minijogo', async () => {
     const { host, results, run } = await table(['Bia'], ['eletroima', 'triagem']);
     host.start();
@@ -164,7 +184,7 @@ describe('rede da chamada', () => {
   it('mensagem quebrada ou de quem não está na sala é ignorada', async () => {
     const { call, host, run } = await table(['Bia']);
     const ana = call.people.get('ana')!;
-    for (const data of [null, 7, '', '{', '[]', '["msg"]', '["open",3]', '["msg","00000000",{}]']) {
+    for (const data of [null, 7, '', '{', '[]', '["msg"]', '["open",3]', '["msg","00000000",{}]', new ArrayBuffer(0), Uint8Array.of(200, 1).buffer, Uint8Array.of(1, 0, 0, 0, 0, 9).buffer]) {
       ana.tell('realtime_message', { from: 'intruso', channel: 'reliable', data });
       ana.tell('realtime_message', { from: 'intruso', channel: 'fast', data });
     }

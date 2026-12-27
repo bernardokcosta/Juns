@@ -1,6 +1,6 @@
 import { MINIGAME_IDS, SIM_DT, type MinigameId, type PlayerInput } from '@juns/engine';
 import { afterEach, expect, it, vi } from 'vitest';
-import { FakeNetwork } from './fakeNetwork';
+import { FakeNetwork, settle } from './fakeNetwork';
 import { GuestRoom } from './guest';
 import { HostRoom } from './host';
 
@@ -123,7 +123,7 @@ async function play(game: MinigameId, people: number, options: (typeof NETS)['bo
       });
       before[g] = places;
     });
-    for (let i = 0; i < 8; i++) await Promise.resolve();
+    await settle();
   }
   return { own, others, command, off: off.reduce((a, b) => a + b, 0) / off.length, jumps: (jumps * 60) / (frames * DT), kB: (network.totalFast - sentBefore) / 1000 / (seconds - started) };
 }

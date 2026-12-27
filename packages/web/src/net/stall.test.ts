@@ -1,6 +1,6 @@
 import { IDLE_INPUT, itemAt, itemZ, TRIAGEM, type AnyEvent, type MinigameId, type PlayerInput, type TriagemState } from '@juns/engine';
 import { afterEach, expect, it, vi } from 'vitest';
-import { FakeNetwork } from './fakeNetwork';
+import { FakeNetwork, settle } from './fakeNetwork';
 import { GuestRoom } from './guest';
 import { HostRoom } from './host';
 
@@ -59,7 +59,7 @@ async function play(game: MinigameId, seconds: number) {
     }
     const events = guest.session?.advance(DT, read) ?? [];
     guest.update(DT);
-    for (let i = 0; i < 8; i++) await Promise.resolve();
+    await settle();
     const s = guest.session;
     if (!s || s.settled || s.hold > 0 || s.state.tick < 60 || s.state.done) {
       last = null;

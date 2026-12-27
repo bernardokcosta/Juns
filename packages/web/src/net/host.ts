@@ -12,6 +12,7 @@ import { packLook, readLook, type Look } from '../game/look';
 import { drawGames, type MatchPlan } from '../game/plan';
 import { botNames, contestant, type Contestant } from '../game/roster';
 import { Session, type PlaySession } from '../game/session';
+import { encode } from './bytes';
 import { InputQueue } from './inputQueue';
 import { NetError, type Link, type Network } from './link';
 import {
@@ -44,11 +45,10 @@ export interface RoomListener {
   closed?(result: GameResult): void;
 }
 
-/**
- * Passos entre um retrato da partida e o próximo, se a rede de quem recebe aguentar: 30 por segundo. Com a sala
- * cheia são 150 mensagens e uns 70 kB por segundo, dentro do que o canal da chamada aceita (200 e 256 kB).
- */
-const SNAPSHOT_EVERY = 2;
+/** Passos entre um retrato da partida e o próximo, se a rede de quem recebe aguentar: um por passo, 60 por segundo. */
+const SNAPSHOT_EVERY = 1;
+/** Pelo servidor da chamada, metade: com mais pacotes o canal dele enfileira, e tudo atrasa. */
+const SNAPSHOT_EVERY_RELAYED = 2;
 /** Passos em que um acontecimento segue de carona nos retratos: uns doze, que não se perdem todos. */
 const REPEAT_NEWS = 24;
 export const PING_EVERY = 2;
@@ -73,6 +73,9 @@ interface Member {
   waited: number;
 }
 
+const rounded = (event: AnyEvent): object =>
+  Object.fromEntries(Object.entries(event).map(([key, v]: [string, unknown]) => [key, typeof v === 'number' ? round3(v) : v]));
+
 /** O computador de quem criou a sala: roda a partida e manda o resultado para os outros. */
 export class HostRoom {
   readonly role = 'host' as const;
@@ -91,9 +94,9 @@ export class HostRoom {
   private readonly key = newCode();
   /** Comandos do último passo, quando há um retrato por mandar. */
   private fresh: Readonly<Record<string, PlayerInput>> | null = null;
-  /** Quantas coisas já aconteceram na rodada, e as últimas delas, em texto. */
+  /** Quantas coisas já aconteceram na rodada, e as últimas delas, em bytes. */
   private told = 0;
-  private news: { text: string; until: number }[] = [];
+  private news: { bytes: Uint8Array; until: number }[] = [];
 
   constructor(
     private readonly network: Network,
@@ -339,7 +342,7 @@ export class HostRoom {
     if (news.length > 0) {
       this.broadcast({ type: 'events', round: this.round, first: this.told + 1, events: news });
       this.told += news.length;
-      for (const e of news) this.news.push({ text: JSON.stringify(e, (_, v: unknown) => (typeof v === 'number' ? round3(v) : v)), until: tick + REPEAT_NEWS });
+      for (const e of news) this.news.push({ bytes: encode(rounded(e)), until: tick + REPEAT_NEWS });
     }
     for (const m of this.members) m.waited++;
     this.fresh = inputs;
@@ -349,14 +352,18 @@ export class HostRoom {
   private sendSnapshots(): void {
     const { fresh, session } = this;
     if (!fresh || !session) return;
-    const due = this.members.filter((m) => m.link && (m.waited >= SNAPSHOT_EVERY || session.state.done));
+    const every = (m: Member) => (m.link?.direct ? SNAPSHOT_EVERY : SNAPSHOT_EVERY_RELAYED);
+    const due = this.members.filter((m) => m.link && (m.waited >= every(m) || session.state.done));
     if (due.length === 0) return;
     this.fresh = null;
     const state = MINIGAMES[session.minigame].pack(session.state);
     const packed = session.roster.map((c) => packInput(fresh[c.id]!));
-    const news = this.news.map((n) => n.text);
+    const acks = this.members.filter((m) => m.link).map((m) => ({ id: m.id, ack: m.queue.ack }));
+    const packet = writeSnapshot(this.round, acks, packed, state, this.told - this.news.length + 1, this.news.map((n) => n.bytes));
+    const links = due.map((m) => m.link!);
     // Quem tem a rede lenta recebe menos retratos, sempre o mais novo, sem atrasar os outros.
-    for (const m of due) if (m.link?.sendFast(writeSnapshot(this.round, m.queue.ack, packed, state, this.told - news.length + 1, news))) m.waited = Math.min(SNAPSHOT_EVERY - 1, m.waited - SNAPSHOT_EVERY);
+    const sent = this.network.cast?.(links, packet) ?? links.filter((link) => link.sendFast(packet));
+    for (const m of due) if (sent.includes(m.link!)) m.waited = Math.min(every(m) - 1, m.waited - every(m));
   }
 
   /** Chamado a cada quadro, depois de a sessão avançar. */

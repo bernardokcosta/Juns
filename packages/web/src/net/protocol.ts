@@ -16,9 +16,10 @@ import {
 import { readPlan, type MatchPlan } from '../game/plan';
 import { presetLook, readLook, type Look } from '../game/look';
 import { NAME_LENGTH } from '../game/roster';
+import { decode, encode, join, type Bytes } from './bytes';
 
 /** Muda quando versões diferentes do jogo deixam de se entender. */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 
 export type RoomPhase = 'lobby' | 'play' | 'round' | 'final';
 
@@ -119,7 +120,7 @@ export function readToHost(raw: unknown): ToHost | null {
 }
 
 /** Quase sempre a pessoa segura a mesma direção: repetições vão como um número só. */
-export function writeInputs(round: number, first: number, inputs: readonly PackedInput[]): string {
+export function writeInputs(round: number, first: number, inputs: readonly PackedInput[]): Bytes {
   const list: (PackedInput | number)[] = [];
   let before = '';
   for (const input of inputs) {
@@ -130,7 +131,7 @@ export function writeInputs(round: number, first: number, inputs: readonly Packe
     else list.push(1);
     before = text;
   }
-  return JSON.stringify([round, first, list]);
+  return encode(round, first, list);
 }
 
 function readRuns(raw: unknown): PlayerInput[] {
@@ -145,9 +146,8 @@ function readRuns(raw: unknown): PlayerInput[] {
 }
 
 export function readInputs(raw: unknown): InputPacket | null {
-  if (typeof raw !== 'string' || raw.length > 4000) return null;
   try {
-    const [round, first, list] = readList(JSON.parse(raw), 3);
+    const [round, first, list] = readList(decode(raw), 3);
     return {
       round: readInt(round, 0, 1e9),
       first: readInt(first, 1, 1e9),
@@ -161,28 +161,44 @@ export function readInputs(raw: unknown): InputPacket | null {
 /** Um retrato maior que isto não cabe em um pacote do canal rápido. */
 const MAX_SNAPSHOT = 1150;
 
-/** `news` são os acontecimentos já em texto. Os que não couberem vão só pelo canal garantido. */
-export function writeSnapshot(round: number, ack: number, inputs: readonly PackedInput[], state: unknown, first: number, news: readonly string[]): string {
-  const body = `[${round},${ack},${JSON.stringify(inputs)},${JSON.stringify(state)},${first},[`;
-  let list = '';
-  for (const text of news) {
-    if (body.length + list.length + text.length + 3 > MAX_SNAPSHOT) break;
-    list += list ? `,${text}` : text;
+const memberNumber = (id: string): number => Number(id.slice(1));
+
+/**
+ * O mesmo retrato serve a todos os convidados: `acks` diz a cada um até onde as entradas dele já contaram.
+ * `news` são os acontecimentos já em bytes. Os que não couberem vão só pelo canal garantido.
+ */
+export function writeSnapshot(
+  round: number,
+  acks: readonly { id: string; ack: number }[],
+  inputs: readonly PackedInput[],
+  state: unknown,
+  first: number,
+  news: readonly Uint8Array[],
+): Bytes {
+  const parts: Uint8Array[] = [encode(round, acks.flatMap(({ id, ack }) => [memberNumber(id), ack]), inputs, state, first)];
+  let size = parts[0]!.length;
+  for (const bytes of news) {
+    size += bytes.length;
+    if (size > MAX_SNAPSHOT) break;
+    parts.push(bytes);
   }
-  return `${body}${list}]]`;
+  return join(parts);
 }
 
-export function readSnapshot(raw: unknown): SnapshotPacket | null {
-  if (typeof raw !== 'string') return null;
+export function readSnapshot(raw: unknown, youId: string): SnapshotPacket | null {
   try {
-    const [round, ack, inputs, state, first, events] = readList(JSON.parse(raw), 6);
+    const [round, acks, inputs, state, first, ...events] = readList(decode(raw), 5, 65);
+    const list = readList(acks, 0, 24);
+    const at = list.findIndex((id, i) => i % 2 === 0 && id === memberNumber(youId));
+    // Sem o seu lugar na lista, o retrato não é para você.
+    if (at < 0) return null;
     return {
       round: readInt(round, 0, 1e9),
-      ack: readInt(ack, 0, 1e9),
+      ack: readInt(list[at + 1], 0, 1e9),
       inputs: readList(inputs, 0, 12) as PackedInput[],
       state,
       first: readInt(first, 1, 1e9),
-      events: readList(events, 0, 60),
+      events,
     };
   } catch {
     return null;

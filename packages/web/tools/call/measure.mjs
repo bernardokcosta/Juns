@@ -19,6 +19,8 @@ const { values: o } = parseArgs({
     /** De quem é a tela: 0 é o anfitrião. */
     seat: { type: 'string', default: '1' },
     net: { type: 'string', default: '30,20,0.02' },
+    /** Como quando o Veyvox não consegue ligar as pessoas direto. */
+    relayed: { type: 'boolean', default: false },
     seconds: { type: 'string', default: '15' },
     times: { type: 'string', default: '3' },
     /** Imita uma placa de vídeo fraca: contas a mais por ponto da tela. */
@@ -45,7 +47,7 @@ const three = (list, digits = 1) => [0.5, 0.95, 0.99].map((k) => +at(list, k).to
 
 async function once(build, game) {
   const t0 = performance.now();
-  const query = new URLSearchParams({ build, people, seen: seat, net: o.net, graphics: o.graphics, ...(o.phone ? { immersive: '1' } : {}) });
+  const query = new URLSearchParams({ build, people, seen: seat, net: o.net, graphics: o.graphics, ...(o.phone ? { immersive: '1' } : {}), ...(o.relayed ? { relayed: '1' } : {}) });
   const call = await openCall(browser, `http://localhost:${port}/?${query}`, `window.name = ''; ${probe}; measure.hz = ${Number(o.hz)}; measure.burden = ${Number(o.burden)};`, async (page) => {
     await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: o.phone ? 3 : 1, mobile: o.phone }, page);
     if (o.phone) await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, page);

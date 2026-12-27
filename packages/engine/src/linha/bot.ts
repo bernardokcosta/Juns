@@ -231,7 +231,8 @@ function shooter(state: LinhaState, me: LinhaPlayer, memory: LinhaBotMemory, inp
     const p = state.players[best];
     const speed = p ? Math.hypot(p.walkX, p.walkZ) : 0;
     const far = p ? distance(p, C.EYE) / 75 : 0;
-    const spread = 0.2 + speed * 0.095 + far * 0.3;
+    // São poucos tiros por vez: ele mira com calma.
+    const spread = 0.06 + speed * 0.028 + far * 0.09;
     memory.errX = randRange(memory, -spread, spread) + randRange(memory, -spread, spread);
     memory.errY = randRange(memory, -spread, spread) * 0.8;
   }
@@ -239,7 +240,7 @@ function shooter(state: LinhaState, me: LinhaPlayer, memory: LinhaBotMemory, inp
   if (!p) return;
   const height = seen[memory.target] ? bodyHeight(p) * 0.6 : 1.1;
   // Persegue com um pouco de atraso, como a mão no mouse.
-  const lag = 0.05;
+  const lag = 0.02;
   const { yaw, pitch } = aimAtPoint(p.x - p.walkX * lag + memory.errX, height + memory.errY, p.z - p.walkZ * lag);
   input.aim = swing(state.yaw, yaw);
   input.tilt = swing(state.pitch, pitch);

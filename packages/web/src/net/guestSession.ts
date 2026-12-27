@@ -12,6 +12,7 @@ import {
 } from '@juns/engine';
 import type { Contestant } from '../game/roster';
 import { LONGEST_FRAME, posesOf, type PlaySession, type Pose } from '../game/session';
+import type { Bytes } from './bytes';
 import { MAX_INPUTS_PER_PACKET, writeInputs, type SnapshotPacket } from './protocol';
 
 /** Sem notícias do anfitrião, a previsão para depois deste tanto de passos. */
@@ -24,6 +25,13 @@ const OWN_FADE = 12;
 const OTHERS_SPRING = 8;
 /** Passos em que se supõe que os outros seguem na mesma direção. Depois disso param, em vez de sair correndo. */
 const TRUST_OTHERS = 10;
+
+/** O caminho das entradas até o anfitrião. */
+export interface Uplink {
+  send(bytes: Bytes): boolean;
+  /** Falso pelo servidor da chamada: lá, menos pacotes chegam mais cedo. */
+  direct(): boolean;
+}
 
 function fade(shift: Pose, dt: number): void {
   const k = Math.exp(-dt * OWN_FADE);
@@ -82,7 +90,7 @@ export class GuestSession implements PlaySession {
     /** Entrou com a rodada andando: espera o primeiro retrato para mostrar algo. */
     late: boolean,
     public hold: number,
-    private readonly sendFast: (text: string) => boolean,
+    private readonly uplink: Uplink,
   ) {
     this.ids = roster.map((c) => c.id);
     this.you = roster.find((c) => c.you);
@@ -218,7 +226,8 @@ export class GuestSession implements PlaySession {
       const input = unpackInput(packed);
       this.pending.push({ seq: ++this.seq, input, packed });
       // Um pacote por passo, cada um com os anteriores: a menos de 60 quadros, a cópia salva o que se perder.
-      this.flush();
+      // Pelo servidor, um a cada dois; um botão que acabou de ser apertado não espera.
+      if (this.uplink.direct() || this.seq % 2 === 0 || this.pressed(input)) this.flush();
       if (!this.live) continue;
       this.previous = posesOf(this.state);
       for (const e of this.predict(input)) {
@@ -252,8 +261,14 @@ export class GuestSession implements PlaySession {
     out.push({ type: 'phase', phase: this.state.phase } as AnyEvent);
   }
 
+  /** Se um botão desceu neste passo. */
+  private pressed({ action, push }: PlayerInput): boolean {
+    const before = this.pending.at(-2)?.input;
+    return (action && !before?.action) || (push && !before?.push);
+  }
+
   private flush(): void {
     const batch = this.pending.slice(-MAX_INPUTS_PER_PACKET);
-    if (batch.length > 0) this.sendFast(writeInputs(this.round, batch[0]!.seq, batch.map((p) => p.packed)));
+    if (batch.length > 0) this.uplink.send(writeInputs(this.round, batch[0]!.seq, batch.map((p) => p.packed)));
   }
 }

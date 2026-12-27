@@ -16,12 +16,14 @@
   const [delay, jitter, loss] = (q.get('net') ?? '0,0,0').split(',').map(Number);
   /** Um Veyvox de antes da 1.18.6 não diz o motivo da perda de foco nem o estado da rede. */
   const old = q.has('old');
+  /** Como quando o Veyvox não consegue ligar as pessoas direto. */
+  const direct = !old && !q.has('relayed');
   const frames = [];
   const wait = () => delay + Math.random() * jitter;
   const stats = { fast: 0, fastBytes: 0, reliable: 0, biggest: 0 };
 
   const tell = (to, type, fields = {}) => to.frame.contentWindow?.postMessage({ type: `host:${type}`, ...fields }, '*');
-  const peersOf = (me) => frames.filter((p) => p !== me && p.open).map((p) => ({ userId: p.id, displayName: p.name, avatarUrl: null, connected: true }));
+  const peersOf = (me) => frames.filter((p) => p !== me && p.open).map((p) => ({ userId: p.id, displayName: p.name, avatarUrl: null, connected: true, ...(direct ? { direct } : {}) }));
   const stateOf = () => ({ state: 'open', congested: false, ...(old ? {} : { rttMs: 2 * delay + jitter, lossPercent: loss * 100 }) });
 
   const answers = {
@@ -48,8 +50,9 @@
     realtime_send(me, { to, channel, data }) {
       stats[channel]++;
       if (channel === 'fast') {
-        stats.fastBytes += data.length;
-        stats.biggest = Math.max(stats.biggest, data.length);
+        const size = data.byteLength ?? data.length;
+        stats.fastBytes += size;
+        stats.biggest = Math.max(stats.biggest, size);
       }
       for (const id of to) {
         const peer = frames.find((p) => p.id === id);

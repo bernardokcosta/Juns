@@ -6,8 +6,8 @@ const PREFIX = 'juns-festa-';
 const OPEN_LIMIT = 12_000;
 /** Combinado dos dois lados, longe dos números que o navegador distribui sozinho. */
 const FAST_CHANNEL = 64;
-/** Mais que isto esperando para sair é sinal de rede entupida. Um retrato tem até 760 bytes. */
-const FAST_BACKLOG = 700;
+/** Mais que isto esperando para sair é sinal de rede entupida. Um retrato tem de 200 a 450 bytes. */
+const FAST_BACKLOG = 600;
 
 function toNetError(error: unknown): NetError {
   if (error instanceof NetError) return error;
@@ -26,17 +26,19 @@ function wrap(conn: DataConnection, onClosed: () => void): Link {
     ordered: false,
     maxRetransmits: 0,
   });
+  fast.binaryType = 'arraybuffer';
   let closed = false;
   const link: Link = {
+    direct: true,
     onMessage: () => {},
     onFast: () => {},
     onClose: () => {},
     send: (message) => {
       if (!closed && conn.open) void conn.send(message);
     },
-    sendFast: (text) => {
+    sendFast: (bytes) => {
       if (fast.readyState !== 'open' || fast.bufferedAmount > FAST_BACKLOG) return false;
-      fast.send(text);
+      fast.send(bytes);
       return true;
     },
     close: () => {
