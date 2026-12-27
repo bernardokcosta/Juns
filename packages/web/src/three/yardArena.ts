@@ -674,7 +674,8 @@ export class YardArena extends Arena {
       this.spot.target.position.set(0, NEST_Y + 0.9, EYE.z);
       this.beam.target.position.set(0.3, 0, DOOR_Z + 2.6);
       this.beam.angle = 0.34;
-      this.beam.intensity = 260;
+      // Quase não perde força com a distância: aqui vale o mesmo brilho de quando ele segue a mira.
+      this.beam.intensity = 6;
     }
 
     const watched = this.people[this.following]?.person.root.position;
@@ -703,8 +704,9 @@ export class YardArena extends Arena {
     const { dot, ghost, lit } = this;
     const from = this.camera.position;
     const away = from.distanceTo(end);
-    dot.visible = this.scoped ? false : lit > 0.02;
-    ghost.visible = this.scoped ? live : lit > 0.02;
+    dot.visible = !this.scoped && lit > 0.02;
+    // Só o atirador vê o ponto através das coisas: para os outros, ele denunciaria a luz do outro lado do muro.
+    ghost.visible = this.scoped && live;
     if (this.scoped) {
       // Na luneta nada o cobre. Fraco na recarga, aceso quando dá para atirar.
       ghost.position.copy(end);
@@ -713,14 +715,12 @@ export class YardArena extends Arena {
       return;
     }
     const size = Math.max(0.42, away * 0.013) + Math.sin(this.time * 30) * 0.03;
-    // Um pouco à frente da superfície, senão o chão corta o brilho ao meio.
-    const ahead = Math.min(0.6, away * 0.25);
-    dot.position.lerpVectors(end, from, ahead / away);
-    dot.scale.setScalar((size * (away - ahead)) / away);
+    // Sai da superfície pelo lado de onde o laser vem, senão ela corta o brilho ao meio. Na direção da câmera
+    // ele atravessaria o muro e apareceria do lado de cá.
+    dot.position.copy(this.muzzleAt()).sub(end).setLength(0.2).add(end);
+    if (end.y < 0.05) dot.position.y = Math.max(dot.position.y, size * 0.4);
+    dot.scale.setScalar(size);
     dot.material.opacity = lit;
-    ghost.position.copy(end);
-    ghost.scale.setScalar(size * 0.8);
-    ghost.material.opacity = 0.16 * lit;
   }
 
   private readonly heights: number[] = [];

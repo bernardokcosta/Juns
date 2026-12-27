@@ -10,6 +10,9 @@ interface Options {
   bandwidth?: number;
 }
 
+/** Segundos até o canal garantido perceber uma perda e reenviar. */
+const RESEND = 0.25;
+
 class FakeLink implements Link {
   onMessage: (message: unknown) => void = () => {};
   onFast: (text: unknown) => void = () => {};
@@ -34,8 +37,11 @@ class FakeLink implements Link {
     if (!this.open) return;
     const text = JSON.stringify(message);
     const wait = this.occupy(text.length);
-    // Garantido e em ordem: nunca chega antes do anterior.
-    this.lastArrival = Math.max(this.lastArrival, this.net.arrival() + wait);
+    // O que se perde é mandado de novo, e isso demora: medido no navegador, de 200 a 400 ms.
+    let again = 0;
+    while (this.net.random() < this.net.options.loss) again += RESEND;
+    // Garantido e em ordem: nunca chega antes do anterior, que segura todos os de trás.
+    this.lastArrival = Math.max(this.lastArrival, this.net.arrival() + wait + again);
     this.net.at(this.lastArrival, () => this.peer.open && this.peer.onMessage(JSON.parse(text)));
   }
   sendFast(text: string): boolean {

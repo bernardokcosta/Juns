@@ -50,6 +50,26 @@ describe('linha de tiro', () => {
     expect(linha.placements(a.s)[0]).toBe(a.s.players[a.s.winner]!.id);
   }, 20000);
 
+  it('os bots se espalham pelas coberturas em vez de correr todos para a mesma', () => {
+    let alive = 0;
+    let piled = 0;
+    for (let seed = 0; seed < 5; seed++) {
+      const s = linha.create(ids, `monte${seed}`);
+      const bots = ids.map((id) => ({ id, memory: linha.createBot(`${seed}:${id}`) }));
+      while (!s.done) {
+        linha.step(s, Object.fromEntries(bots.map((b) => [b.id, linha.botInput(s, b.id, b.memory)])));
+        if (s.phase !== 'run' || s.t < 3) continue;
+        const runners = s.players.filter((p, i) => p.alive && i !== shooterOf(s));
+        for (const p of runners) {
+          alive++;
+          if (runners.filter((q) => q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 1.5).length > 1) piled++;
+        }
+      }
+    }
+    // Três ou mais juntos. Antes de cada um ter a própria faixa eram 13%.
+    expect(piled / alive).toBeLessThan(0.06);
+  }, 30000);
+
   it('todo mundo larga fora da mira', () => {
     for (let n = 2; n <= 6; n++) {
       const s = linha.create(ids.slice(0, n), 1);

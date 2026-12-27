@@ -1,4 +1,4 @@
-import { isMinigameId, type AnyEvent } from '@juns/engine';
+import { isMinigameId } from '@juns/engine';
 import { packLook, type Look } from '../game/look';
 import { contestant } from '../game/roster';
 import { GuestSession } from './guestSession';
@@ -85,6 +85,7 @@ export class GuestRoom {
       if (!packet || packet.round !== this.session?.round) return;
       this.silence = 0;
       try {
+        this.hear(this.session, packet.first, packet.events, false);
         this.session.receiveSnapshot(packet);
       } catch {
         // Retrato quebrado: o próximo chega em 50 ms.
@@ -136,8 +137,7 @@ export class GuestRoom {
       case 'events': {
         const { session } = this;
         if (!session || message.round !== session.round || !Array.isArray(message.events)) return;
-        const events = message.events.map((e) => readEvent(e, session.minigame, session.roster.length));
-        session.receiveEvents(events.filter((e): e is AnyEvent => e !== null));
+        if (Number.isSafeInteger(message.first)) this.hear(session, message.first, message.events, true);
         break;
       }
       case 'result': {
@@ -150,6 +150,10 @@ export class GuestRoom {
       default:
         break;
     }
+  }
+
+  private hear(session: GuestSession, first: number, events: readonly unknown[], sure: boolean): void {
+    session.receiveEvents(first, events.map((e) => readEvent(e, session.minigame, session.roster.length)), sure);
   }
 
   private finish(reason: GuestEnd): void {

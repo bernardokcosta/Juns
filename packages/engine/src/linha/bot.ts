@@ -10,6 +10,8 @@ export interface LinhaBotMemory {
   /** 0 a 1: disposição para se expor. */
   nerve: number;
   turn: number;
+  /** Faixa do pátio por onde pretende subir nesta vez. */
+  lane: number;
   goalX: number;
   goalZ: number;
   /** Segundos parado na cobertura atual e quanto aguenta esperar. */
@@ -35,6 +37,7 @@ export function createLinhaBot(seed: string | number): LinhaBotMemory {
     rng: hashSeed(`linha:${seed}`),
     nerve: 0,
     turn: -1,
+    lane: 0,
     goalX: 0,
     goalZ: 0,
     waited: 0,
@@ -73,6 +76,29 @@ const swing = (from: number, to: number) => {
 
 const GOAL: number = C.GOAL_Z - 0.2;
 const WIDE = C.FIELD.halfX - 1;
+/** Mais perto do que isto, dois dividem a mesma cobertura. */
+const CROWD = 1.9;
+/** Quanto pesa cada metro fora da própria faixa. */
+const LANE_PULL = 0.5;
+
+/** Quem larga à esquerda sobe pela esquerda, e assim por diante: cada um tem a sua faixa. */
+function pickLane(state: LinhaState, index: number, me: LinhaPlayer, memory: LinhaBotMemory): void {
+  const shooter = shooterOf(state);
+  const left = state.players.filter((p, i) => i !== shooter && (p.x < me.x || (p.x === me.x && i < index))).length;
+  memory.lane = ((left + rand(memory)) / (state.players.length - 1)) * 2 * WIDE - WIDE;
+}
+
+/** Quantos já estão nesta cobertura ou correm para ela, até onde dá para ver. */
+function crowdAt(state: LinhaState, index: number, spot: Point): number {
+  const shooter = shooterOf(state);
+  return state.players.filter((p, i) => {
+    if (i === index || i === shooter || !p.alive) return false;
+    const d = distance(p, spot);
+    if (d < CROWD) return true;
+    const speed = Math.hypot(p.walkX, p.walkZ);
+    return speed > 1 && d < 9 && ((spot.x - p.x) * p.walkX + (spot.z - p.z) * p.walkZ) / (d * speed) > 0.93;
+  }).length;
+}
 
 function pickSpot(state: LinhaState, index: number, me: LinhaPlayer, memory: LinhaBotMemory): void {
   let best: Point = { x: Math.max(-WIDE, Math.min(WIDE, me.x)), z: GOAL };
@@ -81,8 +107,8 @@ function pickSpot(state: LinhaState, index: number, me: LinhaPlayer, memory: Lin
   for (const s of SPOTS) {
     const ahead = me.z - s.z;
     if (ahead < 1.5 || ahead > 9.5) continue;
-    const crowd = state.players.filter((p, i) => i !== index && p.alive && distance(p, s) < 1.1).length;
-    const cost = route(me, s).length * 1.25 - ahead * (0.7 + memory.nerve * 0.5) + crowd * 3 + rand(memory) * 3.5;
+    const away = crowdAt(state, index, s) * 5 + Math.abs(s.x - memory.lane) * LANE_PULL;
+    const cost = route(me, s).length * 1.25 - ahead * (0.7 + memory.nerve * 0.5) + away + rand(memory) * 3.5;
     if (cost < bestCost) {
       best = s;
       bestCost = cost;
@@ -110,6 +136,7 @@ function runner(state: LinhaState, index: number, me: LinhaPlayer, memory: Linha
     memory.waited = 0;
     memory.patience = randRange(memory, 0.2, 2.2);
     memory.going = false;
+    pickLane(state, index, me, memory);
     pickSpot(state, index, me, memory);
   }
   const { yaw, pitch } = rifleAim(state);
@@ -125,6 +152,8 @@ function runner(state: LinhaState, index: number, me: LinhaPlayer, memory: Linha
     const noticed = memory.waited > 0.25;
     if (noticed && ((calm && rand(memory) < 0.12) || (away && rand(memory) < 0.02 + memory.nerve * 0.02) || memory.waited > memory.patience * 2.6 || left < 8 + (me.z - C.GOAL_Z) / C.RUN)) {
       memory.going = true;
+      // Enquanto esperava, outro pode ter ido para lá.
+      if (memory.goalZ !== GOAL && crowdAt(state, index, { x: memory.goalX, z: memory.goalZ }) > 0) pickSpot(state, index, me, memory);
     }
     return;
   }

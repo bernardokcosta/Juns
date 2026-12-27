@@ -18,7 +18,7 @@ import { presetLook, readLook, type Look } from '../game/look';
 import { NAME_LENGTH } from '../game/roster';
 
 /** Muda quando versões diferentes do jogo deixam de se entender. */
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 
 export type RoomPhase = 'lobby' | 'play' | 'round' | 'final';
 
@@ -65,7 +65,8 @@ export type ToGuest =
       tick: number;
       hold: number;
     }
-  | { type: 'events'; round: number; events: AnyEvent[] }
+  /** `first` é o número do primeiro deles na rodada. */
+  | { type: 'events'; round: number; first: number; events: AnyEvent[] }
   | { type: 'result'; round: number; match: MatchState }
   | { type: 'ping' }
   | { type: 'bye' };
@@ -85,6 +86,9 @@ export interface SnapshotPacket {
   ack: number;
   inputs: PackedInput[];
   state: unknown;
+  /** O que aconteceu há pouco, repetido em cada retrato: o canal garantido trava quando um pacote se perde. */
+  first: number;
+  events: unknown[];
 }
 
 export interface InputPacket {
@@ -154,19 +158,31 @@ export function readInputs(raw: unknown): InputPacket | null {
   }
 }
 
-export function writeSnapshot(round: number, ack: number, inputs: readonly PackedInput[], state: unknown): string {
-  return JSON.stringify([round, ack, inputs, state]);
+/** Um retrato maior que isto não cabe em um pacote do canal rápido. */
+const MAX_SNAPSHOT = 1150;
+
+/** `news` são os acontecimentos já em texto. Os que não couberem vão só pelo canal garantido. */
+export function writeSnapshot(round: number, ack: number, inputs: readonly PackedInput[], state: unknown, first: number, news: readonly string[]): string {
+  const body = `[${round},${ack},${JSON.stringify(inputs)},${JSON.stringify(state)},${first},[`;
+  let list = '';
+  for (const text of news) {
+    if (body.length + list.length + text.length + 3 > MAX_SNAPSHOT) break;
+    list += list ? `,${text}` : text;
+  }
+  return `${body}${list}]]`;
 }
 
 export function readSnapshot(raw: unknown): SnapshotPacket | null {
   if (typeof raw !== 'string') return null;
   try {
-    const [round, ack, inputs, state] = readList(JSON.parse(raw), 4);
+    const [round, ack, inputs, state, first, events] = readList(JSON.parse(raw), 6);
     return {
       round: readInt(round, 0, 1e9),
       ack: readInt(ack, 0, 1e9),
       inputs: readList(inputs, 0, 12) as PackedInput[],
       state,
+      first: readInt(first, 1, 1e9),
+      events: readList(events, 0, 60),
     };
   } catch {
     return null;

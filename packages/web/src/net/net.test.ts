@@ -89,6 +89,8 @@ describe('sala', () => {
     const t = new Table(GOOD, 4);
     await t.host.open();
     const bia = await t.addGuest('Bia');
+    // Um pacote perdido atrasaria a apresentação dela, e quem se apresenta primeiro senta primeiro.
+    await t.run(1);
     const caio = await t.addGuest('Caio');
     await t.run(1);
     expect(t.host.info.members.map((m) => m.name)).toEqual(['Ana', 'Bia', 'Caio']);

@@ -18,11 +18,28 @@ import { MAX_INPUTS_PER_PACKET, writeInputs, type SnapshotPacket } from './proto
 const MAX_AHEAD = 45;
 /** Acima disto (em metros) a correção vai direto, sem deslizar. */
 const SNAP_DISTANCE = 3;
-/** Quanto da correção some por segundo: a sua logo, a dos outros sem parecer um salto. */
+/** Quanto da sua correção some por segundo. */
 const OWN_FADE = 12;
-const OTHERS_FADE = 6;
+/** Força da mola que leva os outros ao lugar certo. */
+const OTHERS_SPRING = 8;
 /** Passos em que se supõe que os outros seguem na mesma direção. Depois disso param, em vez de sair correndo. */
-const TRUST_OTHERS = 20;
+const TRUST_OTHERS = 10;
+
+function fade(shift: Pose, dt: number): void {
+  const k = Math.exp(-dt * OWN_FADE);
+  shift.x *= k;
+  shift.z *= k;
+}
+
+/** Mola sem balanço: a correção acelera e freia como quem anda, em vez de arrancar de uma vez. */
+function settle(shift: Pose, speed: Pose, dt: number): void {
+  const k = Math.exp(-OTHERS_SPRING * dt);
+  for (const axis of ['x', 'z'] as const) {
+    const pull = speed[axis] + OTHERS_SPRING * shift[axis];
+    shift[axis] = (shift[axis] + pull * dt) * k;
+    speed[axis] = (speed[axis] - OTHERS_SPRING * pull * dt) * k;
+  }
+}
 
 /**
  * A partida vista por um convidado. Roda a mesma engine alguns passos à frente do
@@ -50,6 +67,10 @@ export class GuestSession implements PlaySession {
   private othersStill: Record<string, PlayerInput> = {};
   private inbox: AnyEvent[] = [];
   private shift: Pose[];
+  /** Velocidade com que a correção de cada um dos outros desliza. */
+  private readonly drift: Pose[];
+  /** Número do último acontecimento já recebido, por qualquer dos dois canais. */
+  private heard = 0;
   private phaseMark = 0;
 
   constructor(
@@ -69,6 +90,7 @@ export class GuestSession implements PlaySession {
     this.previous = posesOf(this.state);
     this.live = !late;
     this.shift = this.noShift();
+    this.drift = this.noShift();
   }
 
   private noShift(): Pose[] {
@@ -86,10 +108,17 @@ export class GuestSession implements PlaySession {
     return this.you !== undefined && MINIGAMES[this.minigame].isOwnNow(event, this.roster.indexOf(this.you));
   }
 
-  receiveEvents(events: readonly AnyEvent[]): void {
-    for (const e of events) {
-      if (!this.isOwnNow(e)) this.inbox.push(e);
-    }
+  /**
+   * O que aconteceu chega pelos dois canais, e vale o primeiro. O garantido nunca pula nada; se o rápido trouxer um
+   * trecho adiante do que já se sabe, espera pelo garantido. `null` é um acontecimento que não deu para ler.
+   */
+  receiveEvents(first: number, events: readonly (AnyEvent | null)[], sure: boolean): void {
+    if (!sure && first > this.heard + 1) return;
+    events.forEach((e, i) => {
+      if (first + i <= this.heard) return;
+      this.heard = first + i;
+      if (e && !this.isOwnNow(e)) this.inbox.push(e);
+    });
   }
 
   receiveSnapshot(packet: SnapshotPacket): void {
@@ -144,7 +173,9 @@ export class GuestSession implements PlaySession {
   private shiftFrom(shown: readonly Pose[]): Pose[] {
     return this.raw().map((p, i) => {
       const s = { x: shown[i]!.x - p.x, z: shown[i]!.z - p.z };
-      return Math.hypot(s.x, s.z) > SNAP_DISTANCE ? { x: 0, z: 0 } : s;
+      if (Math.hypot(s.x, s.z) <= SNAP_DISTANCE) return s;
+      Object.assign(this.drift[i]!, { x: 0, z: 0 });
+      return { x: 0, z: 0 };
     });
   }
 
@@ -164,11 +195,7 @@ export class GuestSession implements PlaySession {
     this.inbox = [];
     this.quiet += dt;
     if (this.arrived && !this.settled) this.adopt(this.arrived);
-    this.shift.forEach((s, i) => {
-      const fade = Math.exp(-dt * (this.roster[i] === this.you ? OWN_FADE : OTHERS_FADE));
-      s.x *= fade;
-      s.z *= fade;
-    });
+    this.shift.forEach((s, i) => (this.roster[i] === this.you ? fade(s, dt) : settle(s, this.drift[i]!, dt)));
     if (this.settled) {
       this.alpha = 1;
       return out;

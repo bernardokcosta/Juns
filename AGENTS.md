@@ -47,6 +47,9 @@ Comandos e estrutura: `README.md`.
     outra pessoa. `predict` avança sem matar nem pontuar, e `isOwnNow` diz quais eventos seus aparecem na hora.
   - Decisão que depende do instante exato (o alçapão da Triagem) viaja no comando, por `claim`, e o anfitrião a aceita
     com uma folga pequena. Sem isso, o que a pessoa viu acontecer é desfeito na tela dela.
+  - O canal garantido trava de 200 a 500 ms quando perde um pacote. Por isso morte, tiro e troca do peso vão também nos
+    retratos, numerados (`receiveEvents`): vale o que chegar primeiro. `news.test.ts` mede a demora.
+  - Não suba os retratos para 60 por segundo: com 10% de perda, a conexão direta engasgou por mais de meio segundo.
   - Engasgo do anfitrião não pode virar atraso: a `InputQueue` gasta o excesso aos poucos. `stall.test.ts` cobre.
   - `src/net` só conhece `Link` e `Network` (`link.ts`). O WebRTC fica em `peer.ts`; o canal da chamada, em
     `veyvox/callNetwork.ts`, com no máximo 1200 bytes por retrato e 14 KiB por mensagem garantida.
