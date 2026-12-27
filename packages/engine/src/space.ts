@@ -27,6 +27,11 @@ export function distance(a: Point, b: Point): number {
 
 /** O caminho reto de `a` até `b` passa por dentro do bloco (com folga)? */
 export function crosses(a: Point, b: Point, block: Block, margin: number): boolean {
+  // Quase todo bloco do mapa está longe da linha: descarta antes da conta.
+  const w = block.halfX + margin;
+  const d = block.halfZ + margin;
+  if (Math.min(a.x, b.x) >= block.x + w || Math.max(a.x, b.x) <= block.x - w) return false;
+  if (Math.min(a.z, b.z) >= block.z + d || Math.max(a.z, b.z) <= block.z - d) return false;
   let from = 0;
   let to = 1;
   for (const [start, delta, half] of [
@@ -95,8 +100,11 @@ export interface Paths {
   route(me: Point, goal: Point): { next: Point; length: number };
 }
 
-/** Menor caminho entre cada par de quinas (Floyd-Warshall), calculado uma vez por mapa. */
-export function createPaths(blocks: readonly Block[], radius: number, inside: (p: Point) => boolean = () => true): Paths {
+/**
+ * Menor caminho entre cada par de quinas (Floyd-Warshall), calculado uma vez por mapa. Num mapa grande, `far` é o
+ * comprimento do maior caminho que alguém vai pedir: o que passa disso nem é calculado, e o jogo abre sem travar.
+ */
+export function createPaths(blocks: readonly Block[], radius: number, inside: (p: Point) => boolean = () => true, far = Infinity): Paths {
   const margin = radius - 0.03;
   const corners = blocks
     .flatMap((b) =>
@@ -105,29 +113,55 @@ export function createPaths(blocks: readonly Block[], radius: number, inside: (p
       ),
     )
     .filter(inside);
-  const sees = (a: Point, b: Point) => !blocks.some((block) => crosses(a, b, block, margin));
-  const between = corners.map((a) => corners.map((b) => (sees(a, b) ? distance(a, b) : Infinity)));
-  for (let k = 0; k < between.length; k++) {
-    for (let i = 0; i < between.length; i++) {
-      for (let j = 0; j < between.length; j++) {
-        between[i]![j] = Math.min(between[i]![j]!, between[i]![k]! + between[k]![j]!);
+  const clear = (a: Point, b: Point, among: readonly Block[]) => !among.some((block) => crosses(a, b, block, margin));
+  const sees = (a: Point, b: Point) => clear(a, b, blocks);
+  const n = corners.length;
+  const between = corners.map(() => new Float64Array(n).fill(Infinity));
+  corners.forEach((a, i) => {
+    for (let j = i; j < n; j++) {
+      const d = distance(a, corners[j]!);
+      if (d <= far && sees(a, corners[j]!)) between[i]![j] = between[j]![i] = d;
+    }
+  });
+  between.forEach((through, k) => {
+    for (const row of between) {
+      const first = row[k]!;
+      if (first === Infinity) continue;
+      for (let j = 0; j < n; j++) {
+        const length = first + through[j]!;
+        if (length < row[j]! && length <= far) row[j] = length;
       }
     }
-  }
+  });
   const route = (me: Point, goal: Point) => {
     const straight = distance(me, goal);
     if (sees(me, goal)) return { next: goal, length: straight };
-    let best = { next: goal, length: Infinity };
-    const last = corners.map((c) => (sees(c, goal) ? distance(c, goal) : Infinity));
-    corners.forEach((c, i) => {
-      const first = distance(me, c);
-      if (first < 0.15 || !sees(me, c)) return;
-      last.forEach((end, j) => {
-        const length = first + between[i]![j]! + end;
-        if (length < best.length) best = { next: c, length };
+    // Um desvio quase nunca passa disto: olhar primeiro só as quinas do caminho poupa o mapa inteiro.
+    for (const most of [straight + 8, Infinity]) {
+      let best = { next: goal, length: most };
+      const near: { i: number; first: number; end: number }[] = [];
+      corners.forEach((c, i) => {
+        const first = distance(me, c);
+        if (first >= most) return;
+        const end = distance(c, goal);
+        if (first + end < most) near.push({ i, first, end });
       });
-    });
-    return best.length < Infinity ? best : { next: goal, length: straight + 3 };
+      // Nada fora desta caixa fica entre dois pontos do desvio.
+      const around = blocks.filter((b) => {
+        const wide = most / 2 + b.halfX + b.halfZ + margin;
+        return Math.abs(b.x - (me.x + goal.x) / 2) < wide && Math.abs(b.z - (me.z + goal.z) / 2) < wide;
+      });
+      const last = near.filter((c) => clear(corners[c.i]!, goal, around));
+      for (const { i, first, end } of near) {
+        if (first < 0.15 || first + end >= best.length || !clear(me, corners[i]!, around)) continue;
+        for (const to of last) {
+          const length = first + between[i]![to.i]! + to.end;
+          if (length < best.length) best = { next: corners[i]!, length };
+        }
+      }
+      if (best.length < most) return best;
+    }
+    return { next: goal, length: straight + 3 };
   };
   return { sees, route };
 }

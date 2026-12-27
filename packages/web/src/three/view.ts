@@ -9,8 +9,8 @@ import type { AnyEvent, MinigameId } from '@juns/engine';
 import type { Look } from '../game/look';
 import type { PlaySession } from '../game/session';
 import type { Arena, Beat, Shared } from './arena';
-import { gradePass } from './grade';
-import { castUnseen, Kit, separate } from './kit';
+import { gradePass, roundBlur } from './grade';
+import { capShine, castUnseen, Kit, separate } from './kit';
 import { guessQuality, LADDER, Pacer, pixelRatio, rungOf, type Graphics, type Quality } from './quality';
 import { FurnaceArena } from './furnaceArena';
 import { ShedArena } from './shedArena';
@@ -94,6 +94,7 @@ export class GameView {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     castUnseen(this.renderer);
+    capShine(0.3);
     host.appendChild(this.renderer.domElement);
     const gl = this.renderer.getContext();
     const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -117,6 +118,7 @@ export class GameView {
     this.scenePass = new RenderPass(new THREE.Scene(), this.camera);
     this.composer.addPass(this.scenePass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.6, 0.95);
+    roundBlur(this.bloom);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = gradePass();
@@ -152,6 +154,9 @@ export class GameView {
   }
 
   /** Radianos que um pixel da tela cobre na vertical. */
+  get zoom(): number {
+    return this.arena.zoom;
+  }
   get anglePerPixel(): number {
     return THREE.MathUtils.degToRad(this.camera.fov) / this.height;
   }

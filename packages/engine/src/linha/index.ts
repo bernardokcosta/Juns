@@ -5,11 +5,11 @@ import { packLinha, readLinhaEvent, unpackLinha } from './wire';
 
 export const linha: Minigame<LinhaState, LinhaEvent, LinhaBotMemory> = {
   id: 'linha',
-  rounds: 2,
+  rounds: 1,
   create: createLinha,
   step: stepLinha,
   predict: predictLinha,
-  isOwnNow: (e, player) => (e.type === 'shot' || e.type === 'dive') && e.player === player,
+  isOwnNow: (e, player) => (e.type === 'shot' || e.type === 'dive' || e.type === 'push') && e.player === player,
   mark: (s) => s.turn * LINHA_PHASES.length + LINHA_PHASES.indexOf(s.phase),
   readEvent: readLinhaEvent,
   placements: linhaPlacements,

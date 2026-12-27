@@ -26,7 +26,7 @@ export function packLinha(state: LinhaState): unknown {
       round3(p.walkX),
       round3(p.walkZ),
       round3(p.face),
-      (p.alive ? 1 : 0) | (p.prevAction ? 2 : 0),
+      (p.alive ? 1 : 0) | (p.prevAction ? 2 : 0) | (p.hurt ? 4 : 0) | (p.prevPush ? 8 : 0),
       round3(p.low),
       round3(p.dive),
       round3(p.down),
@@ -34,13 +34,17 @@ export function packLinha(state: LinhaState): unknown {
       p.points,
       round3(p.reach),
       round3(p.progress),
+      round3(p.knockX),
+      round3(p.knockZ),
+      round3(p.stun),
+      round3(p.pushIn),
     ]),
   ];
 }
 
 function readPlayer(data: unknown, id: string): LinhaPlayer {
-  const p = readList(data, 13);
-  const flags = readInt(p[5], 0, 3);
+  const p = readList(data, 17);
+  const flags = readInt(p[5], 0, 15);
   return {
     id,
     x: readNumber(p[0]),
@@ -50,6 +54,8 @@ function readPlayer(data: unknown, id: string): LinhaPlayer {
     face: readNumber(p[4]),
     alive: (flags & 1) !== 0,
     prevAction: (flags & 2) !== 0,
+    hurt: (flags & 4) !== 0,
+    prevPush: (flags & 8) !== 0,
     low: readNumber(p[6]),
     dive: readNumber(p[7]),
     down: readNumber(p[8]),
@@ -57,6 +63,10 @@ function readPlayer(data: unknown, id: string): LinhaPlayer {
     points: readInt(p[10], 0, 1000),
     reach: readNumber(p[11]),
     progress: readNumber(p[12]),
+    knockX: readNumber(p[13]),
+    knockZ: readNumber(p[14]),
+    stun: readNumber(p[15]),
+    pushIn: readNumber(p[16]),
   };
 }
 
@@ -84,12 +94,13 @@ export function unpackLinha(data: unknown, playerIds: readonly string[]): LinhaS
   };
 }
 
-const SOLO_EVENTS = ['dive', 'hit', 'boom', 'arrive', 'cleared', 'win'] as const;
+const SOLO_EVENTS = ['dive', 'push', 'wound', 'hit', 'boom', 'arrive', 'cleared', 'win'] as const;
 
 export function readLinhaEvent(data: unknown, players: number): LinhaEvent | null {
   const e = data as Record<string, unknown>;
   const player = readInt(e.player, 0, players - 1);
   if (e.type === 'shot') return { type: 'shot', player, x: readNumber(e.x), y: readNumber(e.y), z: readNumber(e.z) };
+  if (e.type === 'shove') return { type: 'shove', player, target: readInt(e.target, 0, players - 1) };
   const solo = SOLO_EVENTS.find((type) => type === e.type);
   return solo ? { type: solo, player } : null;
 }

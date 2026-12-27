@@ -42,8 +42,8 @@ export class InputQueue {
     if (this.waiting.length < 2) return;
     const a = this.waiting.shift()!;
     const b = this.waiting[0]!;
-    if (!a.input.action || b.input.action) return;
-    b.input = { ...b.input, action: true, aim: a.input.aim };
+    if (a.input.action && !b.input.action) b.input = { ...b.input, action: true, aim: a.input.aim };
+    if (a.input.push && !b.input.push) b.input = { ...b.input, push: true };
   }
 
   take(): PlayerInput {
@@ -67,6 +67,6 @@ export class InputQueue {
       return next.input;
     }
     if (++this.missed > REPEAT_LIMIT) this.last = IDLE_INPUT;
-    return { ...this.last, action: false };
+    return { ...this.last, action: false, push: false };
   }
 }

@@ -13,7 +13,7 @@ Contém violência e sangue.
 ## A partida
 
 Jogue um minijogo só ou marque vários. **Cada um sai uma vez por partida**, em ordem sorteada, com o próprio
-número de rodadas: 3 no Eletroímã, 2 na Linha de Tiro e 3 na Triagem, ou de 1 a 5, à sua escolha.
+número de rodadas: 3 no Eletroímã, 1 na Linha de Tiro e 3 na Triagem, ou de 1 a 5, à sua escolha.
 
 As rodadas de um minijogo somam pontos entre si. Quando ele acaba, a colocação paga XP, de 100 para o primeiro
 a 10 para o último, e todos os minijogos valem o mesmo. Quem somar mais XP no fim vence. No navegador, o XP
@@ -93,12 +93,13 @@ o peso.** O último vivo vence.
 
 ## Linha de Tiro
 
-Uma pessoa tem o fuzil no alto da torre. **As outras precisam chegar até ela. Quem levar tiro, morre.** Cada
-um atira uma vez, e quem somar mais pontos vence.
+Uma pessoa tem o fuzil no alto da torre. **As outras precisam chegar até ela. O primeiro tiro deixa lento, o segundo
+mata.** Cada um atira uma vez por rodada, e quem somar mais pontos vence.
 
 - **O laser aceso** avisa que o fuzil está carregado. Depois de cada tiro há uma recarga: é a hora de correr.
 - **Parado, você se abaixa** e cabe atrás das coberturas baixas. O mergulho cruza um vão mais depressa.
-- **Em 60 segundos** as coleiras de quem ficou no pátio explodem.
+- **Empurre** quem estiver na sua frente: ele cambaleia e fica exposto. Só esbarrar quase não desloca ninguém.
+- **Em 80 segundos** as coleiras de quem ficou no pátio explodem.
 - **Pontos:** 3 para quem chegar primeiro e 1 para quem ainda estiver vivo. Para o atirador, 2 por pessoa
   baleada e mais 2 se ninguém chegar.
 
@@ -118,6 +119,7 @@ passarem. No terceiro erro, quem queima é você.** O último vivo vence.
 |---|---|---|---|
 | Correr | WASD ou setas | Alavanca esquerda | Arrastar o dedo no lado esquerdo da tela |
 | Dar o bote, mergulhar | Espaço ou clique | A ou X | Botão vermelho |
+| Empurrar, na Linha de Tiro | E, K ou botão direito | B ou RB | Botão menor |
 | Queimar | Espaço ou clique | A ou X | Botão vermelho ou qualquer lugar da tela |
 | Mirar o fuzil | Mouse | Alavanca | Arrastar o dedo, até em cima do botão de tiro |
 | Atirar | Clique ou Espaço | A ou X | Botão vermelho |

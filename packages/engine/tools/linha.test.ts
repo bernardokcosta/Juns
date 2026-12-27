@@ -34,7 +34,7 @@ it.each([2, 3, 4, 6].filter((n) => !process.env.N || Number(process.env.N) === n
   console.log(
     `${n} bots: ${at(total, 0.1).toFixed(0)}/${at(total, 0.5).toFixed(0)}/${at(total, 0.9).toFixed(0)}s p10/p50/p90, ` +
       `vez ${at(turns, 0.5).toFixed(0)}s (p90 ${at(turns, 0.9).toFixed(0)}s) | corredor vence a vez ${per(count.arrive, count.run)} | ` +
-      `baleados ${per(count.hit, runners)}, tempo ${per(count.boom, runners)} | tiros por vez ${per(count.shot, count.run)}, acerto ${per(count.hit, count.shot)} | ` +
+      `baleados ${per(count.hit, runners)}, tempo ${per(count.boom, runners)} | tiros por vez ${per(count.shot, count.run)}, acerto ${per((count.hit ?? 0) + (count.wound ?? 0), count.shot)}, feridos ${per(count.wound, runners)}, empurrões ${per(count.shove, count.run)} | ` +
       `morte em z ${at(deathAt, 0.1).toFixed(0)}/${at(deathAt, 0.5).toFixed(0)}/${at(deathAt, 0.9).toFixed(0)} (torre ${LINHA.GOAL_Z}) | pontos do 1º ${per(winnerPoints, runs)}`,
   );
 }, 120000);

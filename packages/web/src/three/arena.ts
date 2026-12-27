@@ -55,6 +55,8 @@ export abstract class Arena {
   readonly scene = new THREE.Scene();
   /** Rodando ao fundo do menu, sem ninguém jogando. */
   menu = true;
+  /** Quanto a luneta aproxima agora: 1 é o normal, menos é mais perto. A mão anda na mesma medida. */
+  zoom = 1;
   /** 0 a 1: quem está olhando corre perigo agora. */
   danger = 0;
   flash = 0;

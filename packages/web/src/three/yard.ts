@@ -15,16 +15,17 @@ export const DOOR_Z = EYE.z + 1;
 /** Centro do alçapão, atrás do atirador, e metade do lado dele. */
 export const HATCH_Z = EYE.z - 1.62;
 const HATCH = 0.46;
-/** Holofote que segue a mira. */
-export const BEAM = { x: 1.25, y: NEST_Y + 2.5, z: DOOR_Z + 0.55 } as const;
+/** Holofote que segue a mira. Junto do olho do atirador: o que ele ilumina é o que o tiro alcança. */
+export const BEAM = { x: 0.32, y: EYE.y + 0.44, z: DOOR_Z + 0.3 } as const;
 /** Altura dos sacos de areia. */
 export const PARAPET = NEST_Y + 0.9;
 /** Distância do corpo do atirador até a luneta. */
 export const STANCE = 0.42;
-export const WALL_X = 9.3;
+export const WALL_X = 12.55;
 const WALL_H = 5.4;
-/** Refletores dos muros, alternando os lados. */
-export const LAMPS: readonly { x: number; z: number }[] = Array.from({ length: 7 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (WALL_X - 0.75), z: 34 - i * 11 }));
+/** Refletores dos muros, alternando os lados: a lâmpada fica em (x, LAMP_Y, z). */
+export const LAMP_Y = 4.78;
+export const LAMPS: readonly { x: number; z: number }[] = Array.from({ length: 10 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (WALL_X - 0.75), z: 67 - i * 11 }));
 
 /** Cobertura alta: some um pouco quando fica entre a câmera e quem está jogando. */
 export interface Tall {
@@ -68,7 +69,7 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
   const tar = asphalt(quality(pixelsPerMeter));
   const floor = new THREE.MeshStandardMaterial({ ...tar, vertexColors: true, color: 0xb9b8b2, roughness: 0.95, metalness: 0.05, bumpScale: 1 });
   {
-    const g = new THREE.PlaneGeometry(width, depth, 24, 104).rotateX(-Math.PI / 2).translate(0, 0, middle);
+    const g = new THREE.PlaneGeometry(width, depth, 32, 149).rotateX(-Math.PI / 2).translate(0, 0, middle);
     const p = g.attributes.position!;
     const uv = g.attributes.uv!;
     const tone: number[] = [];
@@ -94,21 +95,21 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
   };
   const onFloor = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 } as const;
   const words = new THREE.MeshStandardMaterial({ map: yardWord(t('oRun')), roughness: 0.95, ...onFloor });
-  decal(merge([flat(10, 3.2, 0, 30.6), flat(10, 3.2, 0, -11)]), words, 1);
+  decal(merge([flat(10, 3.2, 0, 67), flat(10, 3.2, 0, 28), flat(10, 3.2, 0, -10)]), words, 1);
   const arrows = new THREE.MeshStandardMaterial({ map: yardArrow(), roughness: 0.95, ...onFloor });
-  decal(merge([[-2.6, 21], [2, 10], [-2, -1.2], [2.4, -9], [-2.6, -20.4], [2.8, -26.6]].map(([x, z]) => flat(1.7, 2.1, x!, z!))), arrows, 1);
+  decal(merge([[-5.6, 57], [5.8, 52], [-0.4, 43], [6, 34], [-6, 21], [2, 10], [-6, -1.2], [5.8, -8], [-5.4, -20.4], [1.6, -29]].map(([x, z]) => flat(1.7, 2.1, x!, z!))), arrows, 1);
   const line = new THREE.MeshStandardMaterial({ map: finishLine(), roughness: 0.95, ...onFloor });
   decal(flat(WALL_X * 2, 0.7, 0, GOAL_Z), line, 1);
   const pools: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 64; i++) {
     const s = 1.6 + random() * 3.6;
     pools.push(flat(s, s * (0.6 + random() * 0.5), (random() - 0.5) * width * 0.92, from + random() * depth, random() * 6));
   }
   decal(merge(pools), new THREE.MeshStandardMaterial({ alphaMap: puddle(), color: 0x23282c, roughness: 0.46, metalness: 0, opacity: 0.8, ...onFloor }), 2);
   const gore: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 48; i++) {
     const s = 0.7 + random() * 2.1;
-    gore.push(flat(s, s, (random() - 0.5) * 13, GOAL_Z - 1 + random() * random() * 60, random() * 6));
+    gore.push(flat(s, s, (random() - 0.5) * 19, GOAL_Z - 1 + random() * random() * 96, random() * 6));
   }
   decal(merge(gore), new THREE.MeshStandardMaterial({ map: splat(5), color: 0x3a0a06, roughness: 0.75, opacity: 0.8, ...onFloor }), 2);
 
@@ -162,11 +163,14 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
       box(0.62, 0.2, 0.42, 0, 0, 0).rotateZ(s * 0.42).translate(x + s * 0.02, 4.95, z),
       box(0.72, 0.03, 0.52, 0, 0.12, 0).rotateZ(s * 0.42).translate(x + s * 0.02, 4.95, z),
     );
-    lenses.push(box(0.5, 0.03, 0.32, 0, -0.105, 0).rotateZ(s * 0.42).translate(x + s * 0.02, 4.95, z));
+    // A lâmpada passa da borda do refletor: de qualquer lado se vê de onde a luz sai.
+    lenses.push(new THREE.CapsuleGeometry(0.085, 0.24, 4, 12).rotateX(Math.PI / 2).translate(x - s * 0.03, LAMP_Y, z));
+    // Grade em volta da lâmpada.
+    for (const at of [-0.15, 0, 0.15]) arms.push(new THREE.TorusGeometry(0.13, 0.009, 5, 14).translate(x - s * 0.03, LAMP_Y, z + at));
     glows.push(flat(8.5, 9, x - s * 1.6, z));
   });
   add(merge(arms), kit.paintOf(0x37362f, 0.8, 0.5));
-  add(merge(lenses), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9) }), root, false);
+  add(merge(lenses), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 1.9, 0.75) }), root, false);
   const pool = decal(merge(glows), new THREE.MeshBasicMaterial({ map: softDot(), color: 0xff9a45, opacity: 0.17, blending: THREE.AdditiveBlending, ...onFloor }), 3);
   pool.receiveShadow = false;
 
@@ -230,24 +234,28 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
       pipes.push(new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false, curveSegments: 22 }).rotateY(Math.PI / 2).translate(b.x - b.halfX, r, b.z));
     } else if (b.kind === 'container') {
       const frames: THREE.BufferGeometry[] = [];
-      const paint = kit.paintOf(paints[tall.length % paints.length]!, 0.85, 0.35);
+      const paint = kit.paintOf(paints[tall.length % paints.length]!, 0.95, 0.12);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) frames.push(box(0.12, h, 0.12, b.x + sx * (b.halfX - 0.05), h / 2, b.z + sz * (b.halfZ - 0.05)));
       for (const y of [0.06, h - 0.06]) {
         for (const sz of [-1, 1]) frames.push(box(w, 0.12, 0.1, b.x, y, b.z + sz * (b.halfZ - 0.04)));
         for (const sx of [-1, 1]) frames.push(box(0.1, 0.12, d, b.x + sx * (b.halfX - 0.04), y, b.z));
       }
-      addTall(b, [[corrugated(w, h, d).translate(b.x, 0, b.z), paint], [merge(frames), kit.paintOf(0x35332f, 0.85, 0.5)]]);
+      addTall(b, [[corrugated(w, h, d).translate(b.x, 0, b.z), paint], [merge(frames), kit.paintOf(0x35332f, 0.96, 0.15)]]);
     } else cars.push(b);
   }
   add(merge(barrier), new THREE.MeshStandardMaterial({ ...kit.wallMaps, color: 0xd2d0c6, roughness: 1, bumpScale: 2 }));
   add(merge(rebar), kit.paintOf(0x6e3a26, 0.8, 0.5));
   add(merge(pipes), new THREE.MeshStandardMaterial({ ...kit.wallMaps, color: 0xa9aaa4, roughness: 1, side: THREE.DoubleSide }));
+  // Uma malha por material para todos os carros: soltos, seriam cinco desenhos por carro em cada passada de sombra.
+  const wrecks = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const paint = [0x6b3527, 0x51605f, 0x6a604a].map((color) => kit.paintOf(color, 0.96, 0.12));
   cars.forEach((b, i) => {
-    const car = wreck(kit, b, [0x6b3527, 0x51605f, 0x6a604a][i % 3]!);
-    car.position.set(b.x, 0, b.z);
-    if (i % 2) car.rotation.y = Math.PI;
-    root.add(car);
+    for (const [material, geometry] of wreck(kit, b, paint[i % 3]!)) {
+      geometry.rotateY(i % 2 ? Math.PI : 0).translate(b.x, 0, b.z);
+      wrecks.set(material, [...(wrecks.get(material) ?? []), geometry]);
+    }
   });
+  for (const [material, parts] of wrecks) add(merge(parts), material);
 
   // ── Torre ───────────────────────────────────────────────────────────────
   const towerWall = new THREE.MeshStandardMaterial({ ...kit.wallMaps, color: 0x9d9c95, roughness: 1, bumpScale: 2 });
@@ -320,7 +328,7 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
     }
   }
   // Holofote no beiral, de onde sai o facho.
-  add(merge([new THREE.CylinderGeometry(0.2, 0.15, 0.34, 18).rotateX(Math.PI / 2 - 0.35).translate(BEAM.x, BEAM.y, BEAM.z - 0.16), box(0.05, 0.3, 0.05, BEAM.x, BEAM.y + 0.2, BEAM.z - 0.2)]), kit.darkSteel, nest);
+  add(merge([new THREE.CylinderGeometry(0.2, 0.15, 0.34, 18).rotateX(Math.PI / 2 - 0.35).translate(BEAM.x, BEAM.y, BEAM.z - 0.16), box(0.05, NEST_Y + 2.74 - BEAM.y, 0.05, BEAM.x, (NEST_Y + 2.74 + BEAM.y) / 2, BEAM.z - 0.2)]), kit.darkSteel, nest);
   add(new THREE.CircleGeometry(0.17, 20).rotateX(0.35).translate(BEAM.x, BEAM.y - 0.055, BEAM.z + 0.02), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 5.2, 3.6) }), nest, false);
   const sack = new THREE.MeshStandardMaterial({ color: 0x6b5e45, roughness: 1, bumpMap: kit.weave, bumpScale: 0.7, vertexColors: true });
   add(merge(bags), sack, nest);
@@ -330,7 +338,7 @@ export function buildYard(kit: Kit, pixelsPerMeter: number): Yard {
   kit.scrap.forEach(({ geometry, material }) => {
     const placed: THREE.Matrix4[] = [];
     const o = new THREE.Object3D();
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 60; i++) {
       o.position.set((random() < 0.5 ? -1 : 1) * (WALL_X - 1.4 + random() * 1.1), 0.05 + random() * 0.06, from + 2 + random() * (depth - 4));
       o.rotation.set(random() * 6, random() * 6, random() * 6);
       o.scale.setScalar(0.4 + random() * 0.5);
@@ -367,8 +375,8 @@ function corrugated(w: number, h: number, d: number): THREE.BufferGeometry {
 }
 
 /** Carro queimado, comprido no eixo x. */
-function wreck(kit: Kit, b: Cover, color: number): THREE.Group {
-  const car = new THREE.Group();
+function wreck(kit: Kit, b: Cover, paint: THREE.Material): Map<THREE.Material, THREE.BufferGeometry> {
+  const car = new Map<THREE.Material, THREE.BufferGeometry>();
   const [L, H, W] = [b.halfX * 2, b.height, b.halfZ * 2];
   const profile = (points: [number, number][], width: number) =>
     new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2((x - 0.5) * L, y * H))), {
@@ -377,12 +385,17 @@ function wreck(kit: Kit, b: Cover, color: number): THREE.Group {
       bevelThickness: 0.06,
       bevelSegments: 2,
     }).translate(0, 0, -(width - 0.12) / 2);
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    car.add(mesh);
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => car.set(material, geometry);
+  // Vidro deitado sobre a frente ou a traseira da cabine, que são inclinadas: de `from` a `to`, com um dedo para fora.
+  const pane = (from: [number, number], to: [number, number]) => {
+    const [x0, y0, x1, y1] = [(from[0] - 0.5) * L, from[1] * H, (to[0] - 0.5) * L, to[1] * H];
+    const long = Math.hypot(x1 - x0, y1 - y0);
+    const side = Math.sign(x0);
+    const out = 0.062;
+    return box(0.02, long * 0.84, W * 0.7, 0, 0, 0)
+      .rotateZ(Math.atan2(-(x1 - x0), y1 - y0))
+      .translate((x0 + x1) / 2 + (side * out * (y1 - y0)) / long, (y0 + y1) / 2 + (side * out * (x0 - x1)) / long, 0);
   };
-  const paint = kit.paintOf(color, 0.9, 0.45);
   add(
     merge([
       profile([[0.02, 0.2], [0.98, 0.2], [0.985, 0.5], [0.76, 0.6], [0.2, 0.62], [0.02, 0.56]], W * 0.96),
@@ -394,7 +407,8 @@ function wreck(kit: Kit, b: Cover, color: number): THREE.Group {
     merge([
       profile([[0.25, 0.64], [0.45, 0.64], [0.45, 0.88], [0.345, 0.88]], W * 0.83),
       profile([[0.49, 0.64], [0.69, 0.64], [0.605, 0.88], [0.49, 0.88]], W * 0.83),
-      box(0.03, H * 0.24, W * 0.62, L * 0.205, H * 0.76, 0).rotateZ(0),
+      pane([0.76, 0.6], [0.62, 0.94]),
+      pane([0.2, 0.6], [0.32, 0.95]),
     ]),
     kit.black,
   );

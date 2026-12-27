@@ -41,13 +41,14 @@ describe('pacote do eletroímã', () => {
 
 describe('entrada', () => {
   it('ida e volta', () => {
-    const input = { moveX: -0.71, moveZ: 0.5, aim: -3.1416, tilt: -0.1234, action: true };
+    const input = { moveX: -0.71, moveZ: 0.5, aim: -3.1416, tilt: -0.1234, action: true, push: false };
     expect(unpackInput(JSON.parse(JSON.stringify(packInput(input))))).toEqual(input);
     expect(unpackInput(packInput({ ...input, aim: null, action: false }))).toMatchObject({ aim: null, action: false });
+    for (const push of [true, false]) for (const action of [true, false]) expect(unpackInput(packInput({ ...input, push, action }))).toMatchObject({ push, action });
   });
   it('recusa valores fora do limite', () => {
     expect(() => unpackInput([500, 0, null, 0, 0])).toThrow();
-    expect(() => unpackInput([0, 0, null, 2, 0])).toThrow();
+    expect(() => unpackInput([0, 0, null, 4, 0])).toThrow();
     expect(() => unpackInput([0, Number.NaN, null, 0, 0])).toThrow();
     expect(() => unpackInput([0, 0, null, 0, 99999])).toThrow();
     expect(() => unpackInput([0, 0, null])).toThrow();

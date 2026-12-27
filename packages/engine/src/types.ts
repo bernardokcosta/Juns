@@ -14,8 +14,10 @@ export interface PlayerInput {
   aim: number | null;
   /** Inclinação da mira em radianos, negativa para baixo. Só vale para quem mira em primeira pessoa. */
   tilt: number;
-  /** O único botão. Vale a borda de subida. */
+  /** O botão principal. Vale a borda de subida, como no outro. */
   action: boolean;
+  /** Empurrar quem está perto. Só a Linha de Tiro usa. */
+  push: boolean;
 }
 
 export const IDLE_INPUT: Readonly<PlayerInput> = {
@@ -24,6 +26,7 @@ export const IDLE_INPUT: Readonly<PlayerInput> = {
   aim: null,
   tilt: 0,
   action: false,
+  push: false,
 };
 
 export type InputMap = Readonly<Record<string, PlayerInput | undefined>>;

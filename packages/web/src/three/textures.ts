@@ -526,7 +526,7 @@ export function backPrint(kind: number, n: number): THREE.CanvasTexture | null {
 }
 
 /** Pátio da torre, em metros. */
-export const YARD = { width: 19.4, depth: 83, z: -2 } as const;
+export const YARD = { width: 26, depth: 119, z: 16 } as const;
 
 /** Asfalto que se repete sem emenda. */
 export function asphalt(size: number): SurfaceMaps {

@@ -2,7 +2,7 @@ import { hashSeed, rand, randRange } from '../rng';
 import { createPaths, distance, wrapAngle, type Point } from '../space';
 import { SIM_DT, type PlayerInput } from '../types';
 import * as C from './constants';
-import { aimAtPoint, bodyHeight, exposed, rifleAim, shooterOf, trace, type LinhaPlayer, type LinhaState } from './sim';
+import { aimAtPoint, bodyHeight, exposed, pushTarget, rifleAim, shooterOf, trace, type LinhaPlayer, type LinhaState } from './sim';
 
 /** O bot só usa o que uma pessoa vê: corpos à mostra, laser e recarga. */
 export interface LinhaBotMemory {
@@ -18,6 +18,10 @@ export interface LinhaBotMemory {
   waited: number;
   patience: number;
   going: boolean;
+  /** Segundos correndo sem sair do lugar, e onde estava no passo anterior: há alguém na frente. */
+  stuck: number;
+  wasX: number;
+  wasZ: number;
   /** Próxima quina do caminho, recalculada algumas vezes por segundo, e o comprimento dele. */
   nextX: number;
   nextZ: number;
@@ -43,6 +47,9 @@ export function createLinhaBot(seed: string | number): LinhaBotMemory {
     waited: 0,
     patience: 1,
     going: false,
+    stuck: 0,
+    wasX: 0,
+    wasZ: 0,
     nextX: 0,
     nextZ: 0,
     length: 0,
@@ -59,7 +66,7 @@ export function createLinhaBot(seed: string | number): LinhaBotMemory {
 }
 
 const inField = (p: Point) => Math.abs(p.x) < C.FIELD.halfX - C.RADIUS && p.z < C.FIELD.startZ - C.RADIUS;
-const { route } = createPaths(C.COVERS, C.RADIUS, inField);
+const { route } = createPaths(C.COVERS, C.RADIUS, inField, 24);
 
 /** Lugares atrás das coberturas onde uma pessoa abaixada fica fora da mira. */
 const SPOTS: readonly Point[] = C.COVERS.flatMap((b) =>
@@ -129,6 +136,13 @@ function follow(me: LinhaPlayer, memory: LinhaBotMemory): void {
   memory.routeIn = 0.15;
 }
 
+/** Empurra quem atrapalha o caminho e, de vez em quando, quem divide a cobertura com o laser aceso. */
+function shoveMaybe(state: LinhaState, index: number, me: LinhaPlayer, memory: LinhaBotMemory, input: PlayerInput): void {
+  if (me.pushIn > 0 || me.prevPush) return;
+  const chance = memory.stuck > 0.25 ? 0.2 : state.reload < 0.3 ? 0.004 + memory.nerve * 0.012 : 0;
+  if (chance > 0 && pushTarget(state, index) >= 0 && rand(memory) < chance) input.push = true;
+}
+
 function runner(state: LinhaState, index: number, me: LinhaPlayer, memory: LinhaBotMemory, input: PlayerInput): void {
   if (state.phase !== 'run') return;
   if (memory.turn !== state.turn) {
@@ -143,14 +157,24 @@ function runner(state: LinhaState, index: number, me: LinhaPlayer, memory: Linha
   const dot = trace(state, yaw, pitch, true);
   const laser = distance(dot, me);
   const left = state.duration - state.t;
+  const pace = C.RUN * (me.hurt ? C.HURT_RUN : 1);
+  const moved = Math.hypot(me.x - memory.wasX, me.z - memory.wasZ);
+  memory.stuck = memory.going && moved < pace * SIM_DT * 0.25 ? memory.stuck + SIM_DT : 0;
+  memory.wasX = me.x;
+  memory.wasZ = me.z;
+  shoveMaybe(state, index, me, memory, input);
+  if (memory.stuck > 0.9) {
+    memory.stuck = 0;
+    pickSpot(state, index, me, memory);
+  }
   if (!memory.going) {
     memory.waited += SIM_DT;
     follow(me, memory);
-    const calm = state.reload > Math.min(1.5, (memory.length / C.RUN) * 0.75);
+    const calm = state.reload > Math.min(1.5, (memory.length / pace) * 0.75);
     const away = laser > 7 - memory.nerve * 3;
     // Reage à recarga com o atraso de uma pessoa.
     const noticed = memory.waited > 0.25;
-    if (noticed && ((calm && rand(memory) < 0.12) || (away && rand(memory) < 0.02 + memory.nerve * 0.02) || memory.waited > memory.patience * 2.6 || left < 8 + (me.z - C.GOAL_Z) / C.RUN)) {
+    if (noticed && ((calm && rand(memory) < 0.12) || (away && rand(memory) < 0.02 + memory.nerve * 0.02) || memory.waited > memory.patience * 2.6 || left < 8 + (me.z - C.GOAL_Z) / pace)) {
       memory.going = true;
       // Enquanto esperava, outro pode ter ido para lá.
       if (memory.goalZ !== GOAL && crowdAt(state, index, { x: memory.goalX, z: memory.goalZ }) > 0) pickSpot(state, index, me, memory);
@@ -193,7 +217,7 @@ function shooter(state: LinhaState, me: LinhaPlayer, memory: LinhaBotMemory, inp
     let bestScore = -Infinity;
     state.players.forEach((p, i) => {
       if (i === self || !p.alive) return;
-      const score = (seen[i] ? 6 : 0) - p.z * 0.08 + (i === memory.target ? 1.6 : 0) + rand(memory) * 2.5;
+      const score = (seen[i] ? 6 : 0) - p.z * 0.08 + (i === memory.target ? 1.6 : 0) + (p.hurt ? 1.2 : 0) + rand(memory) * 2.5;
       if (score > bestScore) {
         best = i;
         bestScore = score;
@@ -228,7 +252,7 @@ function shooter(state: LinhaState, me: LinhaPlayer, memory: LinhaBotMemory, inp
 }
 
 export function linhaBotInput(state: LinhaState, playerId: string, memory: LinhaBotMemory): PlayerInput {
-  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false };
+  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false, push: false };
   const index = state.players.findIndex((p) => p.id === playerId);
   const me = state.players[index];
   if (!me?.alive || state.phase === 'over' || state.phase === 'end') return input;

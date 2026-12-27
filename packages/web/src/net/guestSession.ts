@@ -138,7 +138,7 @@ export class GuestSession implements PlaySession {
     this.roster.forEach((c, i) => {
       const packed = inputs[i];
       if (!packed || c.you) return;
-      const input = { ...unpackInput(packed), action: false };
+      const input = { ...unpackInput(packed), action: false, push: false };
       this.others[c.id] = input;
       this.othersStill[c.id] = { ...input, moveX: 0, moveZ: 0 };
     });

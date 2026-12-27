@@ -178,6 +178,18 @@ export function separate(scene: THREE.Object3D): void {
   }
 }
 
+/**
+ * Teto para o reflexo de cada luz. De frente para uma luz forte, até parede e chapa fosca refletem muitas vezes o
+ * branco da tela, e o brilho em volta vira um clarão. Vale para tudo que for montado depois.
+ */
+export function capShine(most: number): void {
+  const part = 'lights_physical_pars_fragment';
+  THREE.ShaderChunk[part] = THREE.ShaderChunk[part].replace(
+    'reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',
+    `reflectedLight.directSpecular += min( irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ), vec3( ${most.toFixed(2)} * min( 1.0, dotNL * 1.2 ) ) );`,
+  );
+}
+
 /** Camada do que só existe para fazer sombra. */
 const SHADOW_ONLY = 1;
 

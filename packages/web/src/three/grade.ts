@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+/**
+ * O desfoque do three.js corta a curva cedo demais: em volta de uma luz pequena aparece um quadrado. Aqui ela chega a
+ * zero na beirada. O programa divide pela soma dos pesos, então o brilho total é o mesmo.
+ */
+export function roundBlur(bloom: UnrealBloomPass): void {
+  for (const material of bloom.separableBlurMaterials) {
+    const weights = material.uniforms.gaussianCoefficients!.value as number[];
+    const bell = (i: number) => Math.exp(-2 * (i / weights.length) ** 2);
+    weights.forEach((_, i) => (weights[i] = bell(i) - bell(weights.length)));
+  }
+}
 
 /** Acabamento de filme: cor fria e gasta, granulado, borda escura e vermelha no perigo. */
 export function gradePass(): ShaderPass {

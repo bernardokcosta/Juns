@@ -188,7 +188,7 @@ describe('partida pela rede', () => {
     let behind = 0;
     const history: { x: number; z: number }[][] = [];
     await t.run(
-      600,
+      900,
       () => bia.phase === 'final' && bia.session!.settled,
       () => {
         if (t.host.phase === 'round') t.host.nextRound();
@@ -231,7 +231,7 @@ describe('partida pela rede', () => {
     expect(t.net.fastBytes).toBeLessThan(1200);
     // Mortes e vitória chegam ao convidado exatamente uma vez.
     const count = (room: object, type: string) => t.events.get(room)!.filter((e) => e.type === type).length;
-    const decisive = { eletroima: ['pass', 'caught', 'win'], linha: ['hit', 'boom', 'arrive', 'cleared', 'win'], triagem: ['doom', 'win'] }[minigame];
+    const decisive = { eletroima: ['pass', 'caught', 'win'], linha: ['hit', 'wound', 'shove', 'boom', 'arrive', 'cleared', 'win'], triagem: ['doom', 'win'] }[minigame];
     for (const type of decisive) expect([type, count(bia, type)]).toEqual([type, count(t.host, type)]);
     expect(count(bia, decisive[0]!)).toBeGreaterThan(5);
     expect(count(bia, 'phase')).toBe(count(t.host, 'phase'));
@@ -416,6 +416,15 @@ describe('fila de entradas', () => {
     let pressed = false;
     for (let i = 0; i < 40; i++) pressed = q.take().action || pressed;
     expect(pressed).toBe(true);
+    expect(q.ack).toBe(60);
+  });
+
+  it('encolhe a folga sem perder o empurrão', () => {
+    const q = new InputQueue();
+    q.push(1, Array.from({ length: 60 }, (_, i) => ({ ...press(false), push: i === 5 })));
+    let pushed = 0;
+    for (let i = 0; i < 40; i++) if (q.take().push) pushed++;
+    expect(pushed).toBeGreaterThan(0);
     expect(q.ack).toBe(60);
   });
 });

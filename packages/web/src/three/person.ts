@@ -18,6 +18,8 @@ export interface PersonPose {
   lunging: boolean;
   tired: boolean;
   stunned: boolean;
+  /** Ferido: manca, torto, com a mão no ferimento. */
+  hurt?: boolean;
   /** 0 em pé, 1 todo abaixado. */
   low?: number;
   /** Mergulho: de 0 a 1 no ar, de 1 a 2 no chão até se levantar. */
@@ -286,6 +288,20 @@ export class Person {
       chest = [chest[0] + 0.14, chest[1] * 0.6 - 0.12, 0.06];
       neck = [0.12, 0, 0.08];
       lean = -0.05;
+    }
+    if (pose.hurt) {
+      // A perna direita não dobra nem vai à frente, e o corpo cai para cima dela a cada passo.
+      const dip = Math.max(0, -s) * run;
+      const up = 1 - low;
+      legR = [legR[0] * (1 - 0.6 * run), 0, -0.09];
+      shinR = [shinR[0] * (1 - 0.7 * run) + 0.12 * run, 0, 0];
+      armR = [-0.28 - 0.75 * low, 0.3 * up, -0.06 * up];
+      foreR = [-1.05 - 0.9 * low, 0, 0.75];
+      spine = [spine[0] + 0.24 * up, spine[1] * 0.5, spine[2]];
+      chest = [chest[0] + 0.12 * up, chest[1] * 0.5, -0.12 * up];
+      head = [head[0] - 0.2 * up, head[1] * 0.5, 0.1 * up];
+      lean = (-0.08 - 0.12 * dip) * up;
+      drop -= 0.03 * up + 0.07 * dip;
     }
     if (pose.tired) {
       spine = [0.42, 0, 0];

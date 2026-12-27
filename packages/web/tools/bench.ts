@@ -8,7 +8,7 @@ import { GameView } from '../src/three/view';
  * Mede o custo de cada cenário, sem depender do relógio da tela.
  * Com o servidor de desenvolvimento aberto, no console: `(await import('/tools/bench.ts')).bench('linha')`.
  */
-const idle = () => ({ moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false });
+const idle = () => ({ moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false, push: false });
 const at = (list: number[], k: number) => +([...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * k)] ?? 0).toFixed(2);
 
 export async function bench(minigame: MinigameId, graphics: 'low' | 'medium' | 'high' = 'high', width = 1280, height = 720, frames = 900) {

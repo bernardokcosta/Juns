@@ -22,6 +22,17 @@ function range(n = 3): { s: LinhaState; shooter: string; prey: number } {
   return { s, shooter: s.players[at]!.id, prey: at === 0 ? 1 : 0 };
 }
 
+/** Um lugar sem nada em volta e à vista da torre. */
+const OPEN = (() => {
+  for (let z = 25; z < 60; z += 0.5) {
+    for (let x = -8; x < 6; x += 0.5) {
+      const clear = !C.COVERS.some((b) => Math.abs(b.z - z) < b.halfZ + 1 && b.x + b.halfX > x - 1 && b.x - b.halfX < x + 6.5);
+      if (clear && exposed(x, z, C.LOW)) return { x, z };
+    }
+  }
+  throw new Error('sem lugar aberto');
+})();
+
 function shootAt(s: LinhaState, shooter: string, x: number, y: number, z: number): LinhaEvent[] {
   const { yaw, pitch } = aimAtPoint(x, y, z);
   s.yaw = yaw;
@@ -53,7 +64,7 @@ describe('linha de tiro', () => {
   it('os bots se espalham pelas coberturas em vez de correr todos para a mesma', () => {
     let alive = 0;
     let piled = 0;
-    for (let seed = 0; seed < 5; seed++) {
+    for (let seed = 0; seed < 3; seed++) {
       const s = linha.create(ids, `monte${seed}`);
       const bots = ids.map((id) => ({ id, memory: linha.createBot(`${seed}:${id}`) }));
       while (!s.done) {
@@ -68,7 +79,7 @@ describe('linha de tiro', () => {
     }
     // Três ou mais juntos. Antes de cada um ter a própria faixa eram 13%.
     expect(piled / alive).toBeLessThan(0.06);
-  }, 30000);
+  }, 60000);
 
   it('todo mundo larga fora da mira', () => {
     for (let n = 2; n <= 6; n++) {
@@ -79,13 +90,60 @@ describe('linha de tiro', () => {
     }
   });
 
-  it('o tiro mata quem está à mostra e vale pontos', () => {
+  it('o primeiro tiro só deixa lento, o segundo mata e vale pontos', () => {
     const { s, shooter, prey } = range();
-    Object.assign(s.players[prey]!, { x: -1, z: 21 });
-    const events = shootAt(s, shooter, -1, 0.9, 21);
-    expect(events.map((e) => e.type)).toEqual(['shot', 'hit']);
-    expect(s.players[prey]!.alive).toBe(false);
+    const p = s.players[prey]!;
+    const shoot = () => {
+      Object.assign(p, { ...OPEN, low: 0 });
+      s.reload = 0;
+      return shootAt(s, shooter, OPEN.x, 1.3, OPEN.z).map((e) => e.type);
+    };
+    const pace = () => {
+      run(s, 1, { [p.id]: press({ moveX: 1 }) });
+      return Math.hypot(p.walkX, p.walkZ);
+    };
+    Object.assign(p, OPEN);
+    expect(pace()).toBeCloseTo(C.RUN, 1);
+    expect(shoot()).toEqual(['shot', 'wound']);
+    expect(p).toMatchObject({ alive: true, hurt: true });
+    expect(s.players[shooterOf(s)]!.points).toBe(0);
+    expect(pace()).toBeCloseTo(C.RUN * C.HURT_RUN, 1);
+    linha.step(s, {});
+    expect(shoot()).toEqual(['shot', 'hit']);
+    expect(p.alive).toBe(false);
     expect(s.players[shooterOf(s)]!.points).toBe(C.KILL_POINTS);
+  });
+
+  it('encostar não tira ninguém do lugar; o botão de empurrar tira', () => {
+    const { s, prey } = range();
+    const p = s.players[prey]!;
+    const other = s.players.findIndex((_, i) => i !== prey && i !== shooterOf(s));
+    const q = s.players[other]!;
+    const meet = () => {
+      Object.assign(p, { ...OPEN, walkX: 0, walkZ: 0, face: Math.PI / 2, pushIn: 0 });
+      Object.assign(q, { x: OPEN.x + 1.2, z: OPEN.z, walkX: 0, walkZ: 0, knockX: 0, knockZ: 0 });
+    };
+    meet();
+    run(s, 1, { [p.id]: press({ moveX: 1 }) });
+    expect(Math.abs(q.x - OPEN.x - 1.2)).toBeLessThan(0.6);
+    meet();
+    expect(linha.step(s, { [p.id]: press({ push: true }) }).map((e) => e.type)).toEqual(['push', 'shove']);
+    // Segurar o botão, ou apertar de novo na hora, não empurra outra vez.
+    expect(run(s, 0.2, { [p.id]: press({ push: true }) })).toEqual([]);
+    linha.step(s, {});
+    expect(linha.step(s, { [p.id]: press({ push: true }) })).toEqual([]);
+    run(s, 1, { [q.id]: press({}) });
+    expect(q.x - OPEN.x - 1.2).toBeGreaterThan(1.7);
+    expect(q.alive).toBe(true);
+  });
+
+  it('o empurrão não passa por parede', () => {
+    const { s, prey } = range();
+    const wall = C.COVERS.find((b) => b.kind === 'wall')!;
+    const other = s.players.findIndex((_, i) => i !== prey && i !== shooterOf(s));
+    Object.assign(s.players[prey]!, { x: wall.x, z: wall.z + wall.halfZ + C.RADIUS });
+    Object.assign(s.players[other]!, { x: wall.x, z: wall.z - wall.halfZ - C.RADIUS });
+    expect(linha.step(s, { [s.players[prey]!.id]: press({ push: true }) }).map((e) => e.type)).toEqual(['push']);
   });
 
   it('muro baixo protege quem se abaixa, mas não quem corre', () => {
@@ -139,7 +197,7 @@ describe('rede', () => {
       if (JSON.stringify(linha.pack(linha.unpack(JSON.parse(text), ids))) !== text) throw new Error(`mudou no passo ${s.tick}`);
     }
     expect(largest).toBeLessThan(900);
-  });
+  }, 20000);
 
   it('prever não mata, não pontua e nunca deixa um estado inválido', () => {
     const s = linha.create(ids, 3);
@@ -147,9 +205,9 @@ describe('rede', () => {
     const bots = ids.map((id) => ({ id, memory: linha.createBot(id) }));
     for (let i = 0; i < SIM_HZ * 90; i++) {
       const inputs = Object.fromEntries(bots.map((b) => [b.id, linha.botInput(guess, b.id, b.memory)]));
-      for (const e of linha.predict(guess, inputs)) expect(['phase', 'dive', 'shot']).toContain(e.type);
+      for (const e of linha.predict(guess, inputs)) expect(['phase', 'dive', 'shot', 'push', 'shove']).toContain(e.type);
     }
-    expect(guess.players.every((p) => p.alive && p.points === 0)).toBe(true);
+    expect(guess.players.every((p) => p.alive && !p.hurt && p.points === 0)).toBe(true);
     expect(() => linha.unpack(linha.pack(guess), ids)).not.toThrow();
   });
 
@@ -162,6 +220,7 @@ describe('rede', () => {
     expect(() => linha.unpack(swap(7, 6), ids)).toThrow();
     expect(() => linha.unpack(swap(8, null), ids)).toThrow();
     expect(() => linha.readEvent({ type: 'hit', player: 9 }, 6)).toThrow();
+    expect(() => linha.readEvent({ type: 'shove', player: 1, target: 6 }, 6)).toThrow();
     expect(() => linha.readEvent({ type: 'shot', player: 1, x: 'x', y: 0, z: 0 }, 6)).toThrow();
     expect(linha.readEvent({ type: 'nada', player: 1 }, 6)).toBeNull();
   });

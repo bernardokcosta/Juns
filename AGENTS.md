@@ -36,8 +36,8 @@ Comandos e estrutura: `README.md`.
 - **Bots devolvem o mesmo `PlayerInput` de uma pessoa.** Nada de atalho nas regras.
 - **Mudou número de equilíbrio? Rode `balance`.** Medianas com 2, 3, 4 e 6 bots:
   - Eletroímã: 25, 40, 55 e 85 s. Ninguém deve morrer sem o peso ter trocado de mãos ao menos uma vez.
-  - Linha de Tiro: 65, 100, 140 e 225 s, com cerca de dois terços dos corredores baleados. Com 2, cada lado
-    vence perto de metade das vezes.
+  - Linha de Tiro: 100, 150, 215 e 310 s, com metade a dois terços dos corredores mortos e quase todos feridos.
+    Com 2, cada lado vence perto de metade das vezes.
   - Triagem: 34, 38, 40 e 43 s, com a primeira morte perto de 25 s.
 - **Tom: 16+, sombrio e pesado, nada de brinquedo.** O que fazer tem de estar claro nos primeiros segundos, sem
   ler instruções: uma regra por minijogo, poucas ações e a ordem do momento em letras enormes.
@@ -61,6 +61,10 @@ Comandos e estrutura: `README.md`.
   `assets/wardrobe.webp` com `tools/wardrobeSheet.ts`, no navegador com `pnpm dev` aberto.
 - **Força aplicada a cada quadro depende de `dt`.** Há monitor de 300 Hz: empurrão fixo por quadro fez o corpo voar.
   Use `Ragdoll.drive`, e `shove` só uma vez. `towerFall.test.ts` cobre a queda de 24 a 500 Hz.
+- **Luz de frente não pode virar clarão.** `capShine` (`three/kit.ts`) põe teto no reflexo de cada luz, menor quando ela
+  bate de raspão, e `roundBlur` (`three/grade.ts`) arredonda o brilho. Luz na parede sai sempre de uma lâmpada visível.
+- **Sombra do holofote:** `sharpen` (`yardArena.ts`) aproxima o começo dela conforme a distância. Sem isso, longe, a luz da
+  mira atravessa as caixas. A lâmpada fica junto do olho do atirador, para a sombra se esconder atrás de cada coisa.
 - **Mãos:** `Person.hold` escolhe a pose dos dedos e `grasp` agarra; toda pose usada entra em `HOLDS` (`three/arena.ts`).
 - **Mexeu em boneco, roupa ou cena? Fotografe** com `tools/lab.ts`, de frente e de costas, nos três portes.
 - **Nada surge nem some de repente.** Porta abre, peça sai pela cortina, corpo cai com `ragdoll.ts`. Confira de

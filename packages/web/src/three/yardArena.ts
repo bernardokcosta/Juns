@@ -8,7 +8,7 @@ import type { Ragdoll } from './ragdoll';
 import { nudgeOff, throwOff } from './towerFall';
 import { yardWord } from './textures';
 import { t as say } from '../i18n';
-import { BEAM, buildRifle, buildYard, DOOR_Z, GRIP, HATCH_Z, LAMPS, NEST_Y, PARAPET, STANCE, type Tall, type Yard } from './yard';
+import { BEAM, buildRifle, buildYard, DOOR_Z, GRIP, HATCH_Z, LAMP_Y, LAMPS, NEST_Y, PARAPET, STANCE, type Tall, type Yard } from './yard';
 
 const { EYE } = LINHA;
 const FIRE = new THREE.Color(1, 0.7, 0.35);
@@ -41,7 +41,7 @@ export class YardArena extends Arena {
   private hatchAngle = 0;
   /** Para onde a luz da lua e os refletores de verdade se concentram. */
   private readonly focus = new THREE.Vector3();
-  private readonly lamps: { light: THREE.PointLight; at: number }[] = [];
+  private readonly lamps: { light: THREE.SpotLight; at: number }[] = [];
   private readonly nest: THREE.Group;
   private readonly rifle: THREE.Group;
   private readonly tall: Tall[];
@@ -72,13 +72,15 @@ export class YardArena extends Arena {
   private falling = false;
   private landed = false;
   private snap = true;
+  /** A câmera acabou de cortar: o que sumia aos poucos na frente dela troca na hora. */
+  private cut = true;
   private scoped = false;
 
   constructor(shared: Shared) {
     super(shared);
     this.scene.environmentIntensity = 0.16;
     this.scene.background = new THREE.Color(0x0a0f16);
-    this.scene.fog = new THREE.FogExp2(0x0c121a, 0.0085);
+    this.scene.fog = new THREE.FogExp2(0x0c121a, 0.0066);
     const yard = buildYard(this.kit, shared.pixelsPerMeter);
     this.yard = yard;
     this.nest = yard.nest;
@@ -95,16 +97,17 @@ export class YardArena extends Arena {
     shadow.normalBias = 0.05;
     this.beam.position.set(BEAM.x, BEAM.y, BEAM.z + 0.1);
     this.beam.castShadow = true;
-    this.beam.shadow.bias = -0.0015;
+    this.beam.shadow.bias = -0.0006;
     this.beam.shadow.normalBias = 0.05;
-    Object.assign(this.beam.shadow.camera, { near: 1.5, far: 90 });
+    Object.assign(this.beam.shadow.camera, { near: 1.5, far: 126 });
     this.doorLight.position.set(0, 3, DOOR_Z + 1.3);
     this.scene.add(new THREE.HemisphereLight(0x8fa6c4, 0x34302a, 1.55), this.moon, this.moon.target, this.beam, this.beam.target, this.doorLight, this.spot, this.spot.target, this.muzzle);
     // Três luzes de verdade acompanham a ação pelos refletores dos muros.
     for (let i = 0; i < 3; i++) {
-      const light = new THREE.PointLight(0xffa04a, 0, 17, 1.6);
+      // Para baixo e para dentro do pátio, como o refletor: solta para todo lado, ela queimava o muro atrás.
+      const light = new THREE.SpotLight(0xffa04a, 0, 19, 1.3, 0.8, 1.6);
       this.lamps.push({ light, at: -1 });
-      this.scene.add(light);
+      this.scene.add(light, light.target);
     }
     const doorLamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.12), new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 0.6, 0.2) }));
     doorLamp.position.set(0, 2.72, DOOR_Z + 0.1);
@@ -214,6 +217,30 @@ export class YardArena extends Arena {
         case 'dive':
           this.puff(state.players[e.player]!.x, state.players[e.player]!.z, 7, 1.6);
           break;
+        case 'push':
+          this.people[e.player]?.person.playLunge();
+          break;
+        case 'shove': {
+          const { x, z } = this.placeOf(session, e.target);
+          const from = this.placeOf(session, e.player);
+          const far = Math.hypot(x - from.x, z - from.z) || 1;
+          this.puff(x, z, 8, 1.8);
+          this.people[e.target]?.person.playHit((x - from.x) / far, (z - from.z) / far, 1.3);
+          if (isYou(e.target)) this.shake = Math.max(this.shake, 0.5);
+          break;
+        }
+        case 'wound': {
+          const { x, z } = this.placeOf(session, e.player);
+          const away = new THREE.Vector3(x - EYE.x, 0, z - EYE.z).normalize();
+          this.spray(new THREE.Vector3(x, Math.min(1.1, bodyHeight(state.players[e.player]!) * 0.7), z), 26, [away.x * 3, 1.6, away.z * 3], 1);
+          this.stainFloor(x + away.x * 0.4, z + away.z * 0.4, 0.8);
+          this.people[e.player]?.person.playHit(away.x, away.z, 1.8);
+          if (isYou(e.player)) {
+            this.shake = 0.8;
+            this.danger = 1;
+          }
+          break;
+        }
         case 'shot': {
           const from = this.muzzleAt();
           const at = new THREE.Vector3(e.x, e.y, e.z);
@@ -352,13 +379,24 @@ export class YardArena extends Arena {
       // O desenho corre entre um passo e outro da simulação.
       const lag = session.alpha / SIM_HZ;
       const dive = p.dive > 0 ? 1 - (p.dive - lag) / LINHA.DIVE_SECONDS : p.down > 0 ? 2 - (p.down - lag) / LINHA.DOWN_SECONDS : undefined;
-      v.person.update(dt, pose({ speed: down ? 0 : Math.hypot(p.walkX, p.walkZ), low: p.low, fear: 0.7, dive: dive === undefined ? undefined : Math.max(0, Math.min(2, dive)) }));
+      v.person.update(dt, pose({ speed: down ? 0 : Math.hypot(p.walkX, p.walkZ), low: p.low, stunned: p.stun > 0 && !down, hurt: p.hurt, fear: 0.7, dive: dive === undefined ? undefined : Math.max(0, Math.min(2, dive)) }));
+      if (p.hurt) this.bleed(i, x, z);
       if (p.dive <= 0 && p.down > 0 && this.slid[i] !== true) {
         this.slid[i] = true;
         this.puff(x, z, 14, 2.2);
       } else if (p.down <= 0) this.slid[i] = false;
     });
   }
+
+  /** Quem está ferido deixa um rastro de gotas: dá para seguir pelo pátio. */
+  private bleed(index: number, x: number, z: number): void {
+    const last = (this.dripped[index] ??= { x, z });
+    if (Math.hypot(x - last.x, z - last.z) < 0.85) return;
+    Object.assign(last, { x, z });
+    this.stainFloor(x + (Math.random() - 0.5) * 0.35, z + (Math.random() - 0.5) * 0.35, 0.12 + Math.random() * 0.22);
+  }
+  private readonly dripped: { x: number; z: number }[] = [];
+
   /** As duas mãos no fuzil, onde quer que ele esteja. */
   private shoulder(person: Person): void {
     this.rifle.updateMatrixWorld();
@@ -491,9 +529,10 @@ export class YardArena extends Arena {
     for (const lamp of this.lamps) {
       if (!near.includes(lamp.at)) lamp.at = free.shift() ?? lamp.at;
       const { x, z: at } = LAMPS[lamp.at]!;
-      lamp.light.position.set(x, 4.6, at);
+      lamp.light.position.set(x, LAMP_Y - 0.1, at);
+      lamp.light.target.position.set(x - Math.sign(x) * 1.2, 0, at);
       // Apaga antes de trocar de poste.
-      lamp.light.intensity = 40 * Math.max(0, Math.min(1, (16.5 - Math.abs(at - this.focus.z)) / 5));
+      lamp.light.intensity = 62 * Math.max(0, Math.min(1, (16.5 - Math.abs(at - this.focus.z)) / 5));
     }
   }
 
@@ -518,7 +557,10 @@ export class YardArena extends Arena {
       const { yaw, pitch } = this.aim;
       eye.set(EYE.x, EYE.y, EYE.z);
       look.set(eye.x + Math.sin(yaw) * Math.cos(pitch + up), eye.y + Math.sin(pitch + up), eye.z + Math.cos(yaw) * Math.cos(pitch + up));
-      fov = this.narrow ? 38 : 27;
+      // Aproxima conforme a mira vai mais longe, pelo ângulo e não pelo que está na frente, para não dar saltos.
+      const far = EYE.y / Math.tan(Math.max(0.05, -pitch));
+      this.zoom = 1 - 0.4 * Math.max(0, Math.min(1, (far - 26) / 74));
+      fov = (this.narrow ? 38 : 27) * this.zoom;
       this.snap = true;
     } else if (state.phase === 'over') {
       // De baixo para cima, chegando devagar.
@@ -567,7 +609,8 @@ export class YardArena extends Arena {
       fov = this.narrow ? 58 : 50;
       speed = 9;
     }
-    const k = this.snap || speed >= 60 ? 1 : 1 - Math.exp(-dt * speed);
+    this.cut = this.snap || speed >= 60;
+    const k = this.cut ? 1 : 1 - Math.exp(-dt * speed);
     this.snap = this.scoped;
     this.eye.lerp(eye, k);
     this.look.lerp(look, k);
@@ -596,7 +639,7 @@ export class YardArena extends Arena {
       }
       const goal = hide ? 0.16 : 1;
       if (t.opacity === goal) continue;
-      t.opacity += (goal - t.opacity) * Math.min(1, dt * 12);
+      t.opacity += (goal - t.opacity) * (this.cut ? 1 : Math.min(1, dt * 12));
       if (Math.abs(goal - t.opacity) < 0.01) t.opacity = goal;
       for (const { mesh, solid, faded } of t.parts) {
         faded.opacity = t.opacity;
@@ -649,6 +692,8 @@ export class YardArena extends Arena {
       this.laser.material.opacity = (0.6 + Math.random() * 0.25) * this.lit;
     }
     this.aimPoint(end, live);
+    const over = state.phase === 'over';
+    const tower = this.ended >= 0 || over;
     // O holofote segue a mira. Na luneta ele fica junto do olho: a sombra de cada coisa se esconde atrás dela.
     const eye = new THREE.Vector3(EYE.x, EYE.y, EYE.z);
     const far = Math.max(6, eye.distanceTo(end));
@@ -657,16 +702,16 @@ export class YardArena extends Arena {
     else this.beam.position.set(BEAM.x, BEAM.y, BEAM.z + 0.1);
     const { yaw, pitch } = this.aim;
     this.beam.target.position.copy(eye).addScaledVector(new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)), this.reach);
+    this.sharpen(tower ? 0 : this.reach);
     // Facho do mesmo tamanho e brilho no chão, perto ou longe.
-    this.beam.angle = Math.max(0.055, Math.min(0.34, Math.atan(3.3 / this.reach)));
-    this.beam.intensity = (live ? (this.scoped ? 12 : 4.6) : 2) * this.reach ** 0.3;
+    this.beam.angle = Math.max(0.03, Math.min(0.34, Math.atan(3.3 / this.reach)));
+    // Quem corre olha quase de frente para ele: mais forte do que isto, chapa e chão viram um clarão.
+    this.beam.intensity = (live ? (this.scoped ? 5 : 1) : 1) * this.reach ** 0.3;
     this.tracer.material.opacity = Math.max(0, this.tracer.material.opacity - dt * 7);
     this.tracer.visible = this.tracer.material.opacity > 0;
     this.muzzle.intensity = Math.max(0, this.muzzle.intensity - dt * 1500);
     this.doorLight.intensity = 34 + Math.sin(this.time * 3) * 9;
     // No fim da vez, a luz vai para a guarita e o holofote para o chão na frente dela.
-    const over = state.phase === 'over';
-    const tower = this.ended >= 0 || over;
     this.spot.intensity = over ? 150 : tower ? 190 : 0;
     if (over) this.doorLight.intensity = 6;
     if (tower) {
@@ -681,10 +726,10 @@ export class YardArena extends Arena {
     const watched = this.people[this.following]?.person.root.position;
     this.updateLights(this.menu ? MENU_FOCUS : tower ? TOWER_FOCUS : this.scoped ? end : (watched ?? end), dt);
 
-    // As coleiras piscam cada vez mais rápido.
+    // A luz da coleira fica acesa, fraca. Só pisca nos últimos segundos, e cada vez mais rápido.
     const left = state.duration - state.t;
-    const rate = state.phase === 'run' ? (left < 10 ? 4 + (10 - left) * 0.8 : 1.2) : 1;
-    this.led.color.setRGB(Math.sin(this.time * rate * Math.PI * 2) > 0 ? 7 : 0.3, 0.05, 0.02);
+    const late = state.phase === 'run' && left < 10;
+    this.led.color.setRGB(late ? (Math.sin(this.time * (4 + (10 - left) * 0.8) * Math.PI * 2) > 0 ? 4 : 0.25) : 1.1, 0.05, 0.02);
 
     this.flash = Math.max(0, this.flash - dt * 3.2);
     const you = session.roster.findIndex((c) => c.you);
@@ -697,6 +742,17 @@ export class YardArena extends Arena {
     const fade = me && !me.alive && this.danger > scared ? 1.1 : 9;
     this.danger += (scared - this.danger) * Math.min(1, dt * fade);
     this.updateEffects(dt);
+  }
+
+  /**
+   * A sombra do holofote guarda distâncias com mais detalhe perto do começo do alcance dela. Começando no pé da
+   * torre, a 80 m a folga passava de seis metros e a luz atravessava as caixas. Até quase metade do caminho o facho
+   * ainda passa por cima de tudo, então ela pode começar ali.
+   */
+  private sharpen(reach: number): void {
+    const { camera } = this.beam.shadow;
+    camera.near = Math.max(1.5, reach * 0.42);
+    camera.updateProjectionMatrix();
   }
 
   /** O ponto vermelho onde o tiro vai bater, do mesmo tamanho na tela a qualquer distância razoável. */

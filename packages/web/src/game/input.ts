@@ -10,9 +10,11 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyD: [1, 0],
   ArrowRight: [1, 0],
 };
-const ACTION_KEYS = new Set(['Space', 'KeyJ', 'KeyE']);
+const ACTION_KEYS = new Set(['Space', 'KeyJ']);
+/** Empurrar. Onde o minijogo não tem o segundo botão, fazem o mesmo que o primeiro. */
+const PUSH_KEYS = new Set(['KeyE', 'KeyK']);
 /** Todas as teclas que o jogo usa. */
-export const GAME_KEYS = [...Object.keys(MOVE_KEYS), ...ACTION_KEYS, 'Escape'];
+export const GAME_KEYS = [...Object.keys(MOVE_KEYS), ...ACTION_KEYS, ...PUSH_KEYS, 'Escape'];
 /** Radianos por segundo da mira no teclado e no controle, e por pixel no mouse. */
 const KEY_LOOK = 0.42;
 const MOUSE_LOOK = 0.0009;
@@ -81,6 +83,8 @@ export class InputHub {
   aimAt: (clientX: number, clientY: number) => number | null = () => null;
   /** Radianos que um pixel da tela cobre agora: o dedo gira igual no celular e no tablet. */
   anglePerPixel: () => number = () => 0.0012;
+  /** Com a luneta aproximada, teclado e mouse giram menos: na tela, a mira anda igual. */
+  zoom: () => number = () => 1;
 
   /** Com o fuzil na mão, os mesmos controles movem a mira. */
   private aiming = false;
@@ -105,12 +109,17 @@ export class InputHub {
   speed = 1;
   /** Com o jogo pausado o mouse não mexe na mira. */
   paused = false;
+  /** Este minijogo tem o botão de empurrar. */
+  pushes = false;
 
   private readonly keys = new Set<string>();
   /** Toques de ação ainda não lidos pela simulação. */
   private presses: (number | null)[] = [];
   private released = true;
+  private shoves = 0;
+  private shoveReleased = true;
   private padAction = false;
+  private padPush = false;
   private padPause = false;
 
   constructor(private readonly surface: HTMLElement) {
@@ -177,6 +186,7 @@ export class InputHub {
     if (on === this.aiming) return;
     this.aiming = on;
     this.presses = [];
+    this.shoves = 0;
     this.letGo = false;
     this.refused = 0;
     this.setLoose(false);
@@ -196,8 +206,9 @@ export class InputHub {
   steer(dt: number): void {
     if (!this.aiming || this.paused) return;
     const { x, z } = this.push();
-    this.turn(-x * KEY_LOOK * dt, -z * KEY_LOOK * dt);
-    if (this.cursor && !this.locked) this.turn(-edgePush(this.cursor.x) * EDGE_LOOK * dt, -edgePush(this.cursor.y) * EDGE_LOOK * dt);
+    const k = this.zoom() * dt;
+    this.turn(-x * KEY_LOOK * k, -z * KEY_LOOK * k);
+    if (this.cursor && !this.locked) this.turn(-edgePush(this.cursor.x) * EDGE_LOOK * k, -edgePush(this.cursor.y) * EDGE_LOOK * k);
   }
 
   /** Arrastar o dedo na tela, em pixels e milissegundos. */
@@ -216,9 +227,16 @@ export class InputHub {
     if (this.presses.length < 2) this.presses.push(aim);
   }
 
+  /** O segundo botão. */
+  shove(): void {
+    if (!this.pushes) this.press();
+    else if (!this.aiming) this.shoves = 1;
+  }
+
   readonly clear = (): void => {
     this.keys.clear();
     this.presses = [];
+    this.shoves = 0;
     this.stick.x = this.stick.z = 0;
     // Com o foco em outro lugar, um cursor parado na borda não pode continuar girando a mira.
     this.cursor = null;
@@ -229,11 +247,12 @@ export class InputHub {
   private readonly keydown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'Escape' && !e.repeat) this.onPause();
-    const known = e.code in MOVE_KEYS || ACTION_KEYS.has(e.code);
+    const known = e.code in MOVE_KEYS || ACTION_KEYS.has(e.code) || PUSH_KEYS.has(e.code);
     if (!known) return;
     // Nos menus, espaço e setas continuam navegando pelos botões.
     if (!(e.target instanceof HTMLButtonElement)) e.preventDefault();
     if (!e.repeat && ACTION_KEYS.has(e.code)) this.press();
+    if (!e.repeat && PUSH_KEYS.has(e.code)) this.shove();
     this.keys.add(e.code);
     this.onKeyboard();
     if (!e.repeat && !this.letGo) this.grab();
@@ -272,7 +291,8 @@ export class InputHub {
       dx = e.clientX - before.px;
       dy = e.clientY - before.py;
     }
-    this.turn(-dx * MOUSE_LOOK * this.speed, -dy * MOUSE_LOOK * this.speed);
+    const k = MOUSE_LOOK * this.speed * this.zoom();
+    this.turn(-dx * k, -dy * k);
   };
 
   private readonly pointerleave = (): void => {
@@ -296,6 +316,7 @@ export class InputHub {
     if (e.pointerType !== 'mouse') return;
     // O clique que prende o mouse de novo não é um tiro.
     if (e.button === 0 && !this.loose) this.press(this.aiming ? null : this.aimAt(e.clientX, e.clientY));
+    if (e.button === 2 && this.pushes) this.shove();
     this.grab();
   };
 
@@ -323,6 +344,9 @@ export class InputHub {
       const down = Boolean(pad.buttons[0]?.pressed || pad.buttons[2]?.pressed);
       if (down && !this.padAction) this.press();
       this.padAction = down;
+      const shove = Boolean(pad.buttons[1]?.pressed || pad.buttons[5]?.pressed);
+      if (shove && !this.padPush && this.pushes) this.shove();
+      this.padPush = shove;
       const pause = Boolean(pad.buttons[9]?.pressed);
       if (pause && !this.padPause) this.onPause();
       this.padPause = pause;
@@ -335,14 +359,17 @@ export class InputHub {
       action = true;
     }
     this.released = !action;
-    if (this.aiming) return { moveX: 0, moveZ: 0, aim: this.look.yaw, tilt: this.look.tilt, action };
+    const push = this.shoveReleased && this.shoves > 0;
+    if (push) this.shoves = 0;
+    this.shoveReleased = !push;
+    if (this.aiming) return { moveX: 0, moveZ: 0, aim: this.look.yaw, tilt: this.look.tilt, action, push: false };
     let { x, z } = this.push(pad);
     const length = Math.hypot(x, z);
     if (length > 1) {
       x /= length;
       z /= length;
     }
-    return { moveX: x, moveZ: z, aim, tilt: 0, action };
+    return { moveX: x, moveZ: z, aim, tilt: 0, action, push };
   }
 
   dispose(): void {

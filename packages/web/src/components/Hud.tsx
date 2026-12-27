@@ -89,7 +89,7 @@ function Tags({ game, players, holderId }: { game: Game; players: HudPlayer[]; h
       {players.map((p, i) => (
         <div
           key={p.id}
-          className={`tag${p.you ? ' you' : ''}${p.id === holderId ? ' holder' : ''}`}
+          className={`tag${p.you ? ' you' : ''}${p.id === holderId ? ' holder' : ''}${p.hurt ? ' hurt' : ''}`}
           style={{ '--c': p.color } as React.CSSProperties}
           ref={(el) => {
             refs.current[i] = el;
@@ -155,6 +155,7 @@ function linhaOrder(s: HudState, you: HudPlayer | undefined): Order {
   if (s.phase === 'ready') return { word: t('oRun'), detail: t('reachTower'), tone: 'run' };
   if (!you.alive) return { word: '', detail: s.news ?? (s.turn < s.turns ? t('nextTurn') : t('hasRifle', shooter)), tone: 'calm' };
   if (s.aimedAt) return { word: t('oDuck'), detail: t('duckHint'), tone: 'danger', quick: true };
+  if (you.hurt) return { word: t('oRun'), detail: t('hurtHint'), tone: 'danger', quick: true };
   return { word: t('oRun'), detail: s.news ?? (s.armed ? t('laserOn') : t('reloading', shooter)), tone: 'run', quick: true };
 }
 
@@ -198,6 +199,8 @@ function verbOf(s: HudState): string | null {
   if (s.minigame === 'triagem') return t('burn');
   return t(s.scoped ? 'shoot' : 'dive');
 }
+/** O segundo botão, só de quem corre na Linha de Tiro. */
+const pushOf = (s: HudState): string | null => (s.minigame === 'linha' && !s.scoped && verbOf(s) ? t('shove') : null);
 /** Falso enquanto apertar não adianta. */
 const verbCounts = (s: HudState): boolean => (s.minigame === 'eletroima' ? s.phase === 'chase' : s.phase === 'run' || s.phase === 'ready');
 
@@ -223,6 +226,7 @@ export function Hud({ game }: { game: Game }) {
     return [o.word, o.detail, o.tone, o.quick ? 'quick' : ''].join('\n');
   }).split('\n') as [string, string, string, string];
   const verb = useHud(verbOf);
+  const push = useHud(pushOf);
   const live = useHud(verbCounts);
   const mode = scoped ? 'aim' : minigame === 'triagem' ? 'tap' : 'move';
   const playing = screen === 'play' && poster === null;
@@ -237,7 +241,7 @@ export function Hud({ game }: { game: Game }) {
         {players.map((p) => (
           <li
             key={p.id}
-            className={`entry${p.alive ? '' : ' out'}${p.id === holderId ? ' holder' : ''}${p.you ? ' you' : ''}`}
+            className={`entry${p.alive ? '' : ' out'}${p.id === holderId ? ' holder' : ''}${p.you ? ' you' : ''}${p.hurt ? ' hurt' : ''}`}
             style={{ '--c': p.color } as React.CSSProperties}
           >
             <span className="entry-points">{p.score ?? (rounds > 1 ? p.points : p.xp)}</span>
@@ -258,7 +262,7 @@ export function Hud({ game }: { game: Game }) {
       )}
       {screen === 'play' && poster !== null && <Poster key={minigame} game={game} seconds={poster} />}
       {/* Antes dos botões do canto: a área de toque cobre a tela inteira e não pode tapar a pausa. */}
-      {touch && playing && verb && <TouchControls key={mode} game={game} label={verb} live={live} mode={mode} />}
+      {touch && playing && verb && <TouchControls key={mode} game={game} label={verb} push={push} live={live} mode={mode} />}
       <div className="corner">
         <span className="round">
           {t(INFO[minigame].name)}
@@ -274,7 +278,14 @@ export function Hud({ game }: { game: Game }) {
       </div>
       {!touch && playing && verb && live && (
         <p className="prompt">
-          <kbd>{t(scoped ? 'click' : 'space')}</kbd> {verb}
+          <span>
+            <kbd>{t(scoped ? 'click' : 'space')}</kbd> {verb}
+          </span>
+          {push && (
+            <span>
+              <kbd>E</kbd> {push}
+            </span>
+          )}
         </p>
       )}
     </div>

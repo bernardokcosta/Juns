@@ -99,7 +99,7 @@ async function table(guests: string[], pool = [...MINIGAME_IDS], rounds = 1) {
   const run = async (seconds: number, until = () => false) => {
     for (let t = 0; t < seconds && !until(); t += DT) {
       for (const room of [host, ...rooms]) {
-        room.session?.advance(DT, () => ({ moveX: 0, moveZ: 0, aim: 0, tilt: 0, action: false }));
+        room.session?.advance(DT, () => ({ moveX: 0, moveZ: 0, aim: 0, tilt: 0, action: false, push: false }));
         room.update(DT);
       }
       if (host.phase === 'round') host.nextRound();

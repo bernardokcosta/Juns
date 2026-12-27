@@ -127,6 +127,7 @@ export class Game {
     };
     this.input.speed = aimFactor(useHud.getState().aimSpeed);
     this.input.anglePerPixel = () => this.view.anglePerPixel;
+    this.input.zoom = () => this.view.zoom;
     this.input.onTouch = () => {
       if (!useHud.getState().touch) useHud.setState({ touch: true });
     };
@@ -583,6 +584,7 @@ export class Game {
   /** Com o fuzil na mão, mouse e direcional movem a mira. */
   private updateAim(): void {
     const { session } = this;
+    this.input.pushes = session.minigame === 'linha' && !this.view.menu;
     let on = false;
     // Com o cartaz na tela o mouse fica solto, para o botão de pular.
     if (session.minigame === 'linha' && !this.view.menu && session.hold <= 0) {
@@ -611,7 +613,9 @@ export class Game {
     }
     if (this.session.minigame !== 'linha') return;
     for (const e of events as readonly LinhaEvent[]) {
-      if (e.type === 'hit') this.news = { text: t('wasShot', { name: name(e.player) }), left: NEWS_SECONDS };
+      if (e.type === 'wound') this.news = { text: t('wasShot', { name: name(e.player) }), left: NEWS_SECONDS };
+      else if (e.type === 'hit') this.news = { text: t('isGone', { name: name(e.player) }), left: NEWS_SECONDS };
+      else if (e.type === 'shove' && e.target === this.youIndex) this.news = { text: t('pushedYou', { name: name(e.player) }), left: NEWS_SECONDS };
       else if (e.type === 'phase' && e.phase === 'ready') this.news = null;
     }
   }
@@ -628,9 +632,10 @@ export class Game {
     const you = this.youIndex;
     for (const e of events) {
       if (e.type === 'phase' && e.phase === 'run') s.siren();
-      else if (e.type === 'dive') s.lunge();
+      else if (e.type === 'dive' || e.type === 'push') s.lunge();
+      else if (e.type === 'shove') s.shove();
       else if (e.type === 'shot') s.shot(e.player === you);
-      else if (e.type === 'hit') s.hit();
+      else if (e.type === 'hit' || e.type === 'wound') s.hit();
       else if (e.type === 'boom') s.boom();
       else if (e.type === 'win') s.survive();
     }
@@ -764,6 +769,7 @@ export class Game {
         color: c.color,
         you: c.you,
         alive: p.alive || (session.minigame === 'linha' && state.phase === 'over'),
+        hurt: 'hurt' in p && p.hurt === true && state.phase !== 'over',
         xp: m.xp,
         gained: closed ? m.gained : 0,
         // Os pontos do minijogo anterior ficam guardados até a próxima rodada terminar.

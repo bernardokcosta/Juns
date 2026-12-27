@@ -149,7 +149,7 @@ export async function film(f: Film): Promise<string> {
   let began = -1;
   const shots = [...f.at];
   for (let t = 0; t < limit && shots.length > 0; t += dt) {
-    const events = session.advance(dt, () => ({ moveX: 0, moveZ: 0, aim: null, tilt: -0.2, action: false }));
+    const events = session.advance(dt, () => ({ moveX: 0, moveZ: 0, aim: null, tilt: -0.2, action: false, push: false }));
     view.handle(events, session);
     if (f.run?.(session, view, t) && began < 0) began = t;
     if (!f.run && began < 0) began = 0;

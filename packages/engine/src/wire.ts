@@ -25,7 +25,7 @@ export function readList(value: unknown, min: number, max = min): unknown[] {
 /** Mira em décimos de milésimo de radiano: a 40 m um erro de um centésimo já erra a pessoa. */
 const AIM = 10_000;
 
-/** [direção x, direção z, mira ou null, botão 0 ou 1, inclinação]; as direções em centésimos. */
+/** [direção x, direção z, mira ou null, botões, inclinação]; as direções em centésimos, 1 é ação e 2 é empurrar. */
 export type PackedInput = [number, number, number | null, number, number];
 
 export function packInput(input: PlayerInput): PackedInput {
@@ -33,18 +33,20 @@ export function packInput(input: PlayerInput): PackedInput {
     Math.round(input.moveX * 100) + 0,
     Math.round(input.moveZ * 100) + 0,
     input.aim === null ? null : Math.round(input.aim * AIM) + 0,
-    input.action ? 1 : 0,
+    (input.action ? 1 : 0) | (input.push ? 2 : 0),
     Math.round(input.tilt * AIM) + 0,
   ];
 }
 
 export function unpackInput(data: unknown): PlayerInput {
-  const [x, z, aim, button, tilt] = readList(data, 5);
+  const [x, z, aim, pressed, tilt] = readList(data, 5);
+  const buttons = readInt(pressed, 0, 3);
   return {
     moveX: readInt(x, -100, 100) / 100,
     moveZ: readInt(z, -100, 100) / 100,
     aim: aim === null ? null : readInt(aim, -10 * AIM, 10 * AIM) / AIM,
     tilt: readInt(tilt, -2 * AIM, 2 * AIM) / AIM,
-    action: readInt(button, 0, 1) === 1,
+    action: (buttons & 1) !== 0,
+    push: (buttons & 2) !== 0,
   };
 }

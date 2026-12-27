@@ -5,7 +5,8 @@ import triagem from '../assets/triagem.webp';
 import type { TextKey } from '../i18n';
 
 /** Uma letra do teclado ou um texto a traduzir. */
-export type Key = 'W' | 'A' | 'S' | 'D' | TextKey;
+export type Letter = 'W' | 'A' | 'S' | 'D' | 'E';
+export type Key = Letter | TextKey;
 
 export interface Control {
   /** Quando o minijogo tem papéis diferentes. */
@@ -42,6 +43,7 @@ export const INFO: Readonly<Record<MinigameId, MinigameInfo>> = {
     controls: [
       { role: 'roleRun', keys: WASD, touch: 'touchLeft', does: 'runDuck' },
       { role: 'roleRun', keys: ['space'], touch: 'touchButton', does: 'dive' },
+      { role: 'roleRun', keys: ['E'], touch: 'touchSmall', does: 'shove' },
       { role: 'roleGun', keys: ['mouse'], touch: 'touchDrag', does: 'aim' },
       { role: 'roleGun', keys: ['click'], touch: 'touchButton', does: 'shoot' },
     ],

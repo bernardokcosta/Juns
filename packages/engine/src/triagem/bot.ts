@@ -21,7 +21,7 @@ export function createTriagemBot(seed: string | number): TriagemBotMemory {
 }
 
 export function triagemBotInput(state: TriagemState, playerId: string, memory: TriagemBotMemory): PlayerInput {
-  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false };
+  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false, push: false };
   const me = state.players.find((p) => p.id === playerId);
   if (!me?.alive || state.phase !== 'run') return input;
   const rate = rateAt(state.t);

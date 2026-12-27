@@ -1,8 +1,8 @@
 import type { MinigameId } from '@juns/engine';
-import { INFO, type Key } from '../game/minigames';
+import { INFO, type Key, type Letter } from '../game/minigames';
 import { t, useT } from '../i18n';
 
-const keyName = (k: Key) => (k.length === 1 ? k : t(k as Exclude<Key, 'W' | 'A' | 'S' | 'D'>));
+const keyName = (k: Key) => (k.length === 1 ? k : t(k as Exclude<Key, Letter>));
 
 /** Os controles de um minijogo, separados por papel quando há mais de um. */
 export function Controls({ minigame, touch }: { minigame: MinigameId; touch: boolean }) {

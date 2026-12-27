@@ -1,5 +1,5 @@
 import { hashSeed, randInt } from '../rng';
-import { headingTo, pushOut, separate, wrapAngle } from '../space';
+import { crosses, headingTo, pushOut, wrapAngle } from '../space';
 import { IDLE_INPUT, SIM_DT, type InputMap, type MinigameState, type PlayerInput } from '../types';
 import * as C from './constants';
 
@@ -16,8 +16,14 @@ export interface LinhaPlayer {
   z: number;
   walkX: number;
   walkZ: number;
+  /** Velocidade que sobrou de um empurrão, e o tempo sem controle. */
+  knockX: number;
+  knockZ: number;
+  stun: number;
   face: number;
   alive: boolean;
+  /** Já levou um tiro nesta vez: está lento, e o próximo mata. */
+  hurt: boolean;
   /** 0 em pé, 1 abaixado. */
   low: number;
   /** Tempo de mergulho e de chão que ainda falta. */
@@ -25,6 +31,9 @@ export interface LinhaPlayer {
   down: number;
   coolIn: number;
   prevAction: boolean;
+  /** Espera até poder empurrar de novo. */
+  pushIn: number;
+  prevPush: boolean;
   /** Pontos deste minijogo, somados por todas as vezes. */
   points: number;
   /** O mais longe que chegou nesta vez, e a soma das vezes anteriores. Desempata. */
@@ -55,7 +64,12 @@ export type LinhaEvent =
   | { type: 'dive'; player: number }
   /** O tiro parou em (x, y, z). */
   | { type: 'shot'; player: number; x: number; y: number; z: number }
+  /** O primeiro tiro fere, o segundo mata. */
+  | { type: 'wound'; player: number }
   | { type: 'hit'; player: number }
+  /** O gesto de empurrar, tenha pegado alguém ou não. */
+  | { type: 'push'; player: number }
+  | { type: 'shove'; player: number; target: number }
   /** O tempo acabou e a coleira explodiu. */
   | { type: 'boom'; player: number }
   | { type: 'arrive'; player: number }
@@ -184,7 +198,7 @@ function setUpTurn(state: LinhaState): void {
   let slot = 0;
   state.players.forEach((p, i) => {
     p.progress += p.reach;
-    Object.assign(p, { walkX: 0, walkZ: 0, alive: true, low: 0, dive: 0, down: 0, coolIn: 0, reach: 0 });
+    Object.assign(p, { walkX: 0, walkZ: 0, knockX: 0, knockZ: 0, stun: 0, alive: true, hurt: false, low: 0, dive: 0, down: 0, coolIn: 0, pushIn: 0, reach: 0 });
     if (i === shooter) {
       p.x = C.EYE.x;
       p.z = C.EYE.z;
@@ -209,13 +223,19 @@ export function createLinha(playerIds: readonly string[], seed: string | number)
       z: 0,
       walkX: 0,
       walkZ: 0,
+      knockX: 0,
+      knockZ: 0,
+      stun: 0,
       face: 0,
       alive: true,
+      hurt: false,
       low: 0,
       dive: 0,
       down: 0,
       coolIn: 0,
       prevAction: false,
+      pushIn: 0,
+      prevPush: false,
       points: 0,
       reach: 0,
       progress: 0,
@@ -314,17 +334,63 @@ function stepShooter(state: LinhaState, input: PlayerInput, events: LinhaEvent[]
   const hit = trace(state, yaw, pitch);
   events.push({ type: 'shot', player: index, x: hit.x, y: hit.y, z: hit.z });
   if (!decides || hit.player < 0) return;
-  state.players[hit.player]!.alive = false;
+  const prey = state.players[hit.player]!;
+  if (!prey.hurt) {
+    prey.hurt = true;
+    events.push({ type: 'wound', player: hit.player });
+    return;
+  }
+  prey.alive = false;
   p.points += C.KILL_POINTS;
   events.push({ type: 'hit', player: hit.player });
+}
+
+/** Quem o empurrão alcança: o mais perto, com preferência para o lado em que a pessoa está virada. Muro protege. */
+export function pushTarget(state: LinhaState, index: number): number {
+  const p = state.players[index]!;
+  const shooter = shooterOf(state);
+  let best = -1;
+  let bestScore = Infinity;
+  state.players.forEach((q, i) => {
+    if (i === index || i === shooter || !q.alive) return;
+    const d = Math.hypot(q.x - p.x, q.z - p.z);
+    if (d > C.PUSH_REACH || C.COVERS.some((b) => crosses(p, q, b, 0))) return;
+    const score = d + Math.abs(wrapAngle(headingTo(q.x - p.x, q.z - p.z) - p.face)) * 0.35;
+    if (score >= bestScore) return;
+    best = i;
+    bestScore = score;
+  });
+  return best;
+}
+
+function push(state: LinhaState, index: number, events: LinhaEvent[]): void {
+  const p = state.players[index]!;
+  p.pushIn = C.PUSH_COOLDOWN;
+  events.push({ type: 'push', player: index });
+  const target = pushTarget(state, index);
+  if (target < 0) return;
+  const q = state.players[target]!;
+  const angle = Math.hypot(q.x - p.x, q.z - p.z) > 1e-6 ? headingTo(q.x - p.x, q.z - p.z) : p.face;
+  p.face = angle;
+  q.knockX = Math.sin(angle) * C.PUSH_SPEED;
+  q.knockZ = Math.cos(angle) * C.PUSH_SPEED;
+  q.stun = C.PUSH_STUN;
+  q.dive = 0;
+  q.down = 0;
+  events.push({ type: 'shove', player: index, target });
 }
 
 function stepRunner(state: LinhaState, index: number, input: PlayerInput, events: LinhaEvent[]): void {
   const p = state.players[index]!;
   p.coolIn = Math.max(0, p.coolIn - SIM_DT);
+  p.pushIn = Math.max(0, p.pushIn - SIM_DT);
+  p.stun = Math.max(0, p.stun - SIM_DT);
   const pressed = input.action && !p.prevAction;
   p.prevAction = input.action;
-  const canMove = state.phase === 'run';
+  const shoves = input.push && !p.prevPush;
+  p.prevPush = input.push;
+  const running = state.phase === 'run';
+  const canMove = running && p.stun <= 0;
   let mx = canMove ? input.moveX : 0;
   let mz = canMove ? input.moveZ : 0;
   const length = Math.hypot(mx, mz);
@@ -338,10 +404,12 @@ function stepRunner(state: LinhaState, index: number, input: PlayerInput, events
     p.coolIn = C.DIVE_COOLDOWN;
     events.push({ type: 'dive', player: index });
   }
+  if (canMove && shoves && p.pushIn <= 0 && p.dive <= 0 && p.down <= 0) push(state, index, events);
   if (p.dive > 0) {
     p.dive = Math.max(0, p.dive - SIM_DT);
-    p.walkX = Math.sin(p.face) * C.DIVE_SPEED;
-    p.walkZ = Math.cos(p.face) * C.DIVE_SPEED;
+    const speed = C.DIVE_SPEED * (p.hurt ? C.HURT_DIVE : 1);
+    p.walkX = Math.sin(p.face) * speed;
+    p.walkZ = Math.cos(p.face) * speed;
     if (p.dive <= 0) p.down = C.DOWN_SECONDS;
   } else if (p.down > 0) {
     p.down = Math.max(0, p.down - SIM_DT);
@@ -350,24 +418,59 @@ function stepRunner(state: LinhaState, index: number, input: PlayerInput, events
     p.low = 1;
   } else {
     const blend = Math.min(1, 12 * SIM_DT);
-    p.walkX += (mx * C.RUN - p.walkX) * blend;
-    p.walkZ += (mz * C.RUN - p.walkZ) * blend;
+    const top = C.RUN * (p.hurt ? C.HURT_RUN : 1);
+    p.walkX += (mx * top - p.walkX) * blend;
+    p.walkZ += (mz * top - p.walkZ) * blend;
     if (length > 0.1) {
       const turn = wrapAngle(headingTo(mx, mz) - p.face);
       p.face = wrapAngle(p.face + turn * Math.min(1, 15 * SIM_DT));
     }
+    // Empurrado, levanta aos tropeços: é o que o tira de trás da cobertura.
     const toLow = length > 0.1 || !canMove ? 0 : 1;
     const most = C.CROUCH_RATE * SIM_DT;
     p.low += clamp(toLow - p.low, -most, most);
   }
-  p.x += p.walkX * SIM_DT;
-  p.z += p.walkZ * SIM_DT;
+  const fade = Math.exp(-C.PUSH_FADE * SIM_DT);
+  p.knockX = Math.abs(p.knockX) < 0.05 ? 0 : p.knockX * fade;
+  p.knockZ = Math.abs(p.knockZ) < 0.05 ? 0 : p.knockZ * fade;
+  p.x += (p.walkX + p.knockX) * SIM_DT;
+  p.z += (p.walkZ + p.knockZ) * SIM_DT;
+}
+
+/**
+ * Encostar não empurra ninguém para fora da cobertura: quem vem andando para ou desvia, e quem está parado
+ * quase não sai do lugar. Para tirar alguém dali existe o empurrão.
+ */
+function brush(people: readonly LinhaPlayer[]): void {
+  for (let i = 0; i < people.length; i++) {
+    const a = people[i]!;
+    for (let j = i + 1; j < people.length; j++) {
+      const b = people[j]!;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const d = Math.hypot(dx, dz);
+      const overlap = C.TOUCH - d;
+      if (overlap <= 0) continue;
+      const nx = d > 1e-6 ? dx / d : 1;
+      const nz = d > 1e-6 ? dz / d : 0;
+      const fromA = Math.max(0, (a.walkX + a.knockX) * nx + (a.walkZ + a.knockZ) * nz);
+      const fromB = Math.max(0, -(b.walkX + b.knockX) * nx - (b.walkZ + b.knockZ) * nz);
+      const both = fromA + fromB;
+      const moving = both > 0.2;
+      const back = moving ? overlap : Math.min(overlap, C.PART * SIM_DT);
+      const share = moving ? C.YIELD + (1 - 2 * C.YIELD) * (fromA / both) : 0.5;
+      a.x -= nx * back * share;
+      a.z -= nz * back * share;
+      b.x += nx * back * (1 - share);
+      b.z += nz * back * (1 - share);
+    }
+  }
 }
 
 function collide(state: LinhaState): void {
   const shooter = shooterOf(state);
   const runners = state.players.filter((p, i) => i !== shooter && p.alive);
-  separate(runners, C.RADIUS);
+  brush(runners);
   const maxX = C.FIELD.halfX - C.RADIUS;
   for (const p of runners) {
     for (const b of C.COVERS) pushOut(p, b, C.RADIUS);

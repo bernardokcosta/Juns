@@ -131,7 +131,7 @@ function think(state: EletroimaState, index: number, memory: ImaBotMemory): void
 }
 
 export function imaBotInput(state: EletroimaState, playerId: string, memory: ImaBotMemory): PlayerInput {
-  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false };
+  const input: PlayerInput = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false, push: false };
   const index = state.players.findIndex((p) => p.id === playerId);
   const me = state.players[index];
   if (!me?.alive || state.phase === 'intro' || state.phase === 'over') return input;

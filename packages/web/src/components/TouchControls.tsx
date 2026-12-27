@@ -92,26 +92,26 @@ function AimZone({ game }: { game: Game }) {
   return <div className="aim-zone" {...useFinger(nothing, (now, was) => game.input.drag(now.x - was.x, now.y - was.y, now.time - was.time), nothing)} />;
 }
 
-function ActionPad({ game, label, live, aims }: { game: Game; label: string; live: boolean; aims: boolean }) {
+function ActionPad({ game, label, live, aims = false, press, small = false }: { game: Game; label: string; live: boolean; aims?: boolean; press: () => void; small?: boolean }) {
   const [held, setHeld] = useState(false);
   const finger = useFinger(
     () => {
       setHeld(true);
-      if (live) game.input.press();
+      if (live) press();
     },
     // O dedo que atira também mira, sem precisar sair do botão.
     (now, was) => aims && game.input.drag(now.x - was.x, now.y - was.y, now.time - was.time),
     () => setHeld(false),
   );
   return (
-    <button className={`pad${held ? ' held' : ''}${live ? '' : ' idle'}`} style={fit(label)} type="button" tabIndex={-1} {...finger}>
+    <button className={`pad${small ? ' small' : ''}${held ? ' held' : ''}${live ? '' : ' idle'}`} style={fit(label)} type="button" tabIndex={-1} {...finger}>
       <span>{label}</span>
     </button>
   );
 }
 
 /** `live` é falso enquanto o botão não faz nada: ele fica apagado no lugar, para o dedo já saber onde é. */
-export function TouchControls({ game, label, live, mode }: { game: Game; label: string; live: boolean; mode: TouchMode }) {
+export function TouchControls({ game, label, push, live, mode }: { game: Game; label: string; push: string | null; live: boolean; mode: TouchMode }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Impede o gesto de voltar na borda da tela, a lupa e a seleção de texto do iPhone. O React não deixa cancelar daqui.
@@ -126,7 +126,8 @@ export function TouchControls({ game, label, live, mode }: { game: Game; label: 
       {mode === 'aim' && <AimZone game={game} />}
       {/* Só um botão importa: a tela inteira serve. */}
       {mode === 'tap' && <div className="aim-zone" onPointerDown={() => live && game.input.press()} />}
-      <ActionPad game={game} label={label} live={live} aims={mode === 'aim'} />
+      <ActionPad game={game} label={label} live={live} aims={mode === 'aim'} press={() => game.input.press()} />
+      {push && <ActionPad game={game} label={push} live={live} press={() => game.input.shove()} small />}
     </div>
   );
 }

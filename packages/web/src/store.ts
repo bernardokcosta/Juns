@@ -13,6 +13,8 @@ export interface HudPlayer {
   color: string;
   you: boolean;
   alive: boolean;
+  /** Linha de Tiro: já levou o primeiro tiro. */
+  hurt: boolean;
   /** XP somado na partida e o que veio do minijogo que acabou de fechar. */
   xp: number;
   gained: number;
