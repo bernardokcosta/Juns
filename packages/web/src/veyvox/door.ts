@@ -1,7 +1,7 @@
 import { NetError, type Door, type Link } from '../net/link';
 import { ApiError, type Bridge, type CallState } from './bridge';
 
-/** Quanto se espera pela resposta do Veyvox a um pedido de canal. */
+/** Quanto se espera pela resposta do Veyvox a um pedido de canal, e depois pela conexão. */
 const OPEN_LIMIT = 8000;
 /** Mais que isto em um pacote rápido pode não caber na rede de alguém. */
 const MOST_FAST = 1100;
@@ -14,6 +14,9 @@ type Realtime = { type?: string } & Record<string, unknown>;
 /**
  * A sala no servidor do Veyvox, que calcula a partida com o mesmo módulo desta página. As mensagens vão por uma porta
  * só do jogo: a página do Veyvox e o desenho dela não ficam no meio.
+ *
+ * A porta existe antes da conexão e continua depois de uma queda, porque o Veyvox volta sozinho. Só se pede outra
+ * quando ele diz que acabou.
  */
 export class CallDoor implements Door {
   readonly code = '';
@@ -23,6 +26,8 @@ export class CallDoor implements Door {
   private link: Link | null = null;
   private requests = 0;
   private opened: ((answer: Realtime) => void) | null = null;
+  private state: CallState | null = null;
+  private settled: (() => void) | null = null;
 
   constructor(private readonly bridge: Bridge) {
     // Se a porta não chegar a abrir, a recusa vem pela página.
@@ -42,6 +47,7 @@ export class CallDoor implements Door {
     if (port === this.port) return;
     this.port?.close();
     this.port = port;
+    this.state = null;
     port.onmessage = (e: MessageEvent<Realtime>) => {
       if (port === this.port) this.receive(e.data);
     };
@@ -53,7 +59,10 @@ export class CallDoor implements Door {
         if (message.requestId === `sala-${this.requests}`) this.opened?.(message);
         break;
       case 'host:realtime_state':
-        if ((message.state as CallState) !== 'open') this.drop();
+        this.state = message.state as CallState;
+        if (this.state === 'closed') this.forgetPort();
+        if (this.state !== 'open') this.drop();
+        if (this.state !== 'reconnecting') this.settled?.();
         break;
       case 'host:realtime_message': {
         const { link } = this;
@@ -75,9 +84,13 @@ export class CallDoor implements Door {
     link?.onClose();
   }
 
-  async open(): Promise<Link> {
-    if (!CallDoor.fits(this.bridge)) throw new NetError('old-host');
-    this.link = null;
+  private forgetPort(): void {
+    this.port?.close();
+    this.port = null;
+  }
+
+  /** Pede um canal. Diz se o Veyvox deu. */
+  private async ask(): Promise<boolean> {
     const requestId = `sala-${++this.requests}`;
     const answer = await new Promise<Realtime>((resolve) => {
       const timer = setTimeout(() => resolve({ ok: false }), OPEN_LIMIT);
@@ -87,8 +100,30 @@ export class CallDoor implements Door {
       };
       this.bridge.post('realtime_open', { requestId, port: true });
     });
-    if (answer.ok !== true || !this.port) throw new NetError((await this.isGone()) ? 'no-room' : 'offline');
+    return answer.ok === true && this.port !== null;
+  }
+
+  /** Espera a conexão do canal. Diz se ela veio. */
+  private async connected(): Promise<boolean> {
+    if (this.state !== 'open') {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, OPEN_LIMIT);
+        this.settled = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      this.settled = null;
+    }
+    return this.state === 'open';
+  }
+
+  async open(): Promise<Link> {
+    if (!CallDoor.fits(this.bridge)) throw new NetError('old-host');
+    this.link = null;
+    const isOpen = (this.port !== null || (await this.ask())) && (await this.connected());
     const { port } = this;
+    if (!isOpen || !port) throw new NetError((await this.isGone()) ? 'no-room' : 'offline');
     const send = (channel: 'fast' | 'reliable', bytes: Uint8Array<ArrayBuffer>) => {
       if (this.link === link) port.postMessage({ type: 'game:realtime_send', to: 'game', channel, data: bytes.buffer }, [bytes.buffer]);
     };
@@ -124,8 +159,8 @@ export class CallDoor implements Door {
   close(): void {
     this.link = null;
     this.port?.postMessage({ type: 'game:realtime_close' });
-    this.port?.close();
-    this.port = null;
+    this.forgetPort();
+    this.settled?.();
   }
 }
 

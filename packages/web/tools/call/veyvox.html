@@ -57,7 +57,7 @@
       port = mine;
       const value = Uint8Array.from(atob(door.certificate), (c) => c.charCodeAt(0));
       const mineNow = (transport = new WebTransport(`https://127.0.0.1:${door.port}/${door.ticket}`, { serverCertificateHashes: [{ algorithm: 'sha-256', value }], congestionControl }));
-      mineNow.closed.catch(() => {}).then(() => port === mine && mine.postMessage({ type: 'host:realtime_state', state: 'reconnecting', congested: false }));
+      mineNow.closed.catch(() => {}).then(() => port === mine && mine.postMessage({ type: 'host:realtime_state', state: 'closed', congested: false }));
       await mineNow.ready;
       const { value: stream } = await mineNow.incomingBidirectionalStreams.getReader().read();
       const fast = (mineNow.datagrams.writable ?? mineNow.datagrams.createWritable()).getWriter();

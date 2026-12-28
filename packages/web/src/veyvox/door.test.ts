@@ -36,6 +36,8 @@ class FakePort {
   }
   postMessage(message: Message, transfer: ArrayBuffer[] = []): void {
     if (this.closed || message.type !== 'game:realtime_send') return;
+    // Fora de uma conexão nada chega, e o jogo não deve tentar.
+    expect(this.page.online).toBe(true);
     const { to, channel, data } = message as unknown as { to: string; channel: 'fast' | 'reliable'; data: ArrayBuffer };
     expect(to).toBe('game');
     expect(transfer).toEqual([data]);
@@ -70,14 +72,24 @@ class Page {
     if (refusal) return this.listeners.get('realtime_opened')!({ requestId, ok: false, code: refusal }, []);
     this.port = new FakePort(this);
     this.listeners.get('realtime_opened')!({ requestId, ok: true }, [this.port]);
+    // A porta existe antes da conexão.
+    this.port.tell({ type: 'host:realtime_state', state: 'reconnecting', congested: false });
+    setTimeout(() => this.connect(), 50);
+  }
+  /** O Veyvox volta sozinho, na mesma porta, ou diz que acabou. */
+  private connect(): void {
+    const { refusal, rules } = this.veyvox;
+    if (refusal === 'game_room_not_found') return this.port.tell({ type: 'host:realtime_state', state: 'closed', congested: false });
+    if (refusal) return void setTimeout(() => this.connect(), 500);
     this.online = true;
-    this.veyvox.rules.enter(this.seat, this.account);
+    rules.enter(this.seat, this.account);
     this.port.tell({ type: 'host:realtime_state', state: 'open', congested: false });
   }
   drop(): void {
     this.online = false;
     this.veyvox.rules.leave(this.seat);
     this.port.tell({ type: 'host:realtime_state', state: 'reconnecting', congested: false });
+    setTimeout(() => this.connect(), 100);
   }
   async readRoom(): Promise<unknown> {
     if (this.veyvox.refusal) throw new ApiError(404, this.veyvox.refusal);
@@ -125,10 +137,15 @@ function sit(page: Page): [RoomClient, Promise<void>] {
   return [room, room.open()];
 }
 
+async function seated(...openings: Promise<void>[]): Promise<void> {
+  await vi.advanceTimersByTimeAsync(100);
+  await Promise.all(openings);
+}
+
 it('entra na sala do servidor pela porta, e a rodada chega e anda', async () => {
   const [bia, one] = sit(veyvox.open('conta-bia', 'Bia'));
   const [ana, two] = sit(veyvox.open('conta-ana', 'Ana'));
-  await Promise.all([one, two]);
+  await seated(one, two);
   await run(0.1);
   // A sala é de quem a criou, mesmo chegando depois.
   expect([ana.leads, bia.leads]).toEqual([true, false]);
@@ -144,7 +161,7 @@ it('entra na sala do servidor pela porta, e a rodada chega e anda', async () => 
 it('a conexão que cai volta sozinha, quantas vezes for, para o mesmo lugar', async () => {
   const page = veyvox.open('conta-ana', 'Ana');
   const [ana, opening] = sit(page);
-  await opening;
+  await seated(opening);
   const { youId } = ana;
   for (let i = 0; i < 3; i++) {
     veyvox.refusal = 'closed';
@@ -155,12 +172,14 @@ it('a conexão que cai volta sozinha, quantas vezes for, para o mesmo lugar', as
     await run(3, () => ana.status === 'open');
     expect([ana.status, ana.youId]).toEqual(['open', youId]);
   }
+  // Quem volta é o Veyvox: pedir outro canal desfaria a volta dele.
+  expect(page.posts.filter((p) => p.type === 'realtime_open')).toHaveLength(1);
 });
 
 it('uma sala que acabou não é tentada para sempre', async () => {
   const page = veyvox.open('conta-ana', 'Ana');
   const [ana, opening] = sit(page);
-  await opening;
+  await seated(opening);
   veyvox.refusal = 'game_room_not_found';
   page.drop();
   await run(3);
