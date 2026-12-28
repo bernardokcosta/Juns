@@ -21,8 +21,16 @@ const FRAMES: usize = 128;
 const INPUTS: usize = 256;
 /// Quanto a pessoa começa à frente do servidor, antes de haver uma medida da rede.
 const FIRST_LEAD: f64 = 10.0;
-/// O mais longe do servidor que ela pode andar: além disto, as entradas não caberiam lá.
-const MOST_LEAD: f64 = 96.0;
+/// O mais longe do servidor que ela pode andar: meio segundo.
+const MOST_LEAD: f64 = 64.0;
+/// Uma entrada que leva este tanto de passos a mais do que a mais rápida está em uma fila: a rede não dá conta.
+const CLOGGED: f64 = 12.0;
+/// Abaixo disto a fila acabou.
+const CLEAR: f64 = 5.0;
+/// Com a rede entupida, só um pacote a cada tantos passos. Cada um repete os anteriores: nada se perde.
+const SPARSE: u32 = 4;
+/// Entradas que um pacote repete. Mais que isto já não chegaria a tempo, e pacote grande em rede ruim vira fila.
+const REPEATED: u32 = 40;
 /// Uma página parada por mais que isto, em passos, travou: o que esperou por ela não diz nada sobre a rede.
 const STUCK: f64 = 8.0;
 /// Quanto dura, em passos, a leitura do que se juntou na fila enquanto ela estava travada.
@@ -38,6 +46,8 @@ const FORWARD: f64 = 6.4;
 const USUAL: f64 = 1.5;
 /// Quanto os relógios correm ou esperam para se acertar, por passo.
 const SLEW: f64 = 0.05;
+/// Longe do lugar correm mais: esta parte do que falta, por passo.
+const HURRY: f64 = 0.02;
 /// Diferença, em passos, que se acerta de uma vez.
 const JUMP: f64 = 16.0;
 /// Quanto de uma correção ainda aparece depois de um passo: some em um sétimo de segundo.
@@ -57,8 +67,12 @@ struct Spread {
 }
 
 impl Spread {
-    const SIZE: usize = 384;
+    /// Dois segundos: o que já passou precisa ser esquecido logo.
+    const SIZE: usize = 256;
     const EVERY: usize = 8;
+    /// Um soluço que os últimos 0,4 s já não mostram só pode pesar este tanto a mais do que ele.
+    const RECENT: usize = 48;
+    const SPIKE: f64 = 8.0;
 
     fn new() -> Self {
         Self {
@@ -85,7 +99,10 @@ impl Spread {
         self.sorted.clear();
         self.sorted.extend_from_slice(&self.list);
         let at = ((self.sorted.len() - 1) as f64 * k) as usize;
-        self.high = *self.sorted.select_nth_unstable_by(at, f64::total_cmp).1;
+        let usual = *self.sorted.select_nth_unstable_by(at, f64::total_cmp).1;
+        let length = self.list.len();
+        let recent = (1..=Self::RECENT.min(length)).map(|back| self.list[(self.at + length - back) % length]);
+        self.high = usual.min(recent.fold(f64::MIN, f64::max) + Self::SPIKE);
     }
 
     fn is_empty(&self) -> bool {
@@ -101,7 +118,8 @@ impl Spread {
 /// Leva um relógio até onde deveria estar, sem salto quando a diferença é pequena.
 fn steer(from: f64, to: f64, elapsed: f64, at_once: bool) -> f64 {
     let gap = to - from;
-    if at_once || gap.abs() > JUMP { to } else { from + gap.clamp(-SLEW * elapsed, SLEW * elapsed) }
+    let most = SLEW.max(gap.abs() * HURRY) * elapsed;
+    if at_once || gap.abs() > JUMP { to } else { from + gap.clamp(-most, most) }
 }
 
 #[derive(Clone, Default)]
@@ -147,6 +165,12 @@ pub struct Client {
     /// `passo + phase` é a hora em que o passo é dado.
     phase: f64,
     trips: Spread,
+    /// A entrada mais nova que o servidor diz ter. As de antes foram no mesmo pacote.
+    known: u32,
+    /// A viagem mais curta de uma entrada até hoje, se elas agora esperam em uma fila, e o último passo contado.
+    fastest: f64,
+    is_clogged: bool,
+    told: u32,
     /// `hora - delay` é o passo que se vê dos outros.
     delay: f64,
     arrivals: Spread,
@@ -187,6 +211,10 @@ impl Client {
             inputs: vec![(0, IDLE, 0.0); INPUTS],
             phase: 0.0,
             trips: Spread::new(),
+            known: 0,
+            fastest: f64::INFINITY,
+            is_clogged: false,
+            told: 0,
             delay: 0.0,
             arrivals: Spread::new(),
             drawn: 0.0,
@@ -261,8 +289,12 @@ impl Client {
         if tick <= self.newest {
             return Some(());
         }
-        if let Some(trip) = self.trip(tick, tick.saturating_add_signed(header.margin), now) {
+        let known = tick.saturating_add_signed(header.margin);
+        self.known = self.known.max(known);
+        if let Some(trip) = self.trip(tick, known, now) {
             self.trips.add(trip, LATE_INPUTS);
+            self.fastest = self.fastest.min(trip);
+            self.is_clogged = trip > self.fastest + if self.is_clogged { CLEAR } else { CLOGGED };
         }
         let is_first = self.newest == 0;
         let is_busy = now < self.busy_until;
@@ -279,8 +311,10 @@ impl Client {
         }
         // Um passo que o servidor já deu não pode mais ser o próximo daqui, e um longe demais nunca seria dado.
         let lead = now - self.phase - f64::from(tick);
-        if is_first || lead < 0.0 || (lead > MOST_LEAD && !is_busy) {
+        if is_first || lead < 0.0 {
             self.phase = now - f64::from(tick) - FIRST_LEAD;
+        } else if lead > MOST_LEAD && !is_busy {
+            self.phase = now - f64::from(tick) - MOST_LEAD;
         }
         self.newest = tick;
         Some(())
@@ -317,22 +351,32 @@ impl Client {
         next >= f64::from(self.world.tick + 1)
     }
 
-    /// Dá um passo com o que a pessoa está fazendo e escreve o pacote que conta isso ao servidor.
-    pub fn step(&mut self, input: Input, now: f64, out: &mut super::bytes::Writer) {
+    /// Dá um passo com o que a pessoa está fazendo.
+    pub fn step(&mut self, input: Input, now: f64) {
         let tick = self.world.tick + 1;
         let lag = ((f64::from(tick) - self.view_tick) * LAG_GRID).round().clamp(0.0, 1000.0) as u16;
         let input = Input { lag, late: 0, ..input };
         self.inputs[tick as usize % INPUTS] = (tick, input, now);
         if !self.trips.is_empty() {
             // O passo precisa sair a tempo de chegar antes de o servidor precisar dele.
-            self.phase = steer(self.phase, -self.trips.high, 1.0, self.trips.is_young());
+            let most = now - f64::from(self.newest) - MOST_LEAD;
+            self.phase = steer(self.phase, most.max(-self.trips.high), 1.0, self.trips.is_young());
         }
         self.advance(input, true);
+    }
 
-        let from = (self.newest + 1).max((tick + 1).saturating_sub(MAX_INPUTS as u32));
+    /// Escreve o pacote que conta ao servidor os últimos passos. Vazio se não houver o que contar agora.
+    pub fn tell(&mut self, out: &mut super::bytes::Writer) {
+        out.0.clear();
+        let tick = self.world.tick;
+        let is_early = self.is_clogged && tick.abs_diff(self.told) < SPARSE;
+        if self.newest == 0 || tick == self.told || is_early {
+            return;
+        }
+        self.told = tick;
+        let from = (self.newest.max(self.known) + 1).max((tick + 1).saturating_sub(REPEATED));
         let inputs = (from.min(tick)..=tick).map(|t| self.input_at(t)).collect();
         let packet = InputPacket { round: self.round, have: self.newest, heard: self.heard, newest: tick, inputs };
-        out.0.clear();
         write_inputs(out, &packet);
     }
 

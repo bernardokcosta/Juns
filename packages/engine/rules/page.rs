@@ -83,14 +83,21 @@ impl Session {
         }
     }
 
-    /// Dá um passo. Devolve o pacote que conta ao servidor o que a pessoa fez, vazio em uma partida local.
-    pub fn step(&mut self, input: Input, now: f64) -> &[u8] {
+    /// Dá um passo.
+    pub fn step(&mut self, input: Input, now: f64) {
         match &mut self.kind {
             Kind::Local { game, done, .. } => {
                 *done += 1.0;
                 game.step(input);
             }
-            Kind::Net(client) => client.step(input, now, &mut self.packet),
+            Kind::Net(client) => client.step(input, now),
+        }
+    }
+
+    /// O pacote que conta ao servidor o que a pessoa fez, vazio em uma partida local ou se ainda não é hora.
+    pub fn tell(&mut self) -> &[u8] {
+        if let Kind::Net(client) = &mut self.kind {
+            client.tell(&mut self.packet);
         }
         &self.packet.0
     }
@@ -269,7 +276,8 @@ mod tests {
         let mut steps = 0;
         let mut run = |session: &mut Session, now: f64| {
             while session.is_due(now) {
-                assert!(session.step(IDLE, now).is_empty());
+                session.step(IDLE, now);
+                assert!(session.tell().is_empty());
                 steps += 1;
             }
             steps

@@ -123,9 +123,16 @@ export class NetSession extends Shown implements PlaySession {
     this.rules.receive(bytes, this.heardAt);
   }
 
-  /** Dá os passos que já estão na hora e os conta à sala. Não espera o quadro: entre dois deles cabem vários. */
+  /**
+   * Dá os passos que já estão na hora e os conta à sala. Não espera o quadro: entre dois deles cabem vários.
+   * Vários de uma vez cabem em um pacote. Um para cada, depois de uma travada, entupiria a rede.
+   */
   pump(read: ReadInput, until = clock()): void {
-    while (this.rules.due(until)) this.send(this.rules.step(read(), clock()));
+    let steps = 0;
+    for (; this.rules.due(until); steps++) this.rules.step(read(), clock());
+    if (steps === 0) return;
+    const packet = this.rules.packet();
+    if (packet.length > 0) this.send(packet);
   }
 
   advance(_dt: number, read: ReadInput, now: number): readonly AnyEvent[] {

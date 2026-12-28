@@ -16,7 +16,8 @@ export interface Exports {
   page_net(round: number, game: number, players: number, you: number, hold: number): void;
   page_names(): number;
   page_due(now: number): number;
-  page_step(now: number, x: number, z: number, aim: number, tilt: number, buttons: number): number;
+  page_step(now: number, x: number, z: number, aim: number, tilt: number, buttons: number): void;
+  page_tell(): number;
   page_receive(length: number, now: number): number;
   page_draw(now: number): number;
   page_party(): number;

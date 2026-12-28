@@ -109,11 +109,15 @@ export class RulesSession {
     return this.rules.go.page_due(now * SIM_HZ) !== 0;
   }
 
-  /** Dá um passo e devolve o que contar ao servidor. O pacote só vale até a próxima chamada. */
-  step(input: Readonly<PlayerInput>, now: number): Uint8Array {
-    const { go } = this.rules;
+  step(input: Readonly<PlayerInput>, now: number): void {
     const buttons = (input.action ? 1 : 0) + (input.push ? 2 : 0);
-    const length = go.page_step(now * SIM_HZ, input.moveX, input.moveZ, input.aim ?? NaN, input.tilt, buttons);
+    this.rules.go.page_step(now * SIM_HZ, input.moveX, input.moveZ, input.aim ?? NaN, input.tilt, buttons);
+  }
+
+  /** O que contar ao servidor sobre os últimos passos: vazio se não for hora. Só vale até a próxima chamada. */
+  packet(): Uint8Array {
+    const { go } = this.rules;
+    const length = go.page_tell();
     return this.rules.view(go.page_text(), length);
   }
 

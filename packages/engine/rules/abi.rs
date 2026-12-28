@@ -185,9 +185,14 @@ pub extern "C" fn page_due(now: f64) -> u32 {
 
 /// `buttons`: 1 é o botão principal, 2 é empurrar. Devolve o tamanho do pacote para o servidor.
 #[unsafe(no_mangle)]
-pub extern "C" fn page_step(now: f64, x: f64, z: f64, aim: f64, tilt: f64, buttons: u32) -> usize {
+pub extern "C" fn page_step(now: f64, x: f64, z: f64, aim: f64, tilt: f64, buttons: u32) {
     let input = Input { action: buttons & 1 != 0, push: buttons & 2 != 0, ..Input::moving(x, z).aimed(aim, tilt) };
-    session(|s| answer(s.step(input, now)))
+    session(|s| s.step(input, now));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn page_tell() -> usize {
+    session(|s| answer(s.tell()))
 }
 
 #[unsafe(no_mangle)]

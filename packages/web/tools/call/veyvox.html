@@ -16,12 +16,17 @@
   const seen = Number(q.get('seen') ?? 0);
   /** Um Veyvox que ainda não calcula partidas no servidor. */
   const old = q.has('old');
+  /** Como o navegador decide o quanto manda. Com `low-latency`, depois de uma pausa e com perda, ele cria fila. */
+  const congestionControl = q.get('sending') ?? 'default';
   const NAMES = ['Ana', 'Bia', 'Caio', 'Duda', 'Edu', 'Fabi'];
   const frames = [];
   const stats = Array.from({ length: people }, () => ({ down: 0, downBytes: 0, largest: 0, up: 0, upBytes: 0, reliable: 0 }));
 
   /** A conexão de uma pessoa, em um worker, como no Veyvox. */
   function wire() {
+    /** Pacotes rápidos à espera de sair: com mais que isto, o novo já não chegaria a tempo. */
+    const MOST_WAITING = 3;
+    let waiting = 0;
     const GAME = 254;
     const BYTES = 1;
     let port = null;
@@ -48,10 +53,10 @@
       port.postMessage({ type: 'host:realtime_message', from: 'game', channel, data }, [data]);
     };
 
-    async function open({ door, port: mine }) {
+    async function open({ door, port: mine, congestionControl }) {
       port = mine;
       const value = Uint8Array.from(atob(door.certificate), (c) => c.charCodeAt(0));
-      const mineNow = (transport = new WebTransport(`https://127.0.0.1:${door.port}/${door.ticket}`, { serverCertificateHashes: [{ algorithm: 'sha-256', value }], congestionControl: 'low-latency' }));
+      const mineNow = (transport = new WebTransport(`https://127.0.0.1:${door.port}/${door.ticket}`, { serverCertificateHashes: [{ algorithm: 'sha-256', value }], congestionControl }));
       mineNow.closed.catch(() => {}).then(() => port === mine && mine.postMessage({ type: 'host:realtime_state', state: 'reconnecting', congested: false }));
       await mineNow.ready;
       const { value: stream } = await mineNow.incomingBidirectionalStreams.getReader().read();
@@ -62,9 +67,11 @@
         if (type !== 'game:realtime_send') return;
         const payload = typeof data === 'string' ? new TextEncoder().encode(data) : data;
         if (channel === 'fast') {
+          if (congestionControl === 'default' && waiting >= MOST_WAITING) return;
           count.up++;
           count.upBytes += payload.byteLength;
-          fast.write(framed(payload, false)).catch(() => {});
+          waiting++;
+          fast.write(framed(payload, false)).catch(() => {}).finally(() => waiting--);
         } else {
           count.reliable++;
           reliable.write(framed(payload, true)).catch(() => {});
@@ -136,7 +143,7 @@
         if (data.ready) tell(me, 'realtime_opened', { requestId, ok: true, selfId: String(100 + me.index), maxFastBytes: 1100, maxReliableBytes: 16384 }, [port2]);
       };
       const { data: door } = await ask('/door', { person: me.index });
-      me.worker.postMessage({ door, port: port1 }, [port1]);
+      me.worker.postMessage({ door, port: port1, congestionControl }, [port1]);
     },
     leave_room: (me) => (me.left = true),
   };

@@ -21,31 +21,38 @@ struct Net {
     /// Parte dos pacotes que some, e quantos somem de cada vez.
     loss: f64,
     burst: f64,
+    /// Bytes que saem da página por passo: o resto espera na fila.
+    rate: f64,
 }
 
-const CLEAN: Net = Net { delay: 0.002, jitter: 0.001, loss: 0.0, burst: 1.0 };
-const HOME: Net = Net { delay: 0.03, jitter: 0.004, loss: 0.02, burst: 1.0 };
-const ROUGH: Net = Net { delay: 0.06, jitter: 0.008, loss: 0.05, burst: 4.0 };
+const CLEAN: Net = Net { delay: 0.002, jitter: 0.001, loss: 0.0, burst: 1.0, rate: f64::INFINITY };
+const HOME: Net = Net { delay: 0.03, jitter: 0.004, loss: 0.02, burst: 1.0, rate: f64::INFINITY };
+const ROUGH: Net = Net { delay: 0.06, jitter: 0.008, loss: 0.05, burst: 4.0, rate: f64::INFINITY };
+/// O navegador só deixa sair 18 KiB por segundo, como quando a rede perde pacotes.
+const NARROW: Net = Net { rate: 140.0, ..ROUGH };
 
 struct Pipe {
     net: Net,
     rng: Rng,
     is_losing: bool,
+    free_at: f64,
     packets: Vec<(f64, Vec<u8>)>,
 }
 
 impl Pipe {
     fn new(net: Net, seed: &str) -> Self {
-        Self { net, rng: Rng::new(seed), is_losing: false, packets: Vec::new() }
+        Self { net, rng: Rng::new(seed), is_losing: false, free_at: 0.0, packets: Vec::new() }
     }
 
     fn push(&mut self, now: f64, bytes: &[u8]) {
-        let Net { delay, jitter, loss, burst } = self.net;
+        let Net { delay, jitter, loss, burst, rate } = self.net;
+        // Cada datagrama leva uns 40 bytes de cabeçalho.
+        self.free_at = self.free_at.max(now) + (bytes.len() + 40) as f64 / rate;
         // Entra e sai da fase ruim de modo que a perda média seja `loss`.
         let turn = if self.is_losing { 1.0 / burst } else { loss / (1.0 - loss) / burst };
         self.is_losing ^= self.rng.roll() < turn;
         if !self.is_losing {
-            let at = now + (delay + jitter * self.rng.roll()) * f64::from(HZ);
+            let at = self.free_at + (delay + jitter * self.rng.roll()) * f64::from(HZ);
             self.packets.push((at, bytes.to_vec()));
         }
     }
@@ -129,7 +136,7 @@ impl Lab {
                     client,
                     drawn: World::new(id, players, "", 0),
                     up: Pipe::new(net, &format!("up{you}")),
-                    down: Pipe::new(net, &format!("down{you}")),
+                    down: Pipe::new(Net { rate: f64::INFINITY, ..net }, &format!("down{you}")),
                     clock: 1000.0 * you as f64 + 0.37,
                     frame: f64::from(HZ) / fps,
                     next_frame: 0.0,
@@ -167,7 +174,11 @@ impl Lab {
                 let mut packet = Writer::default();
                 while p.client.is_due(at + p.clock) {
                     let input = (p.brain)(&p.drawn, you);
-                    p.client.step(input, at + p.clock, &mut packet);
+                    p.client.step(input, at + p.clock);
+                }
+                // Vários passos de uma vez cabem em um pacote.
+                p.client.tell(&mut packet);
+                if !packet.0.is_empty() {
                     p.up.push(at, &packet.0);
                 }
                 p.client.draw(at + p.clock, &mut p.drawn);
@@ -398,20 +409,68 @@ fn a_aba_que_parou_volta_direto_para_o_presente() {
 
 #[test]
 fn uma_pagina_que_travou_nao_acha_que_a_rede_ficou_lenta() {
-    for (name, stop, length) in [("ao montar a cena", 0.0, 0.5), ("no meio", 8.0, 0.35), ("por muito tempo", 8.0, 1.5)]
+    // Quando a página para, por quanto tempo, e quantas vezes, com um respiro no meio.
+    let stops = [("ao montar a cena", 0.0, 0.25, 6), ("no meio", 8.0, 0.35, 1), ("por muito tempo", 8.0, 1.5, 1)];
+    for (net_name, net, most_ahead) in
+        [("limpa", CLEAN, 5.0), ("casa", HOME, 13.0), ("ruim", ROUGH, 26.0), ("estreita", NARROW, 30.0)]
     {
-        let mut lab = Lab::new(Id::Linha, 2, 4, CLEAN, 144.0);
-        lab.run(ticks(stop));
-        lab.people[0].is_frozen = true;
-        lab.run(ticks(length));
-        lab.people[0].is_frozen = false;
-        lab.run(ticks(0.5));
+        for (name, start, length, times) in stops {
+            let mut lab = Lab::new(Id::Linha, 2, 4, net, 144.0);
+            lab.run(ticks(start));
+            for _ in 0..times {
+                lab.people[0].is_frozen = true;
+                lab.run(ticks(length));
+                lab.people[0].is_frozen = false;
+                lab.run(ticks(0.03));
+            }
+            lab.run(ticks(0.5));
+            lab.people[0].client.stats = Some(super::client::Stats::default());
+            lab.run(ticks(2.0));
+            let stats = lab.people[0].client.stats.as_ref().unwrap();
+            let (behind, ahead) = (high(&stats.behind, 0.5), high(&stats.ahead, 0.5));
+            println!(
+                "{net_name}, {name}: {ahead} à frente, outros {behind} atrás, {} de {} sem entrada",
+                stats.starved, stats.snapshots
+            );
+            assert!((1.0..most_ahead).contains(&ahead) && behind < 1.5, "{net_name}, {name}");
+            assert!(stats.starved * 10 < stats.snapshots, "{net_name}, {name}");
+        }
+    }
+}
+
+#[test]
+fn um_solucao_da_rede_e_logo_esquecido() {
+    for (name, net, most) in [("limpa", CLEAN, 12.0), ("ruim", ROUGH, 32.0)] {
+        let mut lab = Lab::new(Id::Linha, 2, 4, net, 144.0);
+        lab.run(ticks(8.0));
+        // Nada sai nem chega por um tempo, e depois vem tudo junto.
+        let free = f64::from(lab.now + ticks(0.4));
+        (lab.people[0].up.free_at, lab.people[0].down.free_at) = (free, free);
+        lab.run(ticks(0.4 + 1.5));
         lab.people[0].client.stats = Some(super::client::Stats::default());
-        lab.run(ticks(1.0));
+        lab.run(ticks(0.3));
         let stats = lab.people[0].client.stats.as_ref().unwrap();
         let (behind, ahead) = (high(&stats.behind, 0.5), high(&stats.ahead, 0.5));
-        assert!((1.0..5.0).contains(&ahead) && behind < 1.5, "{name}: {ahead} à frente, outros {behind} atrás");
-        assert!(stats.starved * 20 < stats.snapshots, "{name}: {} sem entrada", stats.starved);
+        println!("soluço, {name}: {ahead} à frente, outros {behind} atrás");
+        assert!(ahead < most && behind < 10.0, "{name}");
+    }
+}
+
+#[test]
+fn uma_rede_entupida_recebe_menos_pacotes_em_vez_de_uma_fila() {
+    // Cabe menos do que um pacote por passo: sem ceder, a fila só cresceria.
+    let mut lab = Lab::new(Id::Linha, 2, 4, Net { rate: 45.0, ..HOME }, 144.0);
+    lab.run(ticks(12.0));
+    for p in &mut lab.people {
+        p.client.stats = Some(super::client::Stats::default());
+    }
+    lab.run(ticks(20.0));
+    for p in &lab.people {
+        let stats = p.client.stats.as_ref().unwrap();
+        let ahead = high(&stats.ahead, 0.5);
+        let starved = f64::from(stats.starved) / f64::from(stats.snapshots);
+        println!("entupida: {ahead} à frente, {:.0}% sem entrada", 100.0 * starved);
+        assert!(ahead < 50.0 && starved < 0.2);
     }
 }
 
@@ -437,6 +496,7 @@ fn lixo_no_canal_rapido_nao_quebra_nada() {
             bytes[at] = rng.below(256) as u8;
             person.client.receive(&bytes, f64::from(lab.now) + person.clock);
         }
-        person.client.step(crate::input::IDLE, f64::from(lab.now) + person.clock, &mut packet);
+        person.client.step(crate::input::IDLE, f64::from(lab.now) + person.clock);
+        person.client.tell(&mut packet);
     }
 }

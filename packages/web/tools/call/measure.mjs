@@ -22,6 +22,8 @@ const { values: o } = parseArgs({
     seat: { type: 'string', default: '1' },
     /** Atraso em cada sentido em ms, perda em % e pacotes perdidos por rajada. */
     net: { type: 'string', multiple: true, default: ['0,0,1', '30,2,1', '60,5,4'] },
+    /** Como o navegador decide o quanto manda: `default`, `low-latency` ou `throughput`. */
+    sending: { type: 'string', default: 'default' },
     seconds: { type: 'string', default: '15' },
     times: { type: 'string', default: '1' },
     /** Imita uma placa de vídeo fraca: contas a mais por ponto da tela. */
@@ -69,7 +71,7 @@ function reactions(flips, points) {
 async function once(build, game, net) {
   const t0 = performance.now();
   play = await openPlay({ net: net.split(',').map(Number), seed: 'bancada' });
-  const query = new URLSearchParams({ build, people, seen: seat, graphics: o.graphics, ...(o.phone ? { immersive: '1' } : {}) });
+  const query = new URLSearchParams({ build, people, seen: seat, graphics: o.graphics, sending: o.sending, ...(o.phone ? { immersive: '1' } : {}) });
   const call = await openCall(browser, `http://localhost:${port}/?${query}`, `window.name = ''; ${probe}; Object.assign(measure, { hz: ${Number(o.hz)}, burden: ${Number(o.burden)}, pacing: ${o.pacing} });`, async (page) => {
     await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: o.phone ? 3 : 1, mobile: o.phone }, page);
     if (o.phone) await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, page);
