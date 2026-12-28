@@ -29,6 +29,8 @@ interface Room {
   phase: GameRoomPhase;
   /** Quem está na sala agora. */
   people: string[];
+  /** Quem disse que está saindo, enquanto o módulo ainda não percebeu. */
+  leaving: Set<string>;
   /** Todos que já passaram por ela: só eles podem receber XP. */
   known: Set<string>;
   paid: Set<string>;
@@ -102,6 +104,7 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
     const fresh = people.filter((id) => !room.known.has(id));
     if (room.people.length > 0 && people.length === 0) room.endsAt = now() + EMPTY_LIMIT;
     room.people = people;
+    for (const id of room.leaving) if (!people.includes(id)) room.leaving.delete(id);
     for (const id of people) room.known.add(id);
     room.phase = PHASES[String(phase)] ?? room.phase;
     if (typeof hostId === 'string' && hostId !== room.hostId) {
@@ -161,6 +164,7 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
         hostName: namesOf(channelId, [userId])[userId] ?? null,
         phase: 'lobby',
         people: [],
+        leaving: new Set(),
         known: new Set(),
         paid: new Set(),
         paidAt: now(),
@@ -183,7 +187,8 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
       const room = find(roomId, channelId);
       if (!isObject(raw) || raw.type !== 'leave') throw refuse('invalid_body');
       // O módulo percebe sozinho quem saiu. Só o último fecha a sala na hora, sem esperar que ele volte.
-      if (room.people.every((id) => id === userId)) {
+      room.leaving.add(userId);
+      if (room.people.every((id) => room.leaving.has(id))) {
         rooms.delete(room.id);
         changed(room);
       }

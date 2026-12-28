@@ -108,6 +108,20 @@ describe('salas no Veyvox', () => {
     expect(() => plugin.handleCommand(roomId, CHANNEL, 'bia', { type: 'leave' }, {})).toThrow('game_room_not_found');
   });
 
+  it('quando todos saem juntos, a sala fecha sem esperar o módulo perceber', () => {
+    const { leave, plugin, present } = open(['ana', 'bia', 'caio']);
+    leave('ana');
+    leave('caio');
+    expect(plugin.hasActiveRooms!()).toBe(true);
+    // Quem saiu e voltou conta de novo.
+    present(['bia']);
+    present(['ana', 'bia']);
+    leave('bia');
+    expect(plugin.hasActiveRooms!()).toBe(true);
+    leave('ana');
+    expect(plugin.hasActiveRooms!()).toBe(false);
+  });
+
   it('recusa o que o jogo não manda', () => {
     const { plugin, roomId, say } = open(['ana']);
     for (const body of [null, 'x', {}, { type: 'result' }]) expect(() => plugin.handleCommand(roomId, CHANNEL, 'ana', body, {})).toThrow('invalid_body');
