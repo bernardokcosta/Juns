@@ -1,17 +1,19 @@
 # AGENTS.md — JUNS
 
-Jogo de festa 3D para o Veyvox, irmão do Juno e do Jolf. Monorepo pnpm 10, TypeScript estrito, `AGPL-3.0-only`.
+Jogo de festa 3D para o Veyvox, irmão do Juno e do Jolf. Monorepo pnpm 10, TypeScript estrito, regras em Rust,
+`AGPL-3.0-only`.
 Comandos e estrutura: `README.md`.
 
-- **`packages/engine` é puro e determinístico.** Sem `Math.random`, relógio ou API de Node/navegador. O
-  sorteio usa `state.rng`, e o tempo entra como `SIM_DT`. O estado é JSON puro, porque vai viajar pela rede.
-- **Minijogo novo** implementa `Minigame` (`src/types.ts`) em uma pasta própria da engine e entra em
-  `src/minigames.ts`. No web, precisa de uma `Arena` (`three/arena.ts`), de nome, regra, imagem e controles em
+- **As regras existem uma vez só**, em `packages/engine/rules`: um módulo WebAssembly que o servidor do Veyvox e a página
+  rodam iguais, a 128 passos por segundo. Regra repetida em TypeScript é erro: peça ao módulo por `src/questions.ts`.
+- **O módulo é puro e determinístico.** Sem relógio, acaso ou dependência que não esteja no `Cargo.toml` por um bom motivo.
+  O sorteio usa `Rng`, o tempo é `DT` e passos inteiros, e seno, raiz e parentes vêm de `math.rs`, que leva a `libm`.
+- **Minijogo novo** ganha uma pasta em `rules/` e uma variante em `Id`, `Game` e `Bot` (`world.rs`). O estado diz os campos uma
+  vez, em `Fields` (`fields.rs`), e daí saem a rede e o que a página lê. No web, precisa de uma `Arena` (`three/arena.ts`), de nome, regra, imagem e controles em
   `game/minigames.ts` e das ordens da tela em `components/Hud.tsx`. A imagem é uma foto do próprio jogo.
-  `rounds` é o número padrão de rodadas dele na partida.
 - **A meta são 10 minijogos.** Escolha, sala, sorteio e resultados têm de caber com 10, no computador e no celular.
 - **Cada minijogo sai uma vez por partida**, com as próprias rodadas. Elas somam pontos, e o XP só é pago quando
-  ele fecha, igual para todos os minijogos e só pela colocação (`src/match.ts`).
+  ele fecha, igual para todos os minijogos e só pela colocação (`rules/party.rs`).
 - **Nenhum texto fica no código.** Tudo passa por `t()`/`useT()` e existe nos 25 arquivos de
   `src/i18n/locales`, inclusive nomes de bots e avisos pintados no chão; o teste acusa chave faltando. Confira
   alemão e russo (palavras longas), japonês e árabe (direita para a esquerda: use propriedades lógicas no CSS).
@@ -28,12 +30,13 @@ Comandos e estrutura: `README.md`.
 - **A sombra das pessoas é uma malha só**, leve e invisível (`silhouette`, `shadowOnly`). Bonecos passam de uma rodada
   para a outra: o que a cena muda neles tem de voltar em `Person.stand`.
 - **Mouse preso:** o navegador o solta ao trocar de tela cheia, e só um clique prende de novo. `InputHub.onLoose` avisa, a tela
-  pede o clique, e esse clique não atira. Em sala, só motivo de teclado perdido (`hidden`, `window`, `covered`) solta as teclas.
+  pede o clique, e esse clique não atira. Quem cuida disso é `game/mouseLock.ts`: cada movimento vale uma vez só, na hora em que chega,
+  e a recusa do navegador logo depois de um Escape não aparece para ninguém. Em sala, só motivo de teclado perdido (`hidden`, `window`, `covered`) solta as teclas.
 - **Celular e tablet são só toque.** Todo botão tem pelo menos `--tap` de lado, e os tamanhos são em `rem`, que cresce com
   a tela. Mexeu em tela? Confira 320×568, 390×844 e 820×1180, em pé e deitado, 1366×650 e 1920×1080, com e sem `.immersive`.
 - **Um material não serve a malhas de tipos diferentes** (comum, repetida, com osso): o Three.js procura o programa de novo a
   cada quadro. `separate` e `skinned` (`three/kit.ts`) cuidam disso.
-- **Bots devolvem o mesmo `PlayerInput` de uma pessoa.** Nada de atalho nas regras.
+- **Bots devolvem a mesma `Input` de uma pessoa.** Nada de atalho nas regras.
 - **Mudou número de equilíbrio? Rode `balance`.** Medianas com 2, 3, 4 e 6 bots:
   - Eletroímã: 25, 40, 55 e 85 s. Ninguém deve morrer sem o peso ter trocado de mãos ao menos uma vez.
   - Linha de Tiro: 105, 145, 200 e 295 s, com perto de metade dos corredores mortos e três quartos feridos. Com 2, quem
@@ -41,27 +44,23 @@ Comandos e estrutura: `README.md`.
   - Triagem: 34, 38, 40 e 43 s, com a primeira morte perto de 25 s.
 - **Tom: 16+, sombrio e pesado, nada de brinquedo.** O que fazer tem de estar claro nos primeiros segundos, sem
   ler instruções: uma regra por minijogo, poucas ações e a ordem do momento em letras enormes.
-- **Rede:** o anfitrião decide tudo; o convidado roda a mesma engine alguns passos à frente e se corrige a
-  cada retrato (`src/net/guestSession.ts`). Mortes e vitória só aparecem depois de confirmadas.
-  - Todo minijogo precisa de `pack`/`unpack` curtos. `unpack` e `readEvent` validam tudo: os dados vêm de
-    outra pessoa. `predict` avança sem matar nem pontuar, e `isOwnNow` diz quais eventos seus aparecem na hora.
-  - Decisão que depende do instante exato (o alçapão da Triagem) viaja no comando, por `claim`, e o anfitrião a aceita
-    com uma folga pequena. Sem isso, o que a pessoa viu acontecer é desfeito na tela dela.
-  - O canal garantido trava de 200 a 500 ms quando perde um pacote. Por isso morte, tiro e troca do peso vão também nos
-    retratos, numerados (`receiveEvents`): vale o que chegar primeiro. `news.test.ts` mede a demora.
-  - O canal rápido leva bytes (`net/bytes.ts`), e um retrato só serve a todos (`Network.cast`). Pacote grande ou demais
-    enfileira: com 850 bytes a 60 por segundo e perda, até a conexão direta engasgou. Confira o tamanho com `REPORT=1`.
-  - `Link.direct` decide o ritmo: 60 retratos por segundo direto, 30 pelo servidor da chamada, que para por cerca de 1 s
-    quando perde certos pacotes. Isso é do LiveKit e não tem conserto daqui; quem liga as pessoas direto é o Veyvox.
-  - 120 passos por segundo foram medidos: 10 a 25 ms a menos no comando, pelo dobro de processador e de rede. Ficou em 60.
-  - Engasgo do anfitrião não pode virar atraso: a `InputQueue` gasta o excesso aos poucos. `stall.test.ts` cobre.
-  - `src/net` só conhece `Link` e `Network` (`link.ts`). O WebRTC fica em `peer.ts`; o canal da chamada, em
-    `veyvox/callNetwork.ts`, com no máximo 1200 bytes por retrato e 14 KiB por mensagem garantida.
-  - Mudou mensagem ou regra que afete a previsão? Suba `PROTOCOL` em `protocol.ts`.
-  - Mudou a rede? Os testes usam `fakeNetwork.ts`, com atraso, tremor e perda. `REPORT=1 pnpm test` mostra o erro.
-    `smooth.test.ts` mede correção, saltos e atraso do comando em cada tipo de rede.
+- **Rede:** a sala (`rules/room.rs`) decide tudo. No Veyvox ela roda no servidor, dentro do `veyvox-play`; no Pages, na página de
+  quem a criou (`net/table.ts`). A página fala com as duas do mesmo jeito, por uma `Door` e um `Link` (`net/link.ts`).
+  - **Cada pessoa anda à frente do servidor** só o bastante para as entradas chegarem a tempo, e vê os outros no retrato mais
+    novo que a rede deixa. Os dois relógios se acertam sozinhos (`net/client.rs`). Tempo que a própria página ficou travada não
+    é medida da rede: já deixou gente 50 passos adiantada sem motivo.
+  - **Retratos** saem a cada passo, só com o que mudou desde o último que a pessoa diz ter. Entradas repetem as que o servidor
+    ainda não confirmou, e acontecimentos repetem até serem ouvidos: perder um pacote não custa nada.
+  - **Tiro:** o servidor volta os alvos até onde o atirador os via, no máximo 200 ms. Vale o que estava na tela dele.
+  - Regra que muda o que a pessoa vê de si mesma precisa rodar igual na previsão. O que é segredo (a hora do ímã, o que vem na
+    esteira) nunca vai no retrato. `unpack` e os leitores validam tudo.
+  - Um retrato passa longe dos 1100 bytes: hoje, perto de 100. Um passo custa uns 10 µs; o Veyvox para o módulo se uma chamada
+    levar 50 ms. Conta cara entra em `prepare`, que roda ao abrir a sala.
+  - Mudou mensagem, estado ou regra? Suba `PROTOCOL` em `room.rs`.
+  - Mudou a rede? `rules/net/tests.rs` joga com atraso, tremor e perda, e `cargo test net:: -- --nocapture` mostra os números.
+    Depois jogue com o servidor de verdade: `tools/call/check.mjs` e `tools/call/measure.mjs` (README).
 - **Aparência** (`game/look.ts`) é uma lista curta de números, validada por `readLook`. Peça nova entra **no fim**
-  da lista dela, senão muda a roupa de quem já salvou, e pede `PROTOCOL` novo. Depois gere de novo
+  da lista dela, senão muda a roupa de quem já salvou. Depois gere de novo
   `assets/wardrobe.webp` com `tools/wardrobeSheet.ts`, no navegador com `pnpm dev` aberto.
 - **Força aplicada a cada quadro depende de `dt`.** Há monitor de 300 Hz: empurrão fixo por quadro fez o corpo voar.
   Use `Ragdoll.drive`, e `shove` só uma vez. `towerFall.test.ts` cobre a queda de 24 a 500 Hz.
@@ -79,9 +78,11 @@ Comandos e estrutura: `README.md`.
 - **Sons:** sintetizados com WebAudio em `game/audio.ts`. No Veyvox, `veyvox/callSfx.ts` grava cada um ao abrir e toca
   pela ponte, no aparelho e no volume da chamada. Som novo entra também em `TAKES`: até 64 sons, 10 s cada e 120 s
   no total.
-- **Veyvox** (contrato em `docs/systems/games-platform.md` de lá, a partir da 1.18.4):
-  - `packages/server-plugin` só cuida da sala: presença, quem é o anfitrião, fase e XP. A partida não passa por ele.
-    `src/hostTypes.ts` é cópia da API do Veyvox. O XP sai da colocação, com `xpForPlace`, nunca do navegador.
+- **Veyvox** (contrato em `docs/systems/games-platform.md` de lá; precisa de `realtimePort` e `realtimeSimulation`):
+  - O pacote leva `server/rules.wasm`. O Veyvox o abre com o que `createRoom` devolve em `simulation`.
+  - `packages/server-plugin` cuida do cartão da sala, dos nomes e do XP, pelo que o módulo diz (`people`, `result`). Ele roda em um
+    interpretador simples do Veyvox: nada de conta pesada. `src/hostTypes.ts` é cópia da API de lá.
+  - Em um Veyvox antigo o jogo avisa (`oldVeyvox`) e não tenta outra rede.
   - `main.tsx` carrega o jogo só depois de `openCall()`: o que estava salvo já precisa estar em mãos. Chave nova de
     armazenamento entra em `KEYS` (`game/storage.ts`).
   - No celular há três botões do Veyvox no alto e no meio da tela. O que ficar ali desce com `.immersive`.

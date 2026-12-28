@@ -37,7 +37,8 @@ No canto da tela, com o jogo aberto ou no menu:
 
 ## No Veyvox
 
-Precisa do Veyvox **1.18.4 ou mais novo**. Um administrador instala com este endereço de manifesto e aprova as
+Precisa de um Veyvox que calcule partidas no servidor (`veyvox-play`), o que veio com o servidor em Rust. Em um mais
+antigo o jogo diz isso na tela e continua valendo sozinho, no navegador. Um administrador instala com este endereço de manifesto e aprova as
 permissões:
 
 ```text
@@ -46,39 +47,46 @@ https://github.com/bernardokcosta/Juns/releases/latest/download/manifest.json
 
 | Permissão | Para quê |
 |---|---|
-| `voice.presence` | saber quem saiu da chamada e passar a sala adiante |
 | `profiles.read` | mostrar o nome do anfitrião no cartão da sala |
 | `ranking.write` | pagar o XP no ranking do servidor |
-| `realtime.data` | levar a partida de uma pessoa a outra pelo canal da chamada |
+| `realtime.data` | ligar cada pessoa à partida, que roda no servidor |
 
 - **Sem código de sala:** quem está na chamada entra pelo cartão da sala. O nome é o do Veyvox.
-- **Se o anfitrião sair**, a partida acaba e a sala volta para a montagem com a próxima pessoa como anfitriã. Leva
-  um instante pelo botão de sair, cerca de 5 segundos ao fechar o jogo e até uns 20 se o computador dela travar.
-- **Ranking:** cada minijogo com pelo menos duas pessoas paga XP pela colocação. O servidor faz a conta, mas confia
-  nas colocações que o computador do anfitrião manda.
+- **O servidor joga a partida**, 128 vezes por segundo, com as mesmas regras que rodam na tela de cada um. Ninguém
+  depende do computador de outra pessoa.
+- **Quem cai** é substituído por um bot e volta para o mesmo lugar. Se quem criou a sala sair, outra pessoa
+  passa a comandar em 3 segundos, e a partida continua. A sala acaba quando todos saem.
+- **Ranking:** cada minijogo com pelo menos duas pessoas paga XP pela colocação. A conta é toda do servidor.
 - **Sons** saem no aparelho e no volume escolhidos no Veyvox.
 
 ## Rodar
 
+As regras são em Rust. Com o [rustup](https://rustup.rs) instalado, `rust-toolchain.toml` traz a versão certa e o alvo
+`wasm32-unknown-unknown`, e os comandos abaixo compilam as regras sozinhos.
+
 ```bash
 pnpm install
 pnpm dev         # abre o jogo em http://localhost:5173
-pnpm test        # regras do jogo
+pnpm test        # regras, rede, telas e a parte do servidor
+pnpm lint        # formato e clippy das regras
 pnpm typecheck
 pnpm build       # gera packages/web/dist e packages/server-plugin/dist
 pnpm pack:plugin # monta em dist/ o pacote e o manifesto do Veyvox
-pnpm --filter @juns/engine balance   # simula centenas de rodadas só com bots
+pnpm balance     # simula centenas de rodadas só com bots
 ```
 
 Para medir o desenho, com `pnpm dev` aberto, no console do navegador:
 `(await import('/tools/bench.ts')).bench('linha', 'medium')`.
 
-Para medir como na chamada, com uma pessoa por iframe e rede com atraso, tremor e perda (precisa do Chrome instalado),
-dentro de `packages/web`:
+Para conferir e medir como na chamada, com uma pessoa por iframe, o servidor de verdade e uma rede com atraso e perda,
+é preciso o Chrome e o `veyvox-play`, feito no repositório do Veyvox com `cargo build --release -p veyvox-play`. Depois de
+`pnpm build`, dentro de `packages/web`:
 
 ```bash
+export VEYVOX_PLAY=/caminho/do/veyvox-play
 node tools/call/build.mjs . /tmp/depois           # e outra pasta para a versão a comparar
-node tools/call/measure.mjs --build antes=/tmp/antes --build depois=/tmp/depois --game linha --seat 1
+node tools/call/check.mjs /tmp/depois /tmp/fotos  # joga, cai, volta, ganha XP, prende o mouse
+node tools/call/measure.mjs --build antes=/tmp/antes --build depois=/tmp/depois --game linha --net 30,2,1
 ```
 
 ## Eletroímã
@@ -134,7 +142,7 @@ Uma pessoa cria a sala e passa o código ou o convite; os lugares vazios viram b
 
 - **Quem criou a sala** escolhe os minijogos, as rodadas e o número de jogadores.
 - **O computador de quem criou a sala roda a partida.** Se essa pessoa sair, a sala fecha. Trocar de aba
-  não atrapalha.
+  não atrapalha. São as mesmas regras e a mesma rede do Veyvox, só que o servidor é a página dela.
 - **Quem cai** é substituído por um bot e retoma o lugar se voltar na mesma aba antes do fim da partida.
 - **Quem chega no meio** assiste e entra na partida seguinte.
 - **A conexão é direta entre os navegadores** (WebRTC). O servidor público do PeerJS só apresenta os dois
@@ -151,24 +159,27 @@ número, como `v0.1.0`. O fluxo `.github/workflows/release.yml` testa, monta o p
 ## Estrutura
 
 ```text
-packages/engine/  regras puras e determinísticas, bots e pontuação (@juns/engine)
-  src/types.ts      contrato Minigame, comum a todos os minijogos
-  src/minigames.ts  lista dos minijogos
-  src/match.ts      sorteio das rodadas, XP e classificação
-  src/eletroima/    constants.ts (números de equilíbrio), sim.ts, bot.ts, wire.ts
-  src/linha/        a mesma divisão, para a Linha de Tiro
-  src/triagem/      a mesma divisão, para a Triagem
-  tools/            relatórios de equilíbrio, um por minijogo
-packages/server-plugin/  lado do servidor no Veyvox: salas, troca de anfitrião e XP (@juns/server-plugin)
+packages/engine/  as regras, em Rust, como um módulo WebAssembly só, e a ponte para TypeScript (@juns/engine)
+  rules/world.rs    a partida de um minijogo e o que todos têm em comum
+  rules/ima/        Eletroímã: números de equilíbrio, regras e bot
+  rules/linha/      a mesma divisão, para a Linha de Tiro
+  rules/triagem/    a mesma divisão, para a Triagem
+  rules/party.rs    sorteio das rodadas, XP e classificação
+  rules/room.rs     a sala: lugares, rodadas, quem cai e quem volta
+  rules/net/        retratos, entradas, previsão e o tempo de cada um
+  rules/abi.rs      o que o Veyvox e a página chamam
+  src/              a mesma coisa vista do TypeScript
+  tools/            relatório de equilíbrio
+packages/server-plugin/  lado do servidor no Veyvox: cartão da sala, nomes e XP (@juns/server-plugin)
 packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
   src/game/         sessão, plano da partida, ajustes, controles e sons
   src/i18n/         idiomas: um JSON por língua, carregado só quando usado
-  src/net/          salas, previsão de movimento e transporte WebRTC
-  src/veyvox/       ponte com o Veyvox, rede pelo canal da chamada, lugar na sala e sons
+  src/net/          a sala vista daqui, a sala rodando na página e o transporte WebRTC
+  src/veyvox/       ponte com o Veyvox, porta para a sala no servidor e sons
   src/three/        view.ts (renderização), quality.ts (níveis gráficos) e uma arena por minijogo
                     person.ts, outfits.ts, gear.ts e ragdoll.ts: corpo, roupas, equipamento e quedas
   src/components/   menu, vestiário, escolha dos minijogos, sala, ajustes, sorteio e telas
-  tools/            wardrobeSheet.ts: fotos das peças do vestiário; lab.ts: bonecos e cenas quadro a quadro; call/: medição como na chamada
+  tools/            wardrobeSheet.ts: fotos das peças do vestiário; lab.ts: bonecos e cenas quadro a quadro; call/: conferência e medição como na chamada
 scripts/          pack-plugin.mjs: monta o pacote do Veyvox
 ```
 
