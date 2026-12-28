@@ -36,16 +36,18 @@ struct Pipe {
     rng: Rng,
     is_losing: bool,
     free_at: f64,
+    sent: u32,
     packets: Vec<(f64, Vec<u8>)>,
 }
 
 impl Pipe {
     fn new(net: Net, seed: &str) -> Self {
-        Self { net, rng: Rng::new(seed), is_losing: false, free_at: 0.0, packets: Vec::new() }
+        Self { net, rng: Rng::new(seed), is_losing: false, free_at: 0.0, sent: 0, packets: Vec::new() }
     }
 
     fn push(&mut self, now: f64, bytes: &[u8]) {
         let Net { delay, jitter, loss, burst, rate } = self.net;
+        self.sent += 1;
         // Cada datagrama leva uns 40 bytes de cabeçalho.
         self.free_at = self.free_at.max(now) + (bytes.len() + 40) as f64 / rate;
         // Entra e sai da fase ruim de modo que a perda média seja `loss`.
@@ -106,6 +108,9 @@ struct Lab {
     wires: Wires,
     people: Vec<Person>,
     now: u32,
+    /// Um servidor ocupado deixa de dar passos e depois corre para alcançar.
+    is_busy: bool,
+    owed: u32,
 }
 
 impl Lab {
@@ -151,7 +156,7 @@ impl Lab {
                 }
             })
             .collect();
-        Self { room, wires, people, now: 0 }
+        Self { room, wires, people, now: 0, is_busy: false, owed: 0 }
     }
 
     /// Um passo do servidor, com as imagens que cada pessoa vê nesse meio tempo.
@@ -189,7 +194,12 @@ impl Lab {
                 self.room.message(you as u8, false, &bytes, &mut self.wires);
             }
         }
-        self.room.tick(&mut self.wires);
+        self.owed += 1;
+        let steps = if self.is_busy { 0 } else { self.owed.min(2) };
+        self.owed -= steps;
+        for _ in 0..steps {
+            self.room.tick(&mut self.wires);
+        }
         for (seat, bytes) in self.wires.fast.drain(..) {
             self.people[seat as usize].down.push(now, &bytes);
         }
@@ -454,6 +464,38 @@ fn um_solucao_da_rede_e_logo_esquecido() {
         println!("soluço, {name}: {ahead} à frente, outros {behind} atrás");
         assert!(ahead < most && behind < 10.0, "{name}");
     }
+}
+
+#[test]
+fn perda_e_tremor_nao_parecem_uma_rede_entupida() {
+    // Tremor de até 60 ms, e um servidor que se atrasa 0,4 s e depois alcança.
+    for net in [ROUGH, Net { jitter: 0.06, ..ROUGH }] {
+        let mut lab = Lab::new(Id::Linha, 2, 4, net, 240.0);
+        lab.run(ticks(6.0));
+        lab.is_busy = true;
+        lab.run(ticks(0.4));
+        lab.is_busy = false;
+        lab.run(ticks(1.0));
+        let before = lab.people[0].up.sent;
+        lab.run(ticks(20.0));
+        let per_second = f64::from(lab.people[0].up.sent - before) / 20.0;
+        println!("{per_second} pacotes por segundo");
+        assert!(per_second > 115.0);
+    }
+}
+
+#[test]
+fn um_soluco_nao_faz_a_pagina_mandar_menos() {
+    let mut lab = Lab::new(Id::Linha, 2, 4, ROUGH, 144.0);
+    lab.run(ticks(6.0));
+    // As entradas de 0,4 s esperam e chegam juntas, como enquanto a cena é montada.
+    lab.people[0].up.free_at = f64::from(lab.now + ticks(0.4));
+    lab.run(ticks(1.0));
+    let before = lab.people[0].up.sent;
+    lab.run(ticks(4.0));
+    let per_second = f64::from(lab.people[0].up.sent - before) / 4.0;
+    println!("depois de um soluço: {per_second} por segundo");
+    assert!(per_second > 115.0);
 }
 
 #[test]

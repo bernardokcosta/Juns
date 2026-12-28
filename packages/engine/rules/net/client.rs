@@ -23,12 +23,19 @@ const INPUTS: usize = 256;
 const FIRST_LEAD: f64 = 10.0;
 /// O mais longe do servidor que ela pode andar: meio segundo.
 const MOST_LEAD: f64 = 64.0;
-/// Uma entrada que leva este tanto de passos a mais do que a mais rápida está em uma fila: a rede não dá conta.
+/// Se a melhor ida e volta das últimas leva este tanto de passos a mais do que a melhor de todas, as
+/// entradas estão em uma fila: a rede não dá conta.
 const CLOGGED: f64 = 12.0;
 /// Abaixo disto a fila acabou.
 const CLEAR: f64 = 5.0;
-/// Com a rede entupida, só um pacote a cada tantos passos. Cada um repete os anteriores: nada se perde.
-const SPARSE: u32 = 4;
+const LATELY: u32 = 16;
+/// Medidas seguidas com fila, meio segundo, antes de mandar menos: um soluço passa sozinho.
+const CROWDED: u32 = 4;
+/// Medidas sem fila antes de tentar mandar mais de novo: um segundo, e o dobro a cada fila, até meio minuto.
+const PATIENCE: u32 = 8;
+const MOST_PATIENCE: u32 = 256;
+/// Com a rede entupida, só um pacote a cada tantos passos, no máximo. Cada um repete os anteriores: nada se perde.
+const SPARSEST: u32 = 8;
 /// Entradas que um pacote repete. Mais que isto já não chegaria a tempo, e pacote grande em rede ruim vira fila.
 const REPEATED: u32 = 40;
 /// Uma página parada por mais que isto, em passos, travou: o que esperou por ela não diz nada sobre a rede.
@@ -167,9 +174,14 @@ pub struct Client {
     trips: Spread,
     /// A entrada mais nova que o servidor diz ter. As de antes foram no mesmo pacote.
     known: u32,
-    /// A viagem mais curta de uma entrada até hoje, se elas agora esperam em uma fila, e o último passo contado.
+    /// Ida e volta mais curtas até hoje e entre as últimas, de quantos em quantos passos sai um pacote, e o último
+    /// passo contado ao servidor.
     fastest: f64,
-    is_clogged: bool,
+    lately: (f64, u32),
+    spacing: u32,
+    calm: u32,
+    patience: u32,
+    crowded: u32,
     told: u32,
     /// `hora - delay` é o passo que se vê dos outros.
     delay: f64,
@@ -213,7 +225,11 @@ impl Client {
             trips: Spread::new(),
             known: 0,
             fastest: f64::INFINITY,
-            is_clogged: false,
+            lately: (f64::INFINITY, 0),
+            spacing: 1,
+            calm: 0,
+            patience: PATIENCE,
+            crowded: 0,
             told: 0,
             delay: 0.0,
             arrivals: Spread::new(),
@@ -293,8 +309,7 @@ impl Client {
         self.known = self.known.max(known);
         if let Some(trip) = self.trip(tick, known, now) {
             self.trips.add(trip, LATE_INPUTS);
-            self.fastest = self.fastest.min(trip);
-            self.is_clogged = trip > self.fastest + if self.is_clogged { CLEAR } else { CLOGGED };
+            self.watch_queue(now - f64::from(tick) + trip);
         }
         let is_first = self.newest == 0;
         let is_busy = now < self.busy_until;
@@ -318,6 +333,31 @@ impl Client {
         }
         self.newest = tick;
         Some(())
+    }
+
+    /// Percebe uma fila pela ida e volta, medida só no relógio daqui: o do servidor se atrasa e corre quando ele está
+    /// ocupado. Só a melhor de várias conta, porque perda e tremor atrasam algumas, e uma fila atrasa todas.
+    fn watch_queue(&mut self, round_trip: f64) {
+        self.fastest = self.fastest.min(round_trip);
+        let (best, count) = self.lately;
+        self.lately = (best.min(round_trip), count + 1);
+        if count + 1 < LATELY {
+            return;
+        }
+        let best = self.lately.0;
+        self.lately = (f64::INFINITY, 0);
+        let queue = best - self.fastest;
+        self.crowded = if queue > CLOGGED { self.crowded + 1 } else { 0 };
+        self.calm = if queue < CLEAR { self.calm + 1 } else { 0 };
+        if self.crowded >= CROWDED {
+            self.spacing = (2 * self.spacing).min(SPARSEST);
+            self.patience = (2 * self.patience).min(MOST_PATIENCE);
+            self.crowded = 0;
+        }
+        if self.calm >= self.patience {
+            self.spacing = (self.spacing / 2).max(1);
+            self.calm = 0;
+        }
     }
 
     /// Quanto uma entrada leva para chegar, contado entre os dois relógios. O servidor já tinha `known` no passo
@@ -369,8 +409,7 @@ impl Client {
     pub fn tell(&mut self, out: &mut super::bytes::Writer) {
         out.0.clear();
         let tick = self.world.tick;
-        let is_early = self.is_clogged && tick.abs_diff(self.told) < SPARSE;
-        if self.newest == 0 || tick == self.told || is_early {
+        if self.newest == 0 || tick.abs_diff(self.told) < self.spacing {
             return;
         }
         self.told = tick;
