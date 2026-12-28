@@ -3,18 +3,19 @@ import { createGamePlugin, type GameHostContext, type GameRoundSettlementInput }
 
 const CHANNEL = 'canal';
 let time = 0;
-const voice = new Set<string>();
 const settle = vi.fn((input: GameRoundSettlementInput) => ({ roundId: input.roundId, status: 'credited' as const, participants: [] }));
 const notify = vi.fn();
+const tellSimulation = vi.fn();
 
 const host: GameHostContext = {
   gameId: 'juns',
   version: '1.0.0',
   getChannelSpaceId: () => 'espaco',
-  isUserInVoice: (_, userId) => voice.has(userId),
+  isUserInVoice: () => true,
   notifyChannel: notify,
   getProfiles: (_, ids) =>
     Object.fromEntries(ids.map((id) => [id, { userId: id, username: id, displayName: `Nome ${id}`, nickname: null, avatarUrl: null, avatarColor: '#888' }])),
+  tellSimulation,
   progression: {
     settleRound: settle,
     readRanking: () => {
@@ -26,131 +27,159 @@ const host: GameHostContext = {
 
 function open(people: string[]) {
   const plugin = createGamePlugin(host, () => time);
-  for (const p of people) voice.add(p);
-  const { roomId } = plugin.createRoom(CHANNEL, people[0]!, {}, {});
-  const look = (id: string, missing?: string) => plugin.getState(roomId, CHANNEL, id, missing ? { missing } : {}) as { hostId: string };
-  const tell = (id: string, body: unknown) => plugin.handleCommand(roomId, CHANNEL, id, body, {}) as { hostId: string };
-  for (const p of people) look(p);
-  /** Passa o tempo com estas pessoas de jogo aberto. */
-  const pass = (seconds: number, present: string[]) => {
+  const { roomId, simulation } = plugin.createRoom(CHANNEL, 'ana', {}, {});
+  const say = (message: unknown) => plugin.handleSimulation!(roomId, CHANNEL, message);
+  const present = (list: string[], phase = 'lobby', leader = list[0]) => say({ type: 'people', people: list, host: leader ?? null, phase });
+  if (people.length > 0) present(people);
+  const pass = (seconds: number) => {
     for (let i = 0; i < seconds; i++) {
       time += 1000;
-      if (i % 3 === 0) for (const p of present) look(p);
       plugin.tick();
     }
   };
-  return { plugin, roomId, look, tell, pass, room: () => plugin.listRooms(CHANNEL)[0] };
+  const leave = (id: string) => plugin.handleCommand(roomId, CHANNEL, id, { type: 'leave' }, {});
+  return { plugin, roomId, simulation, say, present, pass, leave, room: () => plugin.listRooms(CHANNEL)[0] };
 }
 
 beforeEach(() => {
   time = 1_000_000;
-  voice.clear();
-  settle.mockClear();
-  notify.mockClear();
+  vi.clearAllMocks();
 });
 
 describe('salas no Veyvox', () => {
-  it('mostra a sala no canal, com quem criou como anfitrião', () => {
-    const { room, plugin } = open(['ana', 'bia']);
-    expect(room()).toMatchObject({ phase: 'lobby', playerCount: 2, maxPlayers: 6, hostId: 'ana', hostName: 'Nome ana' });
+  it('mostra a sala no canal, com quem criou no comando', () => {
+    const { room, plugin, roomId } = open([]);
+    expect(room()).toMatchObject({ phase: 'lobby', playerCount: 1, maxPlayers: 6, hostId: 'ana', hostName: 'Nome ana' });
     expect(plugin.listRooms('outro')).toEqual([]);
-    expect(() => plugin.getState(room()!.roomId, 'outro', 'ana', {})).toThrow('game_room_not_found');
+    expect(plugin.getState(roomId, CHANNEL, 'bia', {})).toEqual({ hostId: 'ana', phase: 'lobby' });
+    expect(() => plugin.getState(roomId, 'outro', 'ana', {})).toThrow('game_room_not_found');
+  });
+
+  it('a semente vai para o módulo e nunca para o navegador', () => {
+    const plugin = createGamePlugin(host, () => time);
+    const { result, simulation } = plugin.createRoom(CHANNEL, 'ana', {}, {});
+    expect(simulation).toMatchObject({ host: 'ana', accounts: true });
+    const { seed } = simulation as { seed: string };
+    expect(seed.length).toBeGreaterThan(20);
+    expect(JSON.stringify(result)).not.toContain(seed);
+    expect(plugin.createRoom(CHANNEL, 'ana', {}, {}).simulation).not.toEqual(simulation);
+  });
+
+  it('segue quem o módulo diz estar na sala, e conta os nomes de quem é novo', () => {
+    const { present, room } = open(['ana', 'bia']);
+    expect(tellSimulation).toHaveBeenLastCalledWith(expect.any(String), { type: 'names', names: { ana: 'Nome ana', bia: 'Nome bia' } });
+    present(['ana', 'bia', 'caio'], 'play', 'bia');
+    expect(tellSimulation).toHaveBeenLastCalledWith(expect.any(String), { type: 'names', names: { caio: 'Nome caio' } });
+    expect(room()).toMatchObject({ phase: 'playing', playerCount: 3, hostId: 'bia', hostName: 'Nome bia' });
+    notify.mockClear();
+    present(['ana', 'bia', 'caio'], 'round', 'bia');
+    expect(notify).not.toHaveBeenCalled();
+    expect(tellSimulation).toHaveBeenCalledTimes(2);
   });
 
   it('espera o jogo abrir no computador de quem criou', () => {
-    const plugin = createGamePlugin(host, () => time);
-    voice.add('ana');
-    plugin.createRoom(CHANNEL, 'ana', {}, {});
-    time += 50_000;
-    plugin.tick();
+    const { pass, plugin } = open([]);
+    pass(50);
     expect(plugin.hasActiveRooms!()).toBe(true);
-    time += 11_000;
-    plugin.tick();
+    pass(11);
     expect(plugin.hasActiveRooms!()).toBe(false);
   });
 
-  it('passa a sala adiante quando o anfitrião sai', () => {
-    const { tell, room } = open(['ana', 'bia', 'caio']);
-    tell('ana', { type: 'phase', phase: 'playing' });
-    expect(room()?.phase).toBe('playing');
-    expect(tell('ana', { type: 'leave' }).hostId).toBe('bia');
-    expect(room()).toMatchObject({ phase: 'lobby', hostId: 'bia', hostName: 'Nome bia', playerCount: 2 });
-  });
-
-  it('percebe depressa quem fechou o jogo, sem derrubar quem ainda responde', () => {
-    const { look, pass } = open(['ana', 'bia']);
-    pass(9, ['ana', 'bia']);
-    expect(look('bia', 'ana').hostId).toBe('ana');
-    pass(9, ['bia']);
-    expect(look('bia').hostId).toBe('ana');
-    expect(look('bia', 'ana').hostId).toBe('bia');
-  });
-
-  it('tira quem ficou mudo, mais cedo se também saiu da voz', () => {
-    const { pass, room, plugin } = open(['ana', 'bia', 'caio']);
-    voice.delete('caio');
-    pass(9, ['ana']);
-    expect(room()?.playerCount).toBe(2);
-    pass(14, ['ana']);
-    expect(room()?.playerCount).toBe(1);
-    pass(22, []);
+  it('a sala vazia acaba, e a de quem voltou não', () => {
+    const { pass, present, plugin } = open(['ana']);
+    pass(300);
+    present([]);
+    pass(15);
+    present(['ana']);
+    pass(300);
+    expect(plugin.hasActiveRooms!()).toBe(true);
+    present([]);
+    pass(21);
     expect(plugin.hasActiveRooms!()).toBe(false);
   });
 
-  it('só o anfitrião manda na sala', () => {
-    const { tell, room } = open(['ana', 'bia']);
-    tell('bia', { type: 'phase', phase: 'playing' });
-    expect(room()?.phase).toBe('lobby');
-    expect(() => tell('ana', { type: 'phase', phase: 'x' })).toThrow('invalid_body');
-    expect(() => tell('ana', null)).toThrow('invalid_body');
+  it('o último a sair fecha a sala na hora', () => {
+    const { leave, plugin, present, roomId } = open(['ana', 'bia']);
+    leave('ana');
+    expect(plugin.hasActiveRooms!()).toBe(true);
+    present(['bia']);
+    leave('bia');
+    expect(plugin.hasActiveRooms!()).toBe(false);
+    expect(() => plugin.handleCommand(roomId, CHANNEL, 'bia', { type: 'leave' }, {})).toThrow('game_room_not_found');
+  });
+
+  it('recusa o que o jogo não manda', () => {
+    const { plugin, roomId, say } = open(['ana']);
+    for (const body of [null, 'x', {}, { type: 'result' }]) expect(() => plugin.handleCommand(roomId, CHANNEL, 'ana', body, {})).toThrow('invalid_body');
+    for (const message of [null, 3, {}, { type: 'people' }, { type: 'people', people: [1] }]) expect(() => say(message)).not.toThrow();
+    expect(() => plugin.handleSimulation!('outra', CHANNEL, { type: 'people', people: [] })).not.toThrow();
   });
 });
 
 describe('XP do servidor', () => {
-  const results = [
-    { userId: 'ana', place: 3 },
-    { userId: 'bia', place: 1 },
+  const places = [
+    { userId: 'bia', place: 1, xp: 100 },
+    { userId: 'ana', place: 3, xp: 30 },
   ];
+  const result = (key: string, list: unknown = places, count = 4) => ({ type: 'result', key, count, places: list });
 
-  it('paga pela colocação, contando os bots, e uma vez só', () => {
-    const { tell } = open(['ana', 'bia']);
+  it('paga o que o módulo diz, uma vez só', () => {
+    const { say, roomId } = open(['ana', 'bia']);
     time += 30_000;
-    const body = { type: 'result', key: 'abc-1', count: 4, results: [{ ...results[0], xp: 9999 }, results[1]] };
-    tell('ana', body);
-    tell('ana', body);
+    say(result('1-1'));
+    time += 30_000;
+    say(result('1-1'));
     expect(settle).toHaveBeenCalledTimes(1);
-    expect(settle.mock.calls[0]![0].participants).toEqual([
-      { userId: 'ana', place: 3, score: null, xp: 30, outcome: 'completed' },
-      { userId: 'bia', place: 1, score: null, xp: 100, outcome: 'completed' },
-    ]);
+    expect(settle.mock.calls[0]![0]).toMatchObject({
+      roundId: `${roomId}:1-1-1`,
+      participants: [
+        { userId: 'bia', place: 1, score: null, xp: 100, outcome: 'completed' },
+        { userId: 'ana', place: 3, score: null, xp: 30, outcome: 'completed' },
+      ],
+    });
   });
 
   it('não paga a quem joga só com bots, a estranhos, nem depressa demais', () => {
-    const { tell } = open(['ana', 'bia']);
+    const { say } = open(['ana', 'bia']);
     time += 30_000;
-    const send = (list: unknown, key = 'k', count = 4) => () => tell('ana', { type: 'result', key, count, results: list });
-    expect(send([results[1]])).toThrow('invalid_body');
-    expect(send([results[0], { userId: 'zeca', place: 1 }])).toThrow('invalid_body');
-    expect(send([results[0], { userId: 'bia', place: 3 }])).toThrow('invalid_body');
-    expect(send([results[0], { userId: 'bia', place: 5 }])).toThrow('invalid_body');
-    expect(send(results, 'a b')).toThrow('invalid_body');
-    tell('bia', { type: 'result', key: 'k', count: 4, results });
+    say(result('a', [places[0]]));
+    say(result('b', [places[0], { userId: 'zeca', place: 2, xp: 40 }]));
+    say(result('c', [places[0], { userId: 'ana', place: 1, xp: 40 }]));
+    say(result('d', [places[0], { userId: 'ana', place: 5, xp: 40 }]));
+    say(result('e', [places[0], { userId: 'ana', place: 2, xp: 4000 }]));
+    say(result('f g'));
+    say(result('h', places, 40));
     expect(settle).not.toHaveBeenCalled();
-    send(results, 'k1')();
+    say(result('i'));
     time += 2000;
-    send(results, 'k2')();
+    say(result('j'));
     expect(settle).toHaveBeenCalledTimes(1);
   });
 
-  it('se o Veyvox recusar, dá para tentar de novo', () => {
-    const { tell } = open(['ana', 'bia']);
+  it('se o Veyvox não conseguir guardar, tenta de novo', () => {
+    const { say, pass } = open(['ana', 'bia']);
     time += 30_000;
     settle.mockImplementationOnce(() => {
       throw new Error('banco ocupado');
     });
-    const body = { type: 'result', key: 'k1', count: 2, results: [{ userId: 'ana', place: 1 }, { userId: 'bia', place: 2 }] };
-    expect(() => tell('ana', body)).toThrow('banco ocupado');
-    tell('ana', body);
+    say(result('1-1'));
+    pass(3);
     expect(settle).toHaveBeenCalledTimes(2);
+    expect(settle.mock.calls[1]).toEqual(settle.mock.calls[0]);
+  });
+
+  it('se o módulo parar, a sala recomeça e paga as partidas novas', () => {
+    const { say, present, room } = open(['ana', 'bia']);
+    present(['ana', 'bia'], 'play');
+    time += 30_000;
+    say(result('1-1'));
+    say({ failed: 'demorou demais' });
+    expect(room()).toMatchObject({ phase: 'lobby' });
+    present(['ana', 'bia']);
+    expect(tellSimulation).toHaveBeenLastCalledWith(expect.any(String), { type: 'names', names: { ana: 'Nome ana', bia: 'Nome bia' } });
+    time += 30_000;
+    say(result('1-1'));
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(settle.mock.calls[1]![0].roundId).not.toBe(settle.mock.calls[0]![0].roundId);
   });
 });

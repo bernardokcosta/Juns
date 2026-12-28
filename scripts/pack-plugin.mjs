@@ -13,7 +13,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const server = path.join(root, 'packages/server-plugin/dist/server.mjs');
 const web = path.join(root, 'packages/web/dist');
-for (const file of [server, path.join(web, 'index.html')]) {
+const rules = path.join(root, 'packages/engine/dist/rules.wasm');
+for (const file of [server, rules, path.join(web, 'index.html')]) {
   if (!fs.existsSync(file)) throw new Error(`Falta ${file}. Rode pnpm build antes.`);
 }
 
@@ -42,7 +43,7 @@ const files = fs
   .map((full) => [`web/${path.relative(web, full).replaceAll('\\', '/')}`, full])
   .sort(([a], [b]) => (a < b ? -1 : 1));
 const blocks = [];
-for (const [name, full] of [['server.mjs', server], ...files]) {
+for (const [name, full] of [['server.mjs', server], ['server/rules.wasm', rules], ...files]) {
   const content = fs.readFileSync(full);
   blocks.push(header(name, content.length), content, Buffer.alloc((512 - (content.length % 512)) % 512));
 }
@@ -51,9 +52,10 @@ const bundle = gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]), { level:
 const name = `juns-plugin-${version}.tar.gz`;
 const manifest = {
   schemaVersion: 1,
-  apiVersion: 1,
+  // 2: traz as regras para o servidor do Veyvox calcular. Um Veyvox antigo recusa a versão nova e fica com a que tem.
+  apiVersion: 2,
   // Permissão nova faz a atualização esperar a aprovação de um administrador do Veyvox.
-  permissions: ['voice.presence', 'profiles.read', 'ranking.write', 'realtime.data'],
+  permissions: ['profiles.read', 'ranking.write', 'realtime.data'],
   id: 'juns',
   name: 'JUNS',
   version,
@@ -69,7 +71,7 @@ const manifest = {
     sha256: createHash('sha256').update(bundle).digest('hex'),
     sizeBytes: bundle.length,
   },
-  entry: { server: 'server.mjs', client: 'web/index.html', icon: 'web/icon.webp', cover: 'web/cover.webp' },
+  entry: { server: 'server.mjs', simulation: 'server/rules.wasm', client: 'web/index.html', icon: 'web/icon.webp', cover: 'web/cover.webp' },
 };
 for (const file of [manifest.entry.icon, manifest.entry.cover]) {
   if (!files.some(([packed]) => packed === file)) throw new Error(`Falta ${file} no pacote.`);
@@ -79,4 +81,4 @@ const out = path.join(root, 'dist');
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, name), bundle);
 fs.writeFileSync(path.join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-console.log(`${name}: ${files.length + 1} arquivos, ${(bundle.length / 1e6).toFixed(1)} MB`);
+console.log(`${name}: ${files.length + 2} arquivos, ${(bundle.length / 1e6).toFixed(1)} MB`);

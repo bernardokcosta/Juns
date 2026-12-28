@@ -21,10 +21,6 @@ importers:
   packages/engine: {}
 
   packages/server-plugin:
-    dependencies:
-      '@juns/engine':
-        specifier: workspace:*
-        version: link:../engine
     devDependencies:
       esbuild:
         specifier: ^0.25.4

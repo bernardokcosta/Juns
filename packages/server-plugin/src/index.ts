@@ -1,26 +1,25 @@
-import { xpForPlace } from '@juns/engine/match';
-import type { GameHostContext, GameRoomPhase, GameRoomSummary, VeyvoxGameServerPlugin } from './hostTypes';
+import type { GameHostContext, GameRoomPhase, GameRoomSummary, GameRoundSettlementInput, VeyvoxGameServerPlugin } from './hostTypes';
 
 export type * from './hostTypes';
 
 /**
- * O lado do servidor do Veyvox: quem está em cada sala e de quem é o computador que roda a partida.
- * A partida em si vai de navegador para navegador, pelo canal da chamada, e nunca passa por aqui.
- *
- * Quem está com o jogo aberto lê o estado da sala a cada poucos segundos (`getState`), e isso conta como
- * presença: fechar o jogo não avisa ninguém. Se o anfitrião some, a sala passa para quem está há mais tempo.
+ * O lado do servidor do Veyvox: abre a sala, diz os nomes de quem entra e paga o XP. Quem está na sala, quem manda e
+ * como a partida anda é o módulo das regras que decide (`packages/engine`), no mesmo servidor. Nada aqui vem do
+ * navegador de alguém.
  */
 
 const MAX_PLAYERS = 6;
-/** Sem ler a sala por este tempo, a pessoa saiu. */
-const SILENCE_LIMIT = 20_000;
-/** Basta este silêncio quando ela também saiu da voz, ou quando alguém na sala já não a vê. */
-const SILENCE_CONFIRMED = 7_000;
 /** O jogo ainda está abrindo no computador de quem criou a sala. */
 const OPENING_LIMIT = 60_000;
+/** Quem caiu ainda pode voltar: a sala vazia espera por este tempo. */
+const EMPTY_LIMIT = 20_000;
 /** Nenhum minijogo termina antes disto; o que vier mais depressa não paga XP. */
 const SHORTEST_GAME = 8_000;
-const PHASES: readonly unknown[] = ['lobby', 'playing', 'finished'] satisfies GameRoomPhase[];
+const MOST_XP = 100;
+/** Se o Veyvox não conseguir guardar o XP, tenta de novo a cada `tick`, até este tanto de vezes. */
+const MOST_TRIES = 30;
+/** As fases do módulo, como o Veyvox as mostra. */
+const PHASES: Readonly<Record<string, GameRoomPhase>> = { lobby: 'lobby', play: 'playing', round: 'playing', final: 'finished' };
 
 interface Room {
   id: string;
@@ -28,39 +27,52 @@ interface Room {
   hostId: string;
   hostName: string | null;
   phase: GameRoomPhase;
-  /** Última leitura de cada pessoa, em ordem de chegada. */
-  seen: Map<string, number>;
-  /** Todos que já passaram pela sala: só eles podem receber XP. */
+  /** Quem está na sala agora. */
+  people: string[];
+  /** Todos que já passaram por ela: só eles podem receber XP. */
   known: Set<string>;
   paid: Set<string>;
   paidAt: number;
+  /** Rodadas que o Veyvox ainda não guardou, e quantas vezes já se tentou com a primeira. */
+  owed: GameRoundSettlementInput[];
+  tries: number;
+  /** Quantas vezes o módulo recomeçou: as partidas dele voltam a contar do 1. */
+  lives: number;
+  /** Quando a sala vazia acaba. */
+  endsAt: number;
 }
 
 export interface RoomState {
   hostId: string;
+  phase: GameRoomPhase;
 }
 
 /** A mensagem é um código de erro do Veyvox, que chega assim a quem chamou. */
 const refuse = (code: 'game_room_not_found' | 'invalid_body') => new Error(code);
 
+const isObject = (raw: unknown): raw is Record<string, unknown> => typeof raw === 'object' && raw !== null;
+const within = (n: unknown, low: number, high: number): n is number => Number.isInteger(n) && (n as number) >= low && (n as number) <= high;
+
 interface Result {
   userId: string;
   place: number;
+  xp: number;
 }
 
+/** O módulo é nosso, mas um engano nele não pode virar XP errado para sempre. */
 function readResults(raw: unknown, count: number, known: ReadonlySet<string>): Result[] | null {
-  if (!Array.isArray(raw) || raw.length < 2 || raw.length > count) return null;
+  if (!Array.isArray(raw) || raw.length > count) return null;
   const users = new Set<string>();
   const places = new Set<number>();
   const results: Result[] = [];
   for (const item of raw as unknown[]) {
-    if (typeof item !== 'object' || item === null) return null;
-    const { userId, place } = item as Record<string, unknown>;
+    if (!isObject(item)) return null;
+    const { userId, place, xp } = item;
     if (typeof userId !== 'string' || !known.has(userId) || users.has(userId)) return null;
-    if (!Number.isInteger(place) || (place as number) < 1 || (place as number) > count || places.has(place as number)) return null;
+    if (!within(place, 1, count) || places.has(place) || !within(xp, 0, MOST_XP)) return null;
     users.add(userId);
-    places.add(place as number);
-    results.push({ userId, place: place as number });
+    places.add(place);
+    results.push({ userId, place, xp });
   }
   return results;
 }
@@ -74,63 +86,70 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
     return room;
   }
 
-  function nameOf(channelId: string, userId: string): string | null {
+  function namesOf(channelId: string, userIds: string[]): Record<string, string> {
     const spaceId = host.getChannelSpaceId(channelId);
-    const profile = spaceId ? host.getProfiles(spaceId, [userId])[userId] : undefined;
-    return profile ? (profile.nickname ?? profile.displayName ?? profile.username) : null;
+    const profiles = spaceId && userIds.length > 0 ? host.getProfiles(spaceId, userIds) : {};
+    return Object.fromEntries(Object.entries(profiles).map(([id, p]) => [id, p.nickname ?? p.displayName ?? p.username]));
   }
 
   const changed = (room: Room) => host.notifyChannel(room.channelId, room.id, true);
+  const stateOf = ({ hostId, phase }: Room): RoomState => ({ hostId, phase });
 
-  function touch(room: Room, userId: string): void {
-    const fresh = !room.seen.has(userId);
-    room.seen.set(userId, now());
-    room.known.add(userId);
-    if (fresh) changed(room);
-  }
-
-  function remove(room: Room, userId: string): void {
-    if (!room.seen.delete(userId)) return;
-    const next = room.seen.keys().next();
-    if (next.done) rooms.delete(room.id);
-    else if (room.hostId === userId) {
-      room.hostId = next.value;
-      room.hostName = nameOf(room.channelId, next.value);
-      // A partida estava no computador de quem saiu.
-      room.phase = 'lobby';
+  function meet(room: Room, message: Record<string, unknown>): void {
+    const { people, host: hostId, phase } = message;
+    if (!Array.isArray(people) || !people.every((id) => typeof id === 'string')) return;
+    const before = JSON.stringify([room.people, room.hostId, room.phase]);
+    const fresh = people.filter((id) => !room.known.has(id));
+    if (room.people.length > 0 && people.length === 0) room.endsAt = now() + EMPTY_LIMIT;
+    room.people = people;
+    for (const id of people) room.known.add(id);
+    room.phase = PHASES[String(phase)] ?? room.phase;
+    if (typeof hostId === 'string' && hostId !== room.hostId) {
+      room.hostId = hostId;
+      room.hostName = namesOf(room.channelId, [hostId])[hostId] ?? null;
     }
-    changed(room);
+    if (fresh.length > 0) host.tellSimulation(room.id, { type: 'names', names: namesOf(room.channelId, fresh) });
+    if (JSON.stringify([room.people, room.hostId, room.phase]) !== before) changed(room);
   }
 
-  function pay(room: Room, body: Record<string, unknown>): void {
-    const { key, count } = body;
-    if (typeof key !== 'string' || !/^[\w-]{1,40}$/.test(key)) throw refuse('invalid_body');
-    if (!Number.isInteger(count) || (count as number) < 2 || (count as number) > MAX_PLAYERS) throw refuse('invalid_body');
-    const results = readResults(body.results, count as number, room.known);
-    if (!results) throw refuse('invalid_body');
-    if (room.paid.has(key)) return;
+  function pay(room: Room, message: Record<string, unknown>): void {
+    const { key, count, places } = message;
+    const results = within(count, 2, MAX_PLAYERS) ? readResults(places, count, room.known) : null;
+    if (typeof key !== 'string' || !/^[\w-]{1,40}$/.test(key) || !results) {
+      host.log.error('JUNS: resultado inválido', { roomId: room.id });
+      return;
+    }
+    // Contra bots, sem mais ninguém, não há disputa.
+    if (results.length < 2 || room.paid.has(key)) return;
     const spaceId = host.getChannelSpaceId(room.channelId);
     if (!spaceId || now() - room.paidAt < SHORTEST_GAME) {
       host.log.warn('JUNS: minijogo sem XP', { roomId: room.id, key });
       return;
     }
-    host.progression.settleRound({
-      roundId: `${room.id}:${key}`,
+    room.owed.push({
+      roundId: `${room.id}:${room.lives}-${key}`,
       spaceId,
       channelId: room.channelId,
       scoringVersion: 1,
       finishedAt: now(),
-      // O XP sai da colocação, com a conta da engine: o navegador não escolhe quanto ganha.
-      participants: results.map(({ userId, place }) => ({
-        userId,
-        place,
-        score: null,
-        xp: xpForPlace(place, count as number),
-        outcome: 'completed',
-      })),
+      participants: results.map(({ userId, place, xp }) => ({ userId, place, score: null, xp, outcome: 'completed' })),
     });
     room.paid.add(key);
     room.paidAt = now();
+    settle(room);
+  }
+
+  function settle(room: Room): void {
+    for (let round = room.owed[0]; round; round = room.owed[0]) {
+      try {
+        host.progression.settleRound(round);
+      } catch (error) {
+        if (++room.tries < MOST_TRIES) return;
+        host.log.error('JUNS: XP perdido', { roundId: round.roundId, reason: String(error) });
+      }
+      room.owed.shift();
+      room.tries = 0;
+    }
   }
 
   return {
@@ -139,49 +158,50 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
         id: crypto.randomUUID(),
         channelId,
         hostId: userId,
-        hostName: nameOf(channelId, userId),
+        hostName: namesOf(channelId, [userId])[userId] ?? null,
         phase: 'lobby',
-        seen: new Map([[userId, now() + OPENING_LIMIT - SILENCE_LIMIT]]),
-        known: new Set([userId]),
+        people: [],
+        known: new Set(),
         paid: new Set(),
         paidAt: now(),
+        owed: [],
+        tries: 0,
+        lives: 1,
+        endsAt: now() + OPENING_LIMIT,
       };
       rooms.set(room.id, room);
-      return { roomId: room.id, result: { hostId: room.hostId } satisfies RoomState };
+      // Quem soubesse a semente saberia o sorteio: ela só vai para o módulo.
+      const simulation = { host: userId, seed: crypto.randomUUID(), accounts: true };
+      return { roomId: room.id, result: stateOf(room), simulation };
     },
 
-    /** `missing` é quem o navegador deixou de ver na sala: o anfitrião que fechou o jogo. */
-    getState(roomId, channelId, userId, query) {
-      const room = find(roomId, channelId);
-      touch(room, userId);
-      const { missing } = query;
-      if (missing === room.hostId && missing !== userId && now() - room.seen.get(missing)! > SILENCE_CONFIRMED) {
-        remove(room, missing);
-      }
-      return { hostId: room.hostId } satisfies RoomState;
+    getState(roomId, channelId) {
+      return stateOf(find(roomId, channelId));
     },
 
     handleCommand(roomId, channelId, userId, raw) {
       const room = find(roomId, channelId);
-      if (typeof raw !== 'object' || raw === null) throw refuse('invalid_body');
-      const body = raw as Record<string, unknown>;
-      if (body.type === 'leave') {
-        remove(room, userId);
-        return { hostId: room.hostId } satisfies RoomState;
+      if (!isObject(raw) || raw.type !== 'leave') throw refuse('invalid_body');
+      // O módulo percebe sozinho quem saiu. Só o último fecha a sala na hora, sem esperar que ele volte.
+      if (room.people.every((id) => id === userId)) {
+        rooms.delete(room.id);
+        changed(room);
       }
-      touch(room, userId);
-      // Quem acabou de perder a sala ainda pode mandar algo: vale o que o servidor diz.
-      if (room.hostId === userId) {
-        if (body.type === 'phase') {
-          if (!PHASES.includes(body.phase)) throw refuse('invalid_body');
-          if (room.phase !== body.phase) {
-            room.phase = body.phase as GameRoomPhase;
-            changed(room);
-          }
-        } else if (body.type === 'result') pay(room, body);
-        else throw refuse('invalid_body');
-      }
-      return { hostId: room.hostId } satisfies RoomState;
+      return stateOf(room);
+    },
+
+    handleSimulation(roomId, channelId, message) {
+      const room = rooms.get(roomId);
+      if (!room || room.channelId !== channelId || !isObject(message)) return;
+      if ('failed' in message) {
+        // O próximo a entrar abre o módulo de novo, com a sala vazia. 
+        host.log.error('JUNS: as regras pararam', { roomId, reason: String(message.failed) });
+        room.lives++;
+        room.paid.clear();
+        room.known.clear();
+        meet(room, { people: [], phase: 'lobby' });
+      } else if (message.type === 'people') meet(room, message);
+      else if (message.type === 'result') pay(room, message);
     },
 
     listRooms(channelId) {
@@ -192,7 +212,8 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
           gameId: host.gameId,
           version: host.version,
           phase: room.phase,
-          playerCount: Math.min(MAX_PLAYERS, room.seen.size),
+          // Quem criou a sala já conta, com o jogo ainda abrindo.
+          playerCount: Math.min(MAX_PLAYERS, Math.max(1, room.people.length)),
           maxPlayers: MAX_PLAYERS,
           hostId: room.hostId,
           hostName: room.hostName,
@@ -203,12 +224,10 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
 
     tick() {
       for (const room of [...rooms.values()]) {
-        for (const [userId, seen] of [...room.seen]) {
-          const silence = now() - seen;
-          if (silence > SILENCE_LIMIT || (silence > SILENCE_CONFIRMED && !host.isUserInVoice(room.channelId, userId))) {
-            remove(room, userId);
-          }
-        }
+        settle(room);
+        if (room.people.length > 0 || now() < room.endsAt) continue;
+        rooms.delete(room.id);
+        changed(room);
       }
     },
 

@@ -19,6 +19,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A versão do Rust e o alvo das regras estão em rust-toolchain.toml.
+      - run: rustup toolchain install
       - name: Conferir a versão
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: pnpm typecheck

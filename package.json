@@ -1,17 +1,20 @@
 {
   "name": "juns",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@10.34.3",
   "engines": { "node": "^22.22.2 || ^24.15.0 || >=26.0.0" },
   "scripts": {
-    "dev": "pnpm --filter @juns/web dev",
+    "rules": "pnpm --filter @juns/engine build",
+    "dev": "pnpm rules && pnpm --filter @juns/web dev",
     "build": "pnpm -r build",
+    "lint": "pnpm --filter @juns/engine lint",
+    "balance": "pnpm --filter @juns/engine balance",
     "pack:plugin": "pnpm build && node scripts/pack-plugin.mjs",
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "test": "pnpm rules && pnpm -r test",
+    "typecheck": "pnpm rules && pnpm -r typecheck"
   },
   "devDependencies": {
     "@types/node": "^22.15.3",

@@ -1,5 +1,6 @@
-// Cópia de packages/shared/src/gamePluginApi.ts do Veyvox 1.18.4 (AGPL-3.0-only).
-// Para atualizar, copie o arquivo de novo em vez de editar aqui.
+// Cópia de packages/shared/src/gamePluginApi.ts do Veyvox 1.18.4 (AGPL-3.0-only), com o que o contrato do servidor em
+// Rust acrescenta: `entry.simulation`, `simulation` em `createRoom`, `tellSimulation` e `handleSimulation`. Quando o
+// Veyvox publicar o arquivo novo, copie-o no lugar deste em vez de editar aqui.
 
 /**
  * Everything the author of a Veyvox game needs to type: the manifest, the host
@@ -21,8 +22,10 @@ export type GamePluginPermission =
   | 'ranking.read'
   /** `host.progression.settleRound()` */
   | 'ranking.write'
-  /** `game:realtime_open` in the web client: messages between the players' browsers. */
-  | 'realtime.data';
+  /** `game:realtime_open` in the web client: messages between the players, and with the rules on the server. */
+  | 'realtime.data'
+  /** Only as optional: `fast` messages go from browser to browser. */
+  | 'realtime.direct';
 
 // ─── Manifest ────────────────────────────────────────────────────────────────
 
@@ -42,6 +45,8 @@ export interface GameEntryPaths {
   client: string;
   icon: string;
   cover: string;
+  /** The rules as a WebAssembly module. Needs `apiVersion: 2` and `realtime.data`. */
+  simulation?: string;
 }
 
 /** Ed25519 signature over `<id>\n<version>\n<bundle.sha256>`. */
@@ -62,6 +67,8 @@ export interface GameManifest {
    * before it: everything but `realtime.data`.
    */
   permissions?: GamePluginPermission[];
+  /** What it also uses if an admin allows it. */
+  optionalPermissions?: GamePluginPermission[];
   id: string;
   name: string;
   version: string;
@@ -181,6 +188,8 @@ export interface GameHostContext {
   isUserInVoice(channelId: string, userId: string): boolean;
   notifyChannel(channelId: string, roomId: string, roomListChanged?: boolean): void;
   getProfiles(spaceId: string, userIds: string[]): Record<string, SanitizedGameProfile>;
+  /** Sends JSON to the rules of a room. Needs `entry.simulation`. */
+  tellSimulation(roomId: string, message: unknown): void;
   progression: GameHostProgression;
   log: GameHostLogger;
 }
@@ -194,7 +203,7 @@ export interface VeyvoxGameServerPlugin {
     userId: string,
     body: unknown,
     query: Record<string, string>,
-  ): { roomId: string; result: unknown };
+  ): { roomId: string; result: unknown; simulation?: unknown };
   getState(
     roomId: string,
     channelId: string,
@@ -208,6 +217,8 @@ export interface VeyvoxGameServerPlugin {
     body: unknown,
     query: Record<string, string>,
   ): unknown;
+  /** JSON the rules of a room said, or `{ failed: reason }` if they broke. */
+  handleSimulation?(roomId: string, channelId: string, message: unknown): void;
   listRooms(channelId: string): GameRoomSummary[];
   hasActiveRooms?(): boolean;
   tick(): void;
