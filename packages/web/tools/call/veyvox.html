@@ -9,70 +9,137 @@
 </style>
 <script type="module">
   // Faz o papel do Veyvox: uma pessoa por iframe, cada um em um endereço próprio para ganhar um processo próprio.
+  // Só a chamada é de mentira: as mensagens vão por WebTransport até o `veyvox-play` de verdade (`play.mjs`).
   const q = new URLSearchParams(location.search);
-  const people = Number(q.get('people') ?? 2);
+  const people = Number(q.get('people') ?? 1);
   /** Quem aparece na tela; os outros ficam minimizados. */
-  const seen = Number(q.get('seen') ?? 1);
-  const [delay, jitter, loss] = (q.get('net') ?? '0,0,0').split(',').map(Number);
-  /** Um Veyvox de antes da 1.18.6 não diz o motivo da perda de foco nem o estado da rede. */
+  const seen = Number(q.get('seen') ?? 0);
+  /** Um Veyvox que ainda não calcula partidas no servidor. */
   const old = q.has('old');
-  /** Como quando o Veyvox não consegue ligar as pessoas direto. */
-  const direct = !old && !q.has('relayed');
+  const NAMES = ['Ana', 'Bia', 'Caio', 'Duda', 'Edu', 'Fabi'];
   const frames = [];
-  const wait = () => delay + Math.random() * jitter;
-  const stats = { fast: 0, fastBytes: 0, reliable: 0, biggest: 0 };
+  const stats = Array.from({ length: people }, () => ({ down: 0, downBytes: 0, largest: 0, up: 0, upBytes: 0, reliable: 0 }));
 
-  const tell = (to, type, fields = {}) => to.frame.contentWindow?.postMessage({ type: `host:${type}`, ...fields }, '*');
-  const peersOf = (me) => frames.filter((p) => p !== me && p.open).map((p) => ({ userId: p.id, displayName: p.name, avatarUrl: null, connected: true, ...(direct ? { direct } : {}) }));
-  const stateOf = () => ({ state: 'open', congested: false, ...(old ? {} : { rttMs: 2 * delay + jitter, lossPercent: loss * 100 }) });
+  /** A conexão de uma pessoa, em um worker, como no Veyvox. */
+  function wire() {
+    const GAME = 254;
+    const BYTES = 1;
+    let port = null;
+    let transport = null;
+    let count = null;
+    const fresh = () => ({ down: 0, downBytes: 0, largest: 0, up: 0, upBytes: 0, reliable: 0 });
+    count = fresh();
+    setInterval(() => {
+      postMessage({ stats: count });
+      count = fresh();
+    }, 250);
+
+    const framed = (payload, withLength) => {
+      const at = withLength ? 4 : 0;
+      const bytes = new Uint8Array(at + 2 + payload.byteLength);
+      if (withLength) new DataView(bytes.buffer).setUint32(0, 2 + payload.byteLength, true);
+      bytes.set([BYTES, GAME], at);
+      bytes.set(new Uint8Array(payload), at + 2);
+      return bytes;
+    };
+    const deliver = (channel, bytes) => {
+      if (bytes[0] !== BYTES || bytes[1] !== GAME) return;
+      const data = bytes.slice(2).buffer;
+      port.postMessage({ type: 'host:realtime_message', from: 'game', channel, data }, [data]);
+    };
+
+    async function open({ door, port: mine }) {
+      port = mine;
+      const value = Uint8Array.from(atob(door.certificate), (c) => c.charCodeAt(0));
+      const mineNow = (transport = new WebTransport(`https://127.0.0.1:${door.port}/${door.ticket}`, { serverCertificateHashes: [{ algorithm: 'sha-256', value }], congestionControl: 'low-latency' }));
+      mineNow.closed.catch(() => {}).then(() => port === mine && mine.postMessage({ type: 'host:realtime_state', state: 'reconnecting', congested: false }));
+      await mineNow.ready;
+      const { value: stream } = await mineNow.incomingBidirectionalStreams.getReader().read();
+      const fast = (mineNow.datagrams.writable ?? mineNow.datagrams.createWritable()).getWriter();
+      const reliable = stream.writable.getWriter();
+      mine.onmessage = ({ data: { type, channel, data } }) => {
+        if (type === 'game:realtime_close') return mineNow.close();
+        if (type !== 'game:realtime_send') return;
+        const payload = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+        if (channel === 'fast') {
+          count.up++;
+          count.upBytes += payload.byteLength;
+          fast.write(framed(payload, false)).catch(() => {});
+        } else {
+          count.reliable++;
+          reliable.write(framed(payload, true)).catch(() => {});
+        }
+      };
+      void (async () => {
+        const reader = mineNow.datagrams.readable.getReader();
+        for (let next = await reader.read(); !next.done; next = await reader.read()) {
+          count.down++;
+          count.downBytes += next.value.length - 2;
+          count.largest = Math.max(count.largest, next.value.length - 2);
+          deliver('fast', next.value);
+        }
+      })().catch(() => {});
+      void (async () => {
+        const reader = stream.readable.getReader();
+        let kept = new Uint8Array(0);
+        for (let next = await reader.read(); !next.done; next = await reader.read()) {
+          const all = new Uint8Array(kept.length + next.value.length);
+          all.set(kept);
+          all.set(next.value, kept.length);
+          kept = all;
+          while (kept.length >= 4) {
+            const end = 4 + new DataView(kept.buffer, kept.byteOffset).getUint32(0, true);
+            if (kept.length < end) break;
+            deliver('reliable', kept.slice(4, end));
+            kept = kept.slice(end);
+          }
+        }
+      })().catch(() => {});
+      postMessage({ ready: true });
+      mine.postMessage({ type: 'host:realtime_state', state: 'open', congested: false });
+    }
+    onmessage = ({ data }) => {
+      if (data.drop) transport?.close();
+      else open(data).catch((error) => postMessage({ failed: String(error) }));
+    };
+  }
+  const source = URL.createObjectURL(new Blob([`(${wire})()`], { type: 'text/javascript' }));
+
+  const tell = (to, type, fields = {}, transfer = []) => to.frame.contentWindow?.postMessage({ type: `host:${type}`, ...fields }, '*', transfer);
+  const ask = async (address, body) => {
+    const answer = await fetch(address, { method: 'POST', body: JSON.stringify(body) });
+    return { ok: answer.ok, data: await answer.json() };
+  };
 
   const answers = {
     ready(me) {
       tell(me, 'init', {
-        gameId: 'juns', version: '0', roomId: 'sala', channelId: 'c', spaceId: 's', user: { id: me.id, displayName: me.name },
+        gameId: 'juns', version: '0', roomId: 'sala', channelId: 'c', spaceId: 's', user: { id: String(100 + me.index), displayName: me.name },
         locale: q.get('locale') ?? 'pt', reducedMotion: false, audio: { deafened: false, sfxVolume: 0 }, focused: me.seen, visible: me.seen, capabilities: {},
-        features: { realtime: 1, visibility: 1, keyEvents: 1, presentation: 1, registeredSfx: 1, ...(old ? {} : { focusReason: 1, realtimeStats: 1 }) },
+        features: { realtime: 1, visibility: 1, keyEvents: 1, presentation: 1, registeredSfx: 1, focusReason: 1, realtimeStats: 1, ...(old ? {} : { realtimePort: 1, realtimeSimulation: 1 }) },
       });
     },
-    api_request(me, { requestId, endpoint }) {
-      const data = endpoint === 'ranking' ? { entries: [], me: { totalXp: 0, user: { id: me.id } } } : { hostId: 'p0' };
-      tell(me, 'api_response', { requestId, ok: true, data });
+    async api_request(me, { requestId, endpoint, body }) {
+      if (endpoint === 'ranking') return tell(me, 'api_response', { requestId, ok: true, data: { entries: [], me: { totalXp: 0, user: { id: 'x' } } } });
+      const { ok, data } = await ask('/api', { person: me.index, endpoint, body });
+      tell(me, 'api_response', ok ? { requestId, ok, data } : { requestId, ok, status: 404, code: data.code });
     },
     storage_get: (me, { requestId, key }) => tell(me, 'storage_response', { requestId, value: q.get(key) }),
     audio_register_sfx: (me, { id }) => tell(me, 'audio_sfx_registered', { id, ok: true }),
     set_presentation: (me) => tell(me, 'presentation_changed', { immersive: q.has('immersive'), orientation: 'any', keepAwake: true }),
-    realtime_open(me, { requestId }) {
-      me.open = true;
-      tell(me, 'realtime_opened', { requestId, ok: true, selfId: me.id, maxFastBytes: 1200, maxReliableBytes: 14336 });
-      tell(me, 'realtime_state', stateOf());
-      for (const p of frames) if (p.open) tell(p, 'realtime_peers', { peers: peersOf(p) });
+    async realtime_open(me, { requestId, port }) {
+      if (me.cut || !port) return tell(me, 'realtime_opened', { requestId, ok: false, code: 'closed' });
+      const { port1, port2 } = new MessageChannel();
+      me.worker.onmessage = ({ data }) => {
+        if (data.stats) for (const [key, n] of Object.entries(data.stats)) stats[me.index][key] = key === 'largest' ? Math.max(stats[me.index][key], n) : stats[me.index][key] + n;
+        if (data.failed) tell(me, 'realtime_opened', { requestId, ok: false, code: 'closed' });
+        if (data.ready) tell(me, 'realtime_opened', { requestId, ok: true, selfId: String(100 + me.index), maxFastBytes: 1100, maxReliableBytes: 16384 }, [port2]);
+      };
+      const { data: door } = await ask('/door', { person: me.index });
+      me.worker.postMessage({ door, port: port1 }, [port1]);
     },
-    realtime_send(me, { to, channel, data }) {
-      stats[channel]++;
-      if (channel === 'fast') {
-        const size = data.byteLength ?? data.length;
-        stats.fastBytes += size;
-        stats.biggest = Math.max(stats.biggest, size);
-      }
-      for (const id of to) {
-        const peer = frames.find((p) => p.id === id);
-        if (!peer?.open) continue;
-        const deliver = () => tell(peer, 'realtime_message', { from: me.id, channel, data });
-        if (channel === 'fast') {
-          if (Math.random() < loss) continue;
-          const ms = wait();
-          if (ms > 0) setTimeout(deliver, ms);
-          else deliver();
-        } else {
-          // Garantido e em ordem.
-          const key = me.id + id;
-          const ready = new Promise((resolve) => setTimeout(resolve, wait()));
-          last.set(key, Promise.all([last.get(key), ready]).then(deliver));
-        }
-      }
-    },
+    leave_room: (me) => (me.left = true),
   };
-  const last = new Map();
   addEventListener('message', (e) => {
     const me = frames.find((p) => p.frame.contentWindow === e.source);
     if (me && typeof e.data?.type === 'string') answers[e.data.type.slice(5)]?.(me, e.data);
@@ -83,18 +150,24 @@
     frame.allow = 'fullscreen; gamepad; autoplay';
     if (i !== seen) frame.className = 'away';
     frame.src = `http://p${i}.localhost:${location.port}/${q.get('build')}/index.html?r=sala`;
-    frames.push({ id: `p${i}`, name: ['Ana', 'Bia', 'Caio', 'Duda', 'Edu', 'Fabi'][i], frame, open: false, seen: i === seen });
+    frames.push({ index: i, name: q.get('name') ?? NAMES[i], frame, worker: new Worker(source), seen: i === seen });
     document.body.append(frame);
   }
   Object.assign(window, {
     stats,
+    frames,
     /** Minimiza ou mostra o jogo, como o Veyvox faz. */
     show(i, visible) {
       frames[i].frame.className = visible ? '' : 'away';
       tell(frames[i], 'visibility_changed', { visible, reason: visible ? 'shown' : 'minimized' });
-      tell(frames[i], 'focus_changed', visible ? { focused: true } : { focused: false, ...(old ? {} : { reason: 'hidden' }) });
+      tell(frames[i], 'focus_changed', visible ? { focused: true } : { focused: false, reason: 'hidden' });
     },
     focusChanged: (i, message) => tell(frames[i], 'focus_changed', message),
-    tellState: (i, message) => tell(frames[i], 'realtime_state', { ...stateOf(), ...message }),
+    /** Derruba a conexão de alguém. Com `cut`, ela não volta até `cut` ser desfeito. */
+    drop(i, cut = false) {
+      frames[i].cut = cut;
+      frames[i].worker.postMessage({ drop: true });
+    },
+    mend: (i) => (frames[i].cut = false),
   });
 </script>

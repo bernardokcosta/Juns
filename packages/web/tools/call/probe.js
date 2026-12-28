@@ -1,12 +1,9 @@
 // Roda dentro de cada jogo, antes dele. Conta o que a pessoa vê e joga no lugar dela.
 (() => {
   const own = Number(/p(\d)\./.exec(location.hostname)?.[1] ?? 0);
-  // O mesmo sorteio em toda execução, para as versões jogarem a mesma partida.
-  let seed = 11 + own;
-  const real = crypto.getRandomValues.bind(crypto);
-  crypto.getRandomValues = (list) => (list instanceof Uint32Array ? (list.fill((seed = (seed * 48271) % 2147483647)), list) : real(list));
 
-  const m = (window.measure = { on: false, frames: [], cpu: [], render: [], gpu: [], long: [], fixes: [], ownFixes: [], ahead: [], jumps: 0, drawn: 0, programs: [], heap: [], aim: [] });
+  const lists = () => ({ frames: [], cpu: [], render: [], gpu: [], long: [], corrections: [], behind: [], ahead: [], jumps: 0, drawn: 0, blind: 0, starved: 0, snapshots: 0, programs: [], heap: [], flips: [], paths: {} });
+  const m = (window.measure = { on: false, ...lists() });
   /** Programas da placa que já existiam: só os que nascem durante a contagem são tardios. */
   const known = new Set();
   new PerformanceObserver((l) => m.on && l.getEntries().forEach((e) => m.long.push(e.duration))).observe({ type: 'longtask' });
@@ -44,7 +41,8 @@
   };
   m.start = () => {
     last = 0;
-    Object.assign(m, { frames: [], cpu: [], render: [], gpu: [], long: [], fixes: [], ownFixes: [], ahead: [], jumps: 0, drawn: 0, programs: [], heap: [], aim: [], began: performance.now(), on: true });
+    Object.assign(m, lists(), { began: performance.now(), on: true });
+    window.game.session.stats?.();
     // Os que já existem não são tardios, mesmo que a cena ainda não tenha sido desenhada.
     for (const p of window.game.view.renderer.info.programs) known.add(p);
   };
@@ -121,47 +119,41 @@
     return `${program.type}@${Math.round(performance.now() - m.began)}: ${[...found].join(' | ') || 'fora da cena'}`;
   }
 
+  /** Um relógio que vale em todas as páginas desta máquina. */
+  const clock = () => performance.timeOrigin + performance.now();
+
   /** Onde cada pessoa apareceu neste quadro: salto é o que nenhuma corrida explica. */
   let before = null;
-  let beforeAt = 0;
   function seen({ session: s }) {
-    const now = performance.now();
-    const places = s.state.players.map((p, i) => {
+    const now = clock();
+    const { state } = s;
+    // Versões até a 0.1.6 guardavam o passo anterior e a correção; hoje o estado já é o que se vê.
+    const places = state.players.map((p, i) => {
+      if (!s.previous) return [p.x, p.z];
       const a = s.previous[i];
       const c = s.correction?.[i] ?? { x: 0, z: 0 };
       return [a.x + (p.x - a.x) * s.alpha + c.x, a.z + (p.z - a.z) * s.alpha + c.z];
     });
-    const dt = (now - beforeAt) / 1000;
-    // Rodada nova: todos voltam ao lugar.
-    if (before?.s === s && s.state.tick >= before.tick && s.state.phase !== 'over')
+    const dt = before ? (now - before.now) / 1000 : 1;
+    const scene = `${state.phase}${state.turn ?? 0}`;
+    // Fase ou rodada nova: as pessoas podem mudar de lugar.
+    if (before?.s === s && before.scene === scene) {
       places.forEach(([x, z], i) => {
         const d = Math.hypot(x - before.places[i][0], z - before.places[i][1]);
-        // Acima de 8 m é a troca de lugares entre uma vez e outra.
-        if (s.state.players[i].alive && d > 0.12 + 9 * dt && d < 8) m.jumps++;
+        if (state.players[i].alive && d > 0.12 + 9 * dt) m.jumps++;
       });
-    before = { s, places, tick: s.state.tick };
-    beforeAt = now;
+    }
+    s.roster.forEach(({ name }, i) => (m.paths[name] ??= []).push([now, places[i][0], state.players[i].alive]));
+    before = { s, places, scene, now };
   }
 
-  function follow(session) {
-    if (session.watched || !session.receiveSnapshot) return;
-    session.watched = true;
-    // Versões antigas voltavam ao estado do anfitrião ao receber; as novas, no quadro seguinte.
-    const moment = session.adopt ? 'adopt' : 'receiveSnapshot';
-    const receive = session[moment].bind(session);
-    const you = session.roster.findIndex((c) => c.you);
-    session[moment] = (packet) => {
-      const was = session.shift.map((p) => ({ ...p }));
-      const shift = session.shift;
-      receive(packet);
-      if (!m.on || session.shift === shift) return;
-      session.shift.forEach((p, i) => {
-        const d = Math.hypot(p.x - was[i].x, p.z - was[i].z);
-        (i === you ? m.ownFixes : m.fixes).push(d);
-      });
-      m.ahead.push((session.pending.length * 1000) / 60);
-    };
-  }
+  /** A conta que o próprio jogo faz da rede dele. */
+  setInterval(() => {
+    const stats = m.on && window.game?.session.stats?.();
+    if (!stats) return;
+    for (const key of ['corrections', 'behind', 'ahead']) m[key].push(...stats[key]);
+    for (const key of ['blind', 'starved', 'snapshots']) m[key] += stats[key];
+  }, 500);
 
   // Mãos: correm em zigue-zague, miram e apertam, sempre do mesmo jeito.
   let step = 0;
@@ -173,12 +165,16 @@
       watch(game);
     }
     const s = game.session;
-    follow(s);
     if (m.idle || game.view.menu || s.hold > 0 || s.settled) return;
     step++;
     const { input } = game;
     const a = own * 1.7 + Math.floor(step / 14) * 1.9;
-    if (s.minigame === 'linha') {
+    if (m.pacing) {
+      // Vai e volta de lado, anotando a hora de cada virada.
+      const x = Math.floor(step / 12) % 2 ? 1 : -1;
+      if (input.stick.x !== x) m.flips.push([clock(), x]);
+      Object.assign(input.stick, { x, z: 0 });
+    } else if (s.minigame === 'linha') {
       if (input.aiming) input.drag(Math.sin(step / 9) * 14, Math.cos(step / 13) * 3, 50);
       input.stick.x = Math.sin(a) * 0.8;
       input.stick.z = step % 60 < 25 ? 0 : -0.6;

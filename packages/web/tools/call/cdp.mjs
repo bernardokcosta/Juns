@@ -11,17 +11,32 @@ const PLACES = ['C:/Program Files/Google/Chrome/Application/chrome.exe', '/Appli
 
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff', json: 'application/json' };
 
-/** Entrega cada pacote em `/<nome>/`, com a mesma política de segurança do Veyvox. */
-export function serve(builds, port) {
+async function answer(request, response, run) {
+  let text = '';
+  for await (const part of request) text += part;
+  const reply = (status, data) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data ?? null));
+  try {
+    reply(200, await run(JSON.parse(text)));
+  } catch (error) {
+    reply(400, { code: error.message });
+  }
+}
+
+/**
+ * Entrega cada pacote em `/<nome>/`, com a mesma política de segurança do Veyvox. `routes` responde aos pedidos da
+ * chamada de mentira.
+ */
+export function serve(builds, port, routes = {}) {
   const server = http.createServer((request, response) => {
     const { pathname } = new URL(request.url, 'http://x');
+    if (routes[pathname]) return void answer(request, response, routes[pathname]);
     const [, build, ...rest] = pathname.split('/');
     const file = builds[build] ? path.join(builds[build], ...rest) : path.join(import.meta.dirname, 'veyvox.html');
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return response.writeHead(404).end();
     const headers = { 'Content-Type': TYPES[path.extname(file).slice(1)] ?? 'application/octet-stream', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' };
     if (builds[build]) {
       const self = `http://${request.headers.host}`;
-      headers['Content-Security-Policy'] = `default-src 'none'; script-src ${self}; style-src ${self} 'unsafe-inline'; img-src ${self} data: blob:; font-src ${self} data:; media-src ${self}; connect-src 'none'; worker-src blob:`;
+      headers['Content-Security-Policy'] = `default-src 'none'; script-src ${self} 'wasm-unsafe-eval'; style-src ${self} 'unsafe-inline'; img-src ${self} data: blob:; font-src ${self} data:; media-src ${self}; connect-src 'none'; worker-src blob:`;
     }
     response.writeHead(200, headers).end(fs.readFileSync(file));
   });
@@ -119,7 +134,7 @@ export async function openCall(browser, url, inject, prepare = async () => {}) {
         if (games.has(i) && (await run(games.get(i), expression).catch(() => false))) return;
         await sleep(200);
       }
-      throw new Error(`esperou demais: ${expression} ${errors.join('\n')} ${await run(games.get(i), `JSON.stringify({ menu: game.view.menu, id: game.session.minigame, hold: game.session.hold, tick: game.session.state.tick, phase: game.room?.info?.phase, status: game.room?.status, last: performance.now() - game.last })`).catch(String)}`);
+      throw new Error(`esperou demais: ${expression} ${errors.join('\n')} ${await run(games.get(i), `JSON.stringify({ menu: game.view.menu, id: game.session.minigame, hold: game.session.hold, t: game.session.state.t, phase: game.room?.info?.phase, status: game.room?.status, last: performance.now() - game.last })`).catch(String)}`);
     },
     async close() {
       stop();
