@@ -234,9 +234,7 @@ impl Linha {
         f.flag("done", &mut self.done);
         f.since("t", &mut self.t);
         f.since("age", &mut self.age);
-        let mut duration = self.duration as i32;
-        f.int("duration", &mut duration, 0, 120 * crate::HZ as i32);
-        self.duration = duration as u32;
+        f.span("duration", &mut self.duration, 120);
         for (name, player) in NAMES.iter().zip(&mut self.order) {
             let mut n = *player as i32;
             f.int(name, &mut n, 0, players as i32 - 1);

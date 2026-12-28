@@ -13,6 +13,9 @@ it('uma partida local mostra um estado com nomes em cada minijogo', () => {
     expect(state.players).toHaveLength(4);
     expect(state.players[0]!.alive).toBe(true);
     expect(state.phase).toBe(id === 'eletroima' ? 'intro' : 'ready');
+    // Em segundos, e não em passos.
+    expect(state.duration).toBeGreaterThan(1);
+    expect(state.duration).toBeLessThan(10);
     expect(Object.values(state).every((v) => v !== undefined)).toBe(true);
   }
 });

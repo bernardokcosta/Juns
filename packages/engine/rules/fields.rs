@@ -20,6 +20,8 @@ pub trait Fields {
     fn since(&mut self, name: &'static str, ticks: &mut u32);
     /// Passos que faltam para algo: cai um por passo até zero.
     fn left(&mut self, name: &'static str, ticks: &mut u32);
+    /// Quantos passos algo dura, no máximo `longest` segundos.
+    fn span(&mut self, name: &'static str, ticks: &mut u32, longest: u32);
     /// Este percurso escreve no estado em vez de só ler?
     fn writes(&self) -> bool {
         false
@@ -38,6 +40,7 @@ impl Fields for Snap {
     fn flag(&mut self, _: &'static str, _: &mut bool) {}
     fn since(&mut self, _: &'static str, _: &mut u32) {}
     fn left(&mut self, _: &'static str, _: &mut u32) {}
+    fn span(&mut self, _: &'static str, _: &mut u32, _: u32) {}
 }
 
 /// Vira o estado em números inteiros. Os relógios viram o passo em que começaram ou em que acabam: enquanto correm, o
@@ -62,6 +65,9 @@ impl Fields for Pack<'_> {
     }
     fn left(&mut self, _: &'static str, ticks: &mut u32) {
         self.out.push(if *ticks == 0 { 0 } else { self.tick.wrapping_add(*ticks) as i32 });
+    }
+    fn span(&mut self, _: &'static str, ticks: &mut u32, _: u32) {
+        self.out.push(*ticks as i32);
     }
 }
 
@@ -117,6 +123,11 @@ impl Fields for Unpack<'_> {
         let n = self.next() as u32;
         *ticks = if n == 0 { 0 } else { self.clock(n.wrapping_sub(self.tick)) };
     }
+    fn span(&mut self, _: &'static str, ticks: &mut u32, longest: u32) {
+        let n = self.next() as u32;
+        self.bad |= n > longest * crate::HZ;
+        *ticks = n.min(longest * crate::HZ);
+    }
     fn writes(&self) -> bool {
         true
     }
@@ -143,6 +154,9 @@ impl Fields for Show<'_> {
     fn left(&mut self, _: &'static str, ticks: &mut u32) {
         self.out.push(seconds(*ticks));
     }
+    fn span(&mut self, _: &'static str, ticks: &mut u32, _: u32) {
+        self.out.push(seconds(*ticks));
+    }
 }
 
 /// Os nomes dos campos, na ordem de `Show`. Os que são verdadeiro ou falso levam `?` no fim.
@@ -163,6 +177,9 @@ impl Fields for Names {
         self.0.push(name.into());
     }
     fn left(&mut self, name: &'static str, _: &mut u32) {
+        self.0.push(name.into());
+    }
+    fn span(&mut self, name: &'static str, _: &mut u32, _: u32) {
         self.0.push(name.into());
     }
 }

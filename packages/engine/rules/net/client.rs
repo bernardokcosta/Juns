@@ -21,6 +21,12 @@ const FRAMES: usize = 128;
 const INPUTS: usize = 256;
 /// Quanto a pessoa começa à frente do servidor, antes de haver uma medida da rede.
 const FIRST_LEAD: f64 = 10.0;
+/// O mais longe do servidor que ela pode andar: além disto, as entradas não caberiam lá.
+const MOST_LEAD: f64 = 96.0;
+/// Uma página parada por mais que isto, em passos, travou: o que esperou por ela não diz nada sobre a rede.
+const STUCK: f64 = 8.0;
+/// Quanto dura, em passos, a leitura do que se juntou na fila enquanto ela estava travada.
+const CATCHING_UP: f64 = 2.0;
 /// Quantas entradas podem chegar depois da hora, de cada cem. Uma perdida quase nunca muda nada: o servidor repete a
 /// anterior. Cobrir todas custaria atraso em todas.
 const LATE_INPUTS: f64 = 0.98;
@@ -145,6 +151,9 @@ pub struct Client {
     delay: f64,
     arrivals: Spread,
     drawn: f64,
+    /// Última hora em que a página deu sinal de vida, e até quando ela só lê o que se juntou enquanto travou.
+    beat: Option<f64>,
+    busy_until: f64,
     /// Os outros como estavam na última imagem.
     bodies: [Body; MAX_PLAYERS],
     view_tick: f64,
@@ -181,6 +190,8 @@ impl Client {
             delay: 0.0,
             arrivals: Spread::new(),
             drawn: 0.0,
+            beat: None,
+            busy_until: 0.0,
             bodies: world.game.bodies(),
             view_tick: 0.0,
             views: [world.clone(), world.clone()],
@@ -209,8 +220,16 @@ impl Client {
         (tick > 0 && frame.tick == tick).then_some(frame)
     }
 
+    fn live(&mut self, now: f64) {
+        if self.beat.is_none_or(|beat| now - beat > STUCK) {
+            self.busy_until = now + CATCHING_UP;
+        }
+        self.beat = Some(self.beat.map_or(now, |beat| beat.max(now)));
+    }
+
     /// Um retrato chegou às `now`. Devolve falso se não servir para nada.
     pub fn receive(&mut self, bytes: &[u8], now: f64) -> bool {
+        self.live(now);
         self.read(bytes, now).is_some()
     }
 
@@ -242,22 +261,38 @@ impl Client {
         if tick <= self.newest {
             return Some(());
         }
-        // O servidor já tinha a entrada `tick + margin` neste passo: ela levou no máximo isto para chegar.
-        if let Some(sent) = self.sent_at(tick.saturating_add_signed(header.margin)) {
-            self.trips.add(f64::from(tick) - sent, LATE_INPUTS);
+        if let Some(trip) = self.trip(tick, tick.saturating_add_signed(header.margin), now) {
+            self.trips.add(trip, LATE_INPUTS);
         }
-        if self.newest == 0 {
-            self.arrivals.add(now - f64::from(tick), READY_FRAMES);
-            self.delay = self.arrivals.high;
-            self.phase = now - f64::from(tick) - FIRST_LEAD;
+        let is_first = self.newest == 0;
+        let is_busy = now < self.busy_until;
+        if is_first {
             self.drawn = now;
-        } else {
-            for t in (self.newest + 1).max(tick.saturating_sub(32))..=tick {
+        }
+        if !is_busy {
+            let from = if is_first { tick } else { (self.newest + 1).max(tick.saturating_sub(32)) };
+            for t in from..=tick {
                 self.arrivals.add(now - f64::from(t), READY_FRAMES);
             }
+        } else if self.arrivals.is_empty() {
+            self.delay = now - f64::from(tick);
+        }
+        // Um passo que o servidor já deu não pode mais ser o próximo daqui, e um longe demais nunca seria dado.
+        let lead = now - self.phase - f64::from(tick);
+        if is_first || lead < 0.0 || (lead > MOST_LEAD && !is_busy) {
+            self.phase = now - f64::from(tick) - FIRST_LEAD;
         }
         self.newest = tick;
         Some(())
+    }
+
+    /// Quanto uma entrada leva para chegar, contado entre os dois relógios. O servidor já tinha `known` no passo
+    /// `tick`, e a seguinte ainda não.
+    fn trip(&self, tick: u32, known: u32, now: f64) -> Option<f64> {
+        let sent = self.sent_at(known)?;
+        // Se a página travou entre as duas, a culpa não é da rede.
+        let next = self.sent_at(known + 1).unwrap_or(now);
+        (next - sent <= STUCK).then(|| f64::from(tick) - sent)
     }
 
     fn sent_at(&self, tick: u32) -> Option<f64> {
@@ -267,6 +302,7 @@ impl Client {
 
     /// Está na hora de mais um passo? Depois de uma pausa longa, a pessoa volta direto para o presente.
     pub fn is_due(&mut self, now: f64) -> bool {
+        self.live(now);
         let next = now - self.phase;
         // Sem notícia do servidor não há presente para onde ir.
         if self.newest == 0 || next - f64::from(self.newest) > 2.0 * MAX_INPUTS as f64 {

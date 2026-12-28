@@ -149,10 +149,10 @@ impl Ima {
         f.since("t", &mut self.t);
         // Na perseguição a duração é segredo: quem a visse saberia a hora em que o ímã liga.
         let is_secret = self.phase == Phase::Chase;
-        let mut shown = if is_secret { 0 } else { self.duration as i32 };
-        f.int("duration", &mut shown, 0, 60 * crate::HZ as i32);
+        let mut shown = if is_secret { 0 } else { self.duration };
+        f.span("duration", &mut shown, 60);
         if f.writes() {
-            self.duration = if is_secret { u32::MAX } else { shown as u32 };
+            self.duration = if is_secret { u32::MAX } else { shown };
         }
         f.int("cycle", &mut self.cycle, 0, 10_000);
         someone(f, "holder", &mut self.holder, players);

@@ -71,8 +71,9 @@ struct Person {
     next_frame: f64,
     brain: Brain,
     events: Vec<Event>,
-    /// Pausado: a aba parou de rodar.
+    /// Pausado: a página não roda, e o que chega espera na fila.
     is_frozen: bool,
+    was_frozen: bool,
 }
 
 #[derive(Default)]
@@ -139,6 +140,7 @@ impl Lab {
                     ),
                     events: Vec::new(),
                     is_frozen: false,
+                    was_frozen: false,
                 }
             })
             .collect();
@@ -154,10 +156,13 @@ impl Lab {
                 let at = p.next_frame;
                 p.next_frame += p.frame;
                 if p.is_frozen {
+                    p.was_frozen = true;
                     continue;
                 }
+                let has_woken = std::mem::take(&mut p.was_frozen);
                 while let Some((when, bytes)) = p.down.pull(at) {
-                    p.client.receive(&bytes, when + p.clock);
+                    // A página não sabe quanto um pacote esperou por ela.
+                    p.client.receive(&bytes, if has_woken { at } else { when } + p.clock);
                 }
                 let mut packet = Writer::default();
                 while p.client.is_due(at + p.clock) {
@@ -389,6 +394,25 @@ fn a_aba_que_parou_volta_direto_para_o_presente() {
     let you = &lab.people[0];
     assert!(you.client.world().tick.abs_diff(truth) < 16, "{} {truth}", you.client.world().tick);
     assert!(crate::space::distance(you.drawn.game.at(0), lab.truth().game.at(0)) < 2.0);
+}
+
+#[test]
+fn uma_pagina_que_travou_nao_acha_que_a_rede_ficou_lenta() {
+    for (name, stop, length) in [("ao montar a cena", 0.0, 0.5), ("no meio", 8.0, 0.35), ("por muito tempo", 8.0, 1.5)]
+    {
+        let mut lab = Lab::new(Id::Linha, 2, 4, CLEAN, 144.0);
+        lab.run(ticks(stop));
+        lab.people[0].is_frozen = true;
+        lab.run(ticks(length));
+        lab.people[0].is_frozen = false;
+        lab.run(ticks(0.5));
+        lab.people[0].client.stats = Some(super::client::Stats::default());
+        lab.run(ticks(1.0));
+        let stats = lab.people[0].client.stats.as_ref().unwrap();
+        let (behind, ahead) = (high(&stats.behind, 0.5), high(&stats.ahead, 0.5));
+        assert!((1.0..5.0).contains(&ahead) && behind < 1.5, "{name}: {ahead} à frente, outros {behind} atrás");
+        assert!(stats.starved * 20 < stats.snapshots, "{name}: {} sem entrada", stats.starved);
+    }
 }
 
 #[test]

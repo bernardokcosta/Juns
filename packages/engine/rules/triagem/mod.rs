@@ -212,9 +212,7 @@ impl Triagem {
         self.phase = Phase::ALL[phase as usize];
         f.flag("done", &mut self.done);
         f.since("t", &mut self.t);
-        let mut duration = self.duration as i32;
-        f.int("duration", &mut duration, 0, 200 * crate::HZ as i32);
-        self.duration = duration as u32;
+        f.span("duration", &mut self.duration, 200);
         let mut seed = self.seed as i32;
         f.int("rng", &mut seed, i32::MIN, i32::MAX);
         self.seed = seed as u32;
