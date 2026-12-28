@@ -1,11 +1,6 @@
-/** Contrato comum a todos os minijogos. */
+export type MinigameId = 'eletroima' | 'linha' | 'triagem';
 
-export const SIM_HZ = 60;
-export const SIM_DT = 1 / SIM_HZ;
-export const MIN_PLAYERS = 2;
-export const MAX_PLAYERS = 6;
-
-/** O que um jogador (gente ou bot) está fazendo neste instante. */
+/** O que uma pessoa está fazendo neste instante. */
 export interface PlayerInput {
   /** Direção de movimento no plano do chão, módulo até 1. */
   moveX: number;
@@ -20,57 +15,186 @@ export interface PlayerInput {
   push: boolean;
 }
 
-export const IDLE_INPUT: Readonly<PlayerInput> = {
-  moveX: 0,
-  moveZ: 0,
-  aim: null,
-  tilt: 0,
-  action: false,
-  push: false,
-};
+export const IDLE_INPUT: Readonly<PlayerInput> = { moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false, push: false };
 
-export type InputMap = Readonly<Record<string, PlayerInput | undefined>>;
+/** Um bloco no chão: centro e metade de cada lado. */
+export interface Block {
+  x: number;
+  z: number;
+  halfX: number;
+  halfZ: number;
+}
 
-/** Todo estado de minijogo é JSON puro. */
-export interface MinigameState {
-  tick: number;
-  phase: string;
-  /** true quando a rodada acabou e a animação final já passou. */
+export interface Cover extends Block {
+  height: number;
+  kind: 'wall' | 'car' | 'container' | 'crates' | 'pipe';
+}
+
+/** O que toda pessoa tem, em qualquer minijogo. Tempos em segundos. */
+interface Body {
+  x: number;
+  z: number;
+  face: number;
+  alive: boolean;
+  /** Tempo até poder usar o botão principal de novo. */
+  coolIn: number;
+  prevAction: boolean;
+}
+
+interface Runner extends Body {
+  /** Velocidade de corrida (já suavizada) e a de trombadas, que some sozinha. */
+  walkX: number;
+  walkZ: number;
+  knockX: number;
+  knockZ: number;
+  stun: number;
+}
+
+export interface ImaPlayer extends Runner {
+  /** Tempo de bote que ainda falta. */
+  lunge: number;
+  tired: number;
+  /** Acabou de passar o peso: ainda não pode receber de volta. */
+  safeIn: number;
+  /** 0 enquanto vivo. */
+  place: number;
+}
+
+export interface LinhaPlayer extends Runner {
+  /** Já levou o primeiro tiro. */
+  hurt: boolean;
+  prevPush: boolean;
+  /** 0 em pé, 1 abaixado. */
+  low: number;
+  /** Tempo de mergulho e de chão que ainda falta. */
+  dive: number;
+  down: number;
+  pushIn: number;
+  points: number;
+}
+
+export interface TriagemPlayer extends Body {
+  errors: number;
+  /** Próxima peça a chegar ao alçapão. */
+  next: number;
+  /** Um bit por peça recente que caiu, da mais nova para a mais antiga. */
+  burnt: number;
+  hits: number;
+  wait: number;
+}
+
+interface State<Phase extends string, Player> {
+  phase: Phase;
+  /** Verdadeiro quando a rodada acabou e a animação final já passou. */
   done: boolean;
+  /** Segundos dentro da fase e duração dela. */
+  t: number;
+  duration: number;
+  winner: number;
+  players: Player[];
 }
 
-export interface MinigameEvent {
-  type: string;
+export interface EletroimaState extends State<'intro' | 'pick' | 'chase' | 'strike' | 'over', ImaPlayer> {
+  cycle: number;
+  /** Quem está preso ao peso, ou -1. Continua apontando para a vítima no `strike`. */
+  holder: number;
+  /** O próximo sorteado, durante o `pick`. */
+  picked: number;
+  /** Quanto a tensão já subiu, de 0 a 1. Serve para luz e som sem entregar a hora certa. */
+  dread: number;
 }
 
-export type MinigameId = 'eletroima' | 'linha' | 'triagem';
+export interface LinhaState extends State<'ready' | 'run' | 'end' | 'over', LinhaPlayer> {
+  /** Quem atira em cada vez, e a vez atual. */
+  order: number[];
+  turn: number;
+  yaw: number;
+  pitch: number;
+  /** Para onde o fuzil aponta de verdade, com o balanço da respiração. */
+  aimYaw: number;
+  aimPitch: number;
+  reload: number;
+  age: number;
+  arrived: number;
+}
 
-export interface Minigame<S extends MinigameState, E extends MinigameEvent, M> {
-  id: MinigameId;
-  /** Quantas rodadas equilibram a duração com a dos outros minijogos. */
-  rounds: number;
-  create(playerIds: readonly string[], seed: string | number): S;
-  /** Avança um passo fixo de SIM_DT e devolve o que aconteceu nele. */
-  step(state: S, inputs: InputMap): E[];
-  /**
-   * O passo de um convidado, à frente do anfitrião: anda e reage igual, mas não decide
-   * morte, pontos nem vitória. Muda o estado sem nunca deixá-lo inválido para `step`.
-   */
-  predict(state: S, inputs: InputMap): E[];
-  /** Acrescenta ao toque o que a pessoa via quando apertou, para um tremor da rede não mudar o que ela fez. */
-  claim?(state: S, player: number, input: PlayerInput): PlayerInput;
-  /** Eventos da própria pessoa que o convidado mostra na hora, sem esperar o anfitrião. */
-  isOwnNow(event: E, player: number): boolean;
-  /** Número que cresce a cada troca de fase. */
-  mark(state: S): number;
-  /** Lê um evento vindo da rede. Devolve null ou lança erro se não servir. */
-  readEvent(data: unknown, players: number): E | null;
-  /** Ids do 1º ao último lugar. Só faz sentido com `done`. */
-  placements(state: S): string[];
-  createBot(seed: string | number): M;
-  botInput(state: S, playerId: string, memory: M): PlayerInput;
-  /** Versão curta do estado para a rede: listas de números, com 3 casas. */
-  pack(state: S): unknown;
-  /** Refaz o estado. Lança erro se `data` não for um pacote válido. */
-  unpack(data: unknown, playerIds: readonly string[]): S;
+export interface TriagemState extends State<'ready' | 'run' | 'over', TriagemPlayer> {
+  /** Semente das peças. */
+  rng: number;
+  /** Quanto as esteiras já andaram: a sua, e a dos outros como eles aparecem. */
+  travel: number;
+  travelSeen: number;
+}
+
+export interface States {
+  eletroima: EletroimaState;
+  linha: LinhaState;
+  triagem: TriagemState;
+}
+export type AnyState = States[MinigameId];
+
+type Win = { type: 'win'; player: number };
+type Phased<S extends { phase: string }> = { type: 'phase'; phase: S['phase'] };
+
+export type EletroimaEvent =
+  | Phased<EletroimaState>
+  | Win
+  | { type: 'chosen' | 'lunge' | 'caught'; player: number }
+  | { type: 'pass' | 'shove'; player: number; target: number };
+
+export type LinhaEvent =
+  | Phased<LinhaState>
+  | Win
+  | { type: 'dive' | 'wound' | 'hit' | 'push' | 'boom' | 'arrive' | 'cleared'; player: number }
+  | { type: 'shot'; player: number; x: number; y: number; z: number }
+  | { type: 'shove'; player: number; target: number };
+
+export type TriagemEvent =
+  | Phased<TriagemState>
+  | Win
+  | { type: 'burn'; player: number; item: number; ok: boolean }
+  | { type: 'miss'; player: number; item: number }
+  | { type: 'pull' | 'doom'; player: number };
+
+export type AnyEvent = EletroimaEvent | LinhaEvent | TriagemEvent;
+
+/** O que quem monta a partida escolhe: quais minijogos entram e quantas rodadas cada um tem. */
+export interface MatchPlan {
+  pool: MinigameId[];
+  rounds: Record<MinigameId, number>;
+}
+
+export interface Standing {
+  xp: number;
+  /** Minijogos vencidos. */
+  wins: number;
+  /** Pontos no minijogo atual, somados rodada a rodada. */
+  points: number;
+  /** Colocação na última rodada e os pontos que ela deu, ou 0 antes da primeira. */
+  lastPlace: number;
+  lastPoints: number;
+  /** XP recebido no último minijogo terminado. */
+  gained: number;
+}
+
+export interface Spot {
+  game: number;
+  round: number;
+}
+
+/** A partida inteira, com as contas já feitas. Pessoas são números na ordem dos lugares. */
+export interface MatchView {
+  games: { id: MinigameId; rounds: number }[];
+  /** Rodadas já terminadas, somando todos os minijogos. */
+  finished: number;
+  players: Standing[];
+  /** A rodada que vai ser jogada, e a última que terminou. */
+  next: Spot;
+  last: Spot;
+  over: boolean;
+  /** A última rodada fechou um minijogo e pagou XP. */
+  closed: boolean;
+  /** As pessoas do primeiro ao último lugar, no minijogo e na partida. */
+  inGame: number[];
+  table: number[];
 }
