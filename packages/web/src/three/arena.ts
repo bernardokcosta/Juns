@@ -227,17 +227,6 @@ export abstract class Arena {
     this.stains.clear();
   }
 
-  /** Onde desenhar a pessoa agora, entre um passo e outro. */
-  protected placeOf(session: PlaySession, index: number): { x: number; z: number } {
-    const p = session.state.players[index]!;
-    const a = session.previous[index] ?? p;
-    const slide = session.correction?.[index];
-    return {
-      x: a.x + (p.x - a.x) * session.alpha + (slide?.x ?? 0),
-      z: a.z + (p.z - a.z) * session.alpha + (slide?.z ?? 0),
-    };
-  }
-
   protected updateEffects(dt: number): void {
     this.stains.update(dt);
     this.sparks.update(dt);

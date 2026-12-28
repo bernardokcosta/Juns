@@ -96,6 +96,7 @@
   "noRoom": "Aucun salon n'a ce code. Vérifie les lettres et réessaie.",
   "unsupported": "Ce navigateur ne permet pas les connexions directes entre joueurs. Essaie Chrome, Edge ou Firefox.",
   "offline": "Connexion impossible. Vérifie ta connexion ; les réseaux d'entreprise ou d'école peuvent la bloquer.",
+  "oldVeyvox": "Ce Veyvox est trop ancien pour JUNS : la partie est maintenant calculée par le serveur. Demande à la personne qui gère le serveur de mettre Veyvox à jour.",
   "player": "Joueur",
   "botNames": "Boucher,Crâne,Rouille,Rasoir,Clou,Enclume,Suie,Masse",
   "floor": "NE PAS|TOUCHER",

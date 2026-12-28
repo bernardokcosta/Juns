@@ -1,13 +1,6 @@
-import { drawOrder, MAX_GAME_ROUNDS, MINIGAME_IDS, MINIGAMES, type MatchGame, type MinigameId } from '@juns/engine';
+import { MAX_GAME_ROUNDS, MINIGAME_IDS, suggestedPlan, type MatchPlan } from '@juns/engine';
 
-/** O que quem monta a partida escolhe: quais minijogos entram e quantas rodadas cada um tem. */
-export interface MatchPlan {
-  pool: MinigameId[];
-  rounds: Record<MinigameId, number>;
-}
-
-const suggested = () => Object.fromEntries(MINIGAME_IDS.map((id) => [id, MINIGAMES[id].rounds])) as Record<MinigameId, number>;
-export const DEFAULT_PLAN: MatchPlan = { pool: [...MINIGAME_IDS], rounds: suggested() };
+export type { MatchPlan };
 
 /** Limpa um plano vindo da rede ou guardado no navegador. */
 export function readPlan(raw: unknown): MatchPlan | null {
@@ -16,7 +9,7 @@ export function readPlan(raw: unknown): MatchPlan | null {
   if (!Array.isArray(pool)) return null;
   const known = MINIGAME_IDS.filter((id) => pool.includes(id));
   if (known.length === 0) return null;
-  const clean = suggested();
+  const clean = suggestedPlan().rounds;
   if (typeof rounds === 'object' && rounds !== null) {
     for (const id of MINIGAME_IDS) {
       const n = (rounds as Record<string, unknown>)[id];
@@ -24,8 +17,4 @@ export function readPlan(raw: unknown): MatchPlan | null {
     }
   }
   return { pool: known, rounds: clean };
-}
-
-export function drawGames(plan: MatchPlan, seed: number): MatchGame[] {
-  return drawOrder(plan.pool, seed).map((id) => ({ id, rounds: plan.rounds[id] }));
 }

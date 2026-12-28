@@ -1,15 +1,8 @@
 /**
  * Conversa com a página do Veyvox, que é quem mostra o jogo dentro de um iframe sem rede própria.
- * Contrato: docs/systems/games-platform.md do Veyvox, versão 1.18.6. O que veio depois da 1.18.4 é opcional.
+ * Contrato: docs/systems/games-platform.md do Veyvox. O jogo abre em qualquer um desde a 1.18.4, mas só joga no que
+ * calcula partidas no servidor (`features.realtimeSimulation`).
  */
-
-export interface CallPeer {
-  userId: string;
-  displayName: string;
-  connected: boolean;
-  /** Os pacotes rápidos vão direto a esta pessoa, sem passar pelo servidor da chamada. Só no Veyvox que sabe ligar. */
-  direct?: boolean;
-}
 
 export type CallState = 'open' | 'reconnecting' | 'closed';
 
@@ -19,6 +12,8 @@ export interface HostInit {
   locale: string;
   audio: { deafened: boolean; sfxVolume: number };
   visible: boolean;
+  /** O que este Veyvox sabe fazer além do contrato antigo. */
+  features?: { realtimePort?: number; realtimeSimulation?: number };
 }
 
 /** Por que o jogo está sem foco. Com mais de um motivo, vem o primeiro desta ordem. */
@@ -33,9 +28,6 @@ interface Signals {
   presentation_changed: { immersive: boolean };
   audio_sfx_registered: { id: string; ok: boolean; code?: string };
   realtime_opened: { requestId: string; ok: boolean; code?: string };
-  realtime_peers: { peers: CallPeer[] };
-  realtime_message: { from: string; channel: 'fast' | 'reliable'; data: unknown };
-  realtime_state: { state: CallState; congested: boolean };
 }
 
 export interface RankingEntry {
@@ -62,7 +54,7 @@ export class ApiError extends Error {
 export const insideVeyvox = (): boolean => window.parent !== window && new URLSearchParams(location.search).has('r');
 
 export class Bridge {
-  private readonly listeners = new Map<string, Set<(message: never) => void>>();
+  private readonly listeners = new Map<string, Set<(message: never, ports: readonly MessagePort[]) => void>>();
   private readonly waiting = new Map<string, { resolve: (message: Record<string, unknown>) => void; timer: number }>();
   private requests = 0;
 
@@ -93,7 +85,7 @@ export class Bridge {
     window.parent.postMessage({ type: `game:${type}`, ...fields }, '*', transfer);
   }
 
-  on<K extends keyof Signals>(type: K, listener: (message: Signals[K]) => void): () => void {
+  on<K extends keyof Signals>(type: K, listener: (message: Signals[K], ports: readonly MessagePort[]) => void): () => void {
     let set = this.listeners.get(type);
     if (!set) this.listeners.set(type, (set = new Set()));
     set.add(listener as never);
@@ -112,7 +104,7 @@ export class Bridge {
       return;
     }
     if (message.type === 'host:audio_changed') this.init.audio = { deafened: message.deafened === true, sfxVolume: Number(message.sfxVolume) };
-    for (const listener of this.listeners.get(message.type.slice(5)) ?? []) listener(message as never);
+    for (const listener of this.listeners.get(message.type.slice(5)) ?? []) listener(message as never, e.ports);
   };
 
   private ask(type: string, fields: Record<string, unknown>, limit: number): Promise<Record<string, unknown>> {
@@ -133,8 +125,8 @@ export class Bridge {
     return answer.data;
   }
 
-  readRoom(query: Record<string, string>): Promise<unknown> {
-    return this.api({ endpoint: 'state', method: 'GET', query });
+  readRoom(): Promise<unknown> {
+    return this.api({ endpoint: 'state', method: 'GET' });
   }
   command(body: Record<string, unknown>): Promise<unknown> {
     return this.api({ endpoint: 'command', method: 'POST', body });

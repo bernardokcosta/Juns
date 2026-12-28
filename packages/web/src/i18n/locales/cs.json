@@ -96,6 +96,7 @@
   "noRoom": "Místnost s tímto kódem neexistuje. Zkontroluj písmena a zkus to znovu.",
   "unsupported": "Tento prohlížeč nepovoluje přímé spojení mezi hráči. Zkus Chrome, Edge nebo Firefox.",
   "offline": "Nepodařilo se připojit. Zkontroluj internet; firemní a školní sítě mohou spojení blokovat.",
+  "oldVeyvox": "Tento Veyvox je pro JUNS příliš starý: zápas teď počítá server. Požádej správce serveru, aby Veyvox aktualizoval.",
   "player": "Hráč",
   "botNames": "Řezník,Lebka,Rez,Břitva,Hřebík,Kovadlina,Saze,Palice",
   "floor": "NEDOTÝKAT|SE",

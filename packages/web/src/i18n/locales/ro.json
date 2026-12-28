@@ -96,6 +96,7 @@
   "noRoom": "Nu există nicio cameră cu acest cod. Verifică literele și încearcă din nou.",
   "unsupported": "Acest browser nu permite conexiuni directe între jucători. Încearcă Chrome, Edge sau Firefox.",
   "offline": "Conectarea nu a reușit. Verifică internetul; rețelele de firmă sau de școală pot bloca conexiunea.",
+  "oldVeyvox": "Acest Veyvox este prea vechi pentru JUNS: acum meciul este calculat de server. Roagă persoana care administrează serverul să actualizeze Veyvox.",
   "player": "Jucător",
   "botNames": "Măcelarul,Craniul,Rugina,Briciul,Cuiul,Nicovala,Funinginea,Barosul",
   "floor": "NU|ATINGE",

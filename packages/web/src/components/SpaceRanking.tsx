@@ -15,7 +15,7 @@ export function SpaceRanking({ game, onClose }: { game: Game; onClose: () => voi
   useEffect(() => {
     close.current?.focus();
     let gone = false;
-    call?.bridge.ranking(TOP).then(
+    call?.ranking(TOP).then(
       (list) => !gone && setEntries(list),
       () => !gone && setEntries('failed'),
     );
@@ -24,7 +24,7 @@ export function SpaceRanking({ game, onClose }: { game: Game; onClose: () => voi
     };
   }, [call]);
 
-  const me = call?.network.me.id;
+  const me = call?.init.user.id;
   const most = Array.isArray(entries) ? Math.max(1, ...entries.map((e) => e.xp)) : 1;
   return (
     <div className="veil" onKeyDown={(e) => e.code === 'Escape' && onClose()}>

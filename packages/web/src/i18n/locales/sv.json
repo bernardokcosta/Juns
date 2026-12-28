@@ -96,6 +96,7 @@
   "noRoom": "Det finns inget rum med den koden. Kontrollera bokstäverna och försök igen.",
   "unsupported": "Den här webbläsaren tillåter inte direkta anslutningar mellan spelare. Prova Chrome, Edge eller Firefox.",
   "offline": "Det gick inte att ansluta. Kontrollera ditt internet; företags- och skolnät kan blockera anslutningen.",
+  "oldVeyvox": "Den här Veyvox-versionen är för gammal för JUNS: nu är det servern som räknar ut matchen. Be den som sköter servern att uppdatera Veyvox.",
   "player": "Spelare",
   "botNames": "Slaktaren,Skallen,Rost,Rakkniven,Spiken,Städet,Sot,Släggan",
   "floor": "RÖR|INTE",

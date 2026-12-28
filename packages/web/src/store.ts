@@ -32,6 +32,8 @@ export interface HudPlayer {
 
 /** A sala como as telas a veem. */
 export interface RoomView extends RoomInfo {
+  /** Código para convidar, vazio na chamada. */
+  code: string;
   youId: string;
   host: boolean;
   reconnecting: boolean;
@@ -87,13 +89,13 @@ export interface HudState {
   room: RoomView | null;
   /** Dentro da chamada do Veyvox: a sala já existe, e não há menu. */
   call: boolean;
-  /** Quem assumiu a sala no lugar do anfitrião que saiu. */
+  /** Quem passou a mandar na sala no lugar do anfitrião que saiu. */
   heir: string | null;
   /** Abrindo ou entrando em uma sala. */
   joining: boolean;
   /** Aviso no menu: por que a sala não abriu ou acabou. */
   notice: TextKey | null;
-  /** Sem notícias do anfitrião no meio da rodada. */
+  /** Sem notícias da sala no meio da rodada. */
   unstable: boolean;
 }
 

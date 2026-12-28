@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { MinigameId } from '@juns/engine';
 import type { Game } from '../game/game';
 import { INFO } from '../game/minigames';
-import { REEL_SECONDS } from '../game/session';
+import { REEL_SECONDS } from '@juns/engine';
 import { useT } from '../i18n';
 import { useHud } from '../store';
 import { Controls } from './Controls';

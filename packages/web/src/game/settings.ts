@@ -1,8 +1,8 @@
-import { MINIGAME_IDS } from '@juns/engine';
+import { MINIGAME_IDS, suggestedPlan } from '@juns/engine';
 import { cleanName } from '../net/protocol';
 import { GRAPHICS, type Graphics } from '../three/quality';
 import { packLook, readLook, type Look } from './look';
-import { DEFAULT_PLAN, readPlan, type MatchPlan } from './plan';
+import { readPlan, type MatchPlan } from './plan';
 import { recall, remember } from './storage';
 
 /** Escolhas guardadas neste navegador. */
@@ -14,12 +14,12 @@ export function savedPlan(): MatchPlan {
   try {
     const saved = JSON.parse(recall('plan') ?? 'null') as MatchPlan | null;
     const plan = readPlan(saved);
-    if (!saved || !plan) return DEFAULT_PLAN;
+    if (!saved || !plan) return suggestedPlan();
     // Minijogo que ainda não existia quando a escolha foi guardada: entra marcado.
     const fresh = MINIGAME_IDS.filter((id) => !(id in saved.rounds));
     return plan.pool.length > 1 ? { ...plan, pool: MINIGAME_IDS.filter((id) => plan.pool.includes(id) || fresh.includes(id)) } : plan;
   } catch {
-    return DEFAULT_PLAN;
+    return suggestedPlan();
   }
 }
 export function savedName(fallback: string): string {

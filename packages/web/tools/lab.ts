@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { MinigameId } from '@juns/engine';
+import { suggestedPlan, type MinigameId } from '@juns/engine';
 import { PARTS, presetLook, type Look } from '../src/game/look';
 import { buildRoster } from '../src/game/roster';
-import { Session } from '../src/game/session';
+import { LocalSession } from '../src/game/session';
 import { castUnseen, Kit } from '../src/three/kit';
 import { Person, PERSON_SCALE, type PersonPose } from '../src/three/person';
 import type { Quality } from '../src/three/quality';
@@ -118,8 +118,8 @@ export interface Film {
   width?: number;
   height?: number;
   columns?: number;
-  /** Mexe na partida a cada passo; devolve true para começar a filmar. */
-  run?: (session: Session, view: GameView, t: number) => boolean | void;
+  /** Olha a partida a cada passo; devolve true para começar a filmar. O que acontece nela só a semente muda. */
+  run?: (session: LocalSession, view: GameView, t: number) => boolean | void;
   /** Instantes das fotos, em segundos depois de começar a filmar. */
   at: number[];
   /** Muda a câmera antes de cada foto. */
@@ -141,7 +141,11 @@ export async function film(f: Film): Promise<string> {
   view.setGraphics(f.quality ?? 'high');
   host.style.width = `${width}px`;
   host.style.height = `${height}px`;
-  const session = new Session(buildRoster(f.you === false ? null : 'Eu', f.count ?? 5, presetLook(0)), [{ id: f.minigame, rounds: 1 }], f.seed ?? 7);
+  const session = new LocalSession(
+    buildRoster(f.you === false ? null : 'Eu', f.count ?? 5, presetLook(0)),
+    { pool: [f.minigame], rounds: { ...suggestedPlan().rounds, [f.minigame]: 1 } },
+    { seed: String(f.seed ?? 7) },
+  );
   view.reset(session, false);
   await new Promise((r) => setTimeout(r, 2500));
   const cells: HTMLCanvasElement[] = [];

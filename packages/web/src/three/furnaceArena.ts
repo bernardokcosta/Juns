@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { itemAt, itemZ, laneX, rateAt, SIM_DT, surgeAt, TRIAGEM, type AnyEvent, type TriagemEvent, type TriagemState } from '@juns/engine';
+import { beltSpeed, itemAt, itemZ, laneX, surgeAt, TRIAGEM, type AnyEvent, type TriagemEvent, type TriagemState } from '@juns/engine';
 import type { PlaySession } from '../game/session';
 import { Arena, ease, type Beat, type Shared } from './arena';
 import { BELT_Y, buildHall, CRATE_Z, Lanes, MID, MOUTH_Z, PIT_Y, RAMP } from './furnace';
@@ -69,8 +69,6 @@ export class FurnaceArena extends Arena {
   private snap = true;
   private you = -1;
   private surge = 0;
-  /** Quanto as esteiras já andaram na tela. */
-  private rolled = 0;
   private heat = 0;
 
   constructor(private readonly shared: Shared) {
@@ -184,8 +182,8 @@ export class FurnaceArena extends Arena {
   /** O chão some debaixo da peça: ela tomba para a frente, com a pressa da esteira. */
   private sink(state: TriagemState, lane: number, k: number, x: number): void {
     const item = itemAt(state.rng, k);
-    const z = THREE.MathUtils.clamp(itemZ(state, k), GATE.from, GATE.to);
-    const speed = state.phase === 'run' ? rateAt(state.t) * SPACING : 0.6;
+    const z = THREE.MathUtils.clamp(itemZ(this.travelOf(state, lane), k), GATE.from, GATE.to);
+    const speed = state.phase === 'run' ? beltSpeed(state.t) : 0.6;
     // Perto da borda, a peça tomba para o lado do vão.
     const off = (z - MID) / (GATE.to - GATE.from);
     this.falling.push({
@@ -206,7 +204,7 @@ export class FurnaceArena extends Arena {
     this.doomed.push({ index, t: 0, from: v.person.root.position.clone(), yaw: v.person.root.rotation.y });
     v.person.hold('flat', 'flat');
     // Nada de novo entra na esteira; o que já saiu da parede segue até o fim.
-    this.lastItem.set(index, Math.floor((itemZ(state, 0) - MOUTH_Z + 0.5) / SPACING));
+    this.lastItem.set(index, Math.floor((itemZ(this.travelOf(state, index), 0) - MOUTH_Z + 0.5) / SPACING));
   }
 
   /** Lugar e giro de uma peça pela posição na esteira: reta, rampa, voo curto e monte na caixa. */
@@ -233,27 +231,21 @@ export class FurnaceArena extends Arena {
     return { position, rotation };
   }
 
-  /**
-   * A esteira nunca anda para trás: quando a rede corrige o relógio, ela só segue um pouco mais devagar
-   * ou mais depressa até acertar.
-   */
-  private roll(target: number, speed: number, dt: number): number {
-    const next = this.rolled + speed * dt;
-    const off = target - next;
-    this.rolled = this.snap || Math.abs(off) > SPACING ? target : Math.max(this.rolled, next + off * (1 - Math.exp(-dt * 10)));
-    return this.rolled;
+  /** A própria esteira já está onde o servidor a verá; as dos outros, onde estavam quando eles apertaram o botão. */
+  private travelOf(state: TriagemState, lane: number): number {
+    return lane === this.you ? state.travel : state.travelSeen;
   }
 
-  private updateItems(state: TriagemState, travel: number, dt: number): number[] {
+  private updateItems(state: TriagemState, dt: number): number[] {
     const out: Placed[] = [];
     const near: number[] = [];
-    const ahead = travel - state.travel;
     state.players.forEach((p, i) => {
       const x = laneX(i, this.count);
       const last = this.lastItem.get(i) ?? Infinity;
       near[i] = -9;
+      const travel = this.travelOf(state, i);
       for (let k = Math.max(0, p.next - REMEMBERED); k <= last; k++) {
-        const z = itemZ(state, k) + ahead;
+        const z = itemZ(travel, k);
         if (z < MOUTH_Z - 1.9) break;
         const out0 = z - MOUTH_Z;
         if (Math.abs(out0) < 0.62) near[i] = out0;
@@ -394,7 +386,7 @@ export class FurnaceArena extends Arena {
         return;
       }
       if (v.mode === 'alive') {
-        const { x, z } = this.placeOf(session, i);
+        const { x, z } = p;
         // Cada puxão da corrente arrasta em vez de teleportar.
         const slide = v.missing === 0 && root.position.lengthSq() > 0 && !this.snap ? 1 - Math.exp(-dt * 9) : 1;
         root.position.set(root.position.x + (x - root.position.x) * slide, 0, root.position.z + (z - root.position.z) * slide);
@@ -476,13 +468,11 @@ export class FurnaceArena extends Arena {
     const state = session.state as TriagemState;
     const running = state.phase === 'run';
     this.you = session.roster.findIndex((c) => c.you);
-    const speed = running ? rateAt(state.t) * SPACING : 0;
-    const travel = this.roll(state.travel + speed * SIM_DT * (session.alpha - 1), speed, dt);
     this.surge = running ? surgeAt(state.t) : 0;
     this.updatePeople(session, dt);
     this.updateDoomed(dt);
-    const near = this.updateItems(state, travel, dt);
-    this.lanes.update(dt, this.time, travel, state.players.map((p) => p.errors), near);
+    const near = this.updateItems(state, dt);
+    this.lanes.update(dt, this.time, state.travel, state.players.map((p) => p.errors), near);
 
     // O clarão fica na sua fornalha, ou em quem está morrendo.
     const { you } = this;

@@ -1,5 +1,5 @@
 import { Sfx } from '../game/audio';
-import { REEL_SECONDS } from '../game/session';
+import { REEL_SECONDS } from '@juns/engine';
 import type { Bridge } from './bridge';
 
 const RATE = 32_000;

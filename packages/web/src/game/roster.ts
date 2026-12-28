@@ -20,13 +20,16 @@ export function contestant(id: string, name: string, seat: number, bot: boolean,
   return { id, name, color: COLORS[seat % COLORS.length]!, seat, look, bot, you };
 }
 
-export function botNames(taken: readonly string[] = []): string[] {
+/** Nomes para os bots, no idioma desta página. O mesmo `turn` dá os mesmos, na mesma ordem. */
+export function botNames(taken: readonly string[], turn: number): string[] {
+  const all = t('botNames').split(',');
+  const from = (turn * 3) % all.length;
   const used = new Set(taken.map((n) => n.toLowerCase()));
-  return t('botNames').split(',').filter((n) => !used.has(n.toLowerCase())).sort(() => Math.random() - 0.5);
+  return [...all.slice(from), ...all.slice(0, from)].filter((n) => !used.has(n.toLowerCase()));
 }
 
 export function buildRoster(yourName: string | null, count: number, look?: Look | null): Contestant[] {
-  const names = botNames(yourName ? [yourName] : []);
+  const names = botNames(yourName ? [yourName] : [], Math.floor(Math.random() * 100));
   return Array.from({ length: count }, (_, i) =>
     i === 0 && yourName !== null
       ? contestant('voce', yourName, i, false, true, look ?? undefined)

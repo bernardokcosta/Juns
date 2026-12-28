@@ -96,6 +96,7 @@
   "noRoom": "Er is geen kamer met die code. Controleer de letters en probeer het opnieuw.",
   "unsupported": "Deze browser staat geen directe verbindingen tussen spelers toe. Probeer Chrome, Edge of Firefox.",
   "offline": "Verbinden lukt niet. Controleer je internet; netwerken van bedrijven of scholen kunnen de verbinding blokkeren.",
+  "oldVeyvox": "Deze Veyvox is te oud voor JUNS: de server berekent nu het potje. Vraag degene die de server beheert om Veyvox bij te werken.",
   "player": "Speler",
   "botNames": "Slager,Schedel,Roest,Scheermes,Spijker,Aambeeld,Roet,Moker",
   "floor": "NIET|AANRAKEN",

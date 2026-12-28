@@ -8,9 +8,9 @@ import { CornerButtons, FullScreenButton, SettingsPanel } from './components/Set
 import { Game } from './game/game';
 import { floorFont, t, useT } from './i18n';
 import { useHud } from './store';
-import type { Call } from './veyvox/call';
+import type { Bridge } from './veyvox/bridge';
 
-export function App({ call }: { call: Call | null }) {
+export function App({ call }: { call: Bridge | null }) {
   const say = useT();
   const stage = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);

@@ -96,6 +96,7 @@
   "noRoom": "No existe ninguna sala con ese código. Revisa las letras e inténtalo de nuevo.",
   "unsupported": "Este navegador no permite conexiones directas entre jugadores. Prueba con Chrome, Edge o Firefox.",
   "offline": "No se pudo conectar. Revisa tu internet; las redes de empresas o escuelas pueden bloquear la conexión.",
+  "oldVeyvox": "Este Veyvox es demasiado antiguo para JUNS: ahora la partida se calcula en el servidor. Pide a quien lleva el servidor que actualice Veyvox.",
   "player": "Jugador",
   "botNames": "Carnicero,Calavera,Óxido,Navaja,Clavo,Yunque,Hollín,Mazo",
   "floor": "NO|TOCAR",

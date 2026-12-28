@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { dread, IMA, type AnyEvent, type EletroimaEvent, type EletroimaState } from '@juns/engine';
+import { IMA, type AnyEvent, type EletroimaEvent, type EletroimaState } from '@juns/engine';
 import type { PlaySession } from '../game/session';
 import { Arena, ease, SPARK, type Beat, type Shared } from './arena';
 import { Arcs } from './fx';
@@ -437,7 +437,7 @@ export class ShedArena extends Arena {
         root.visible = v.shadow.visible = false;
         return;
       }
-      const { x, z } = this.placeOf(session, i);
+      const { x, z } = p;
       root.position.set(x, 0, z);
       const won = state.winner === i;
       const face = won ? Math.atan2(this.camera.position.x - x, this.camera.position.z - z) + 0.45 : p.face;
@@ -519,7 +519,7 @@ export class ShedArena extends Arena {
   update(session: PlaySession, dt: number): void {
     this.time += dt;
     const state = session.state as EletroimaState;
-    const tension = state.phase === 'chase' ? dread(state) : 0;
+    const tension = state.phase === 'chase' ? state.dread : 0;
     this.updatePeople(session, dt);
     if (this.victim && state.phase === 'chase') this.finishVictim();
     const mode = this.updateVictim(dt);

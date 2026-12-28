@@ -96,6 +96,7 @@
   "noRoom": "Tällä koodilla ei ole huonetta. Tarkista kirjaimet ja yritä uudelleen.",
   "unsupported": "Tämä selain ei salli suoria yhteyksiä pelaajien välillä. Kokeile Chromea, Edgeä tai Firefoxia.",
   "offline": "Yhdistäminen ei onnistunut. Tarkista netti; yritysten ja koulujen verkot voivat estää yhteyden.",
+  "oldVeyvox": "Tämä Veyvox on liian vanha JUNSille: ottelu lasketaan nyt palvelimella. Pyydä palvelimen ylläpitäjää päivittämään Veyvox.",
   "player": "Pelaaja",
   "botNames": "Teurastaja,Kallo,Ruoste,Partaveitsi,Naula,Alasin,Noki,Leka",
   "floor": "ÄLÄ|KOSKE",

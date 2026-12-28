@@ -5,5 +5,6 @@ export default defineConfig({
   // Relativo: o mesmo pacote serve no GitHub Pages e dentro do Veyvox.
   base: './',
   plugins: [react()],
-  build: { chunkSizeWarningLimit: 1200 },
+  // O módulo das regras é aberto com um `await` no alto do arquivo.
+  build: { chunkSizeWarningLimit: 1200, target: 'es2022' },
 });

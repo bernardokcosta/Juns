@@ -96,6 +96,7 @@
   "noRoom": "Det finnes ikke noe rom med den koden. Sjekk bokstavene og prøv igjen.",
   "unsupported": "Denne nettleseren tillater ikke direkte forbindelser mellom spillere. Prøv Chrome, Edge eller Firefox.",
   "offline": "Kunne ikke koble til. Sjekk internett; bedrifts- og skolenett kan blokkere forbindelsen.",
+  "oldVeyvox": "Denne Veyvox-versjonen er for gammel for JUNS: nå er det serveren som beregner kampen. Be den som driver serveren om å oppdatere Veyvox.",
   "player": "Spiller",
   "botNames": "Slakteren,Skallen,Rust,Kniven,Spikeren,Ambolten,Sot,Sleggen",
   "floor": "IKKE|RØR",

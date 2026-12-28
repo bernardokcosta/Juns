@@ -1,4 +1,5 @@
 import { LINHA, type PlayerInput } from '@juns/engine';
+import { MouseLock } from './mouseLock';
 
 const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1],
@@ -21,14 +22,6 @@ const MOUSE_LOOK = 0.0009;
 /** Com o cursor solto e encostado na borda, a mira continua girando. */
 const EDGE = 0.035;
 const EDGE_LOOK = 0.85;
-
-/** Um movimento sozinho maior que isto, em pixels, não veio da mão. */
-const FALSE_JUMP = 400;
-
-/** Espera entre dois pedidos para prender o mouse, em milissegundos. */
-const ASK_EVERY = 600;
-/** Recusas seguidas antes de desistir de prender o mouse. Logo depois de um Escape o navegador recusa por um segundo. */
-const MOST_REFUSED = 4;
 
 const findPad = () => navigator.getGamepads?.().find((g) => g?.connected);
 
@@ -92,18 +85,8 @@ export class InputHub {
   private cursor: { x: number; y: number; px: number; py: number } | null = null;
   /** A última coisa que apontou foi um mouse, e não um dedo. */
   private mouse = false;
-  private askAgainAt = 0;
-  private locked = false;
-  /** O navegador já deixou prender o mouse uma vez: onde ele nunca deixa, não há o que avisar. */
-  private canLock = false;
-  /** Foi solto por Escape, tela cheia ou outra janela: só um clique no jogo prende de novo. */
-  private letGo = false;
-  /** Mirando com o mouse solto, à espera de um clique. */
-  loose = false;
-  /** `dropped`: o mouse estava preso e escapou agora. */
-  onLoose: (loose: boolean, dropped: boolean) => void = () => {};
-  private refused = 0;
-  /** O próximo movimento não conta: o cursor saiu da tela, ou acabou de ser preso. */
+  private readonly lock: MouseLock;
+  /** O próximo movimento do mouse solto não conta: o cursor saiu da tela. */
   private skip = false;
   /** Velocidade da mira escolhida nos ajustes: 1 é o normal. */
   speed = 1;
@@ -123,6 +106,9 @@ export class InputHub {
   private padPause = false;
 
   constructor(private readonly surface: HTMLElement) {
+    this.lock = new MouseLock(surface);
+    this.lock.wanted = () => this.aiming && !this.paused && this.mouse;
+    this.lock.onTurn = (dx, dy) => this.sweep(dx, dy);
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
     window.addEventListener('blur', this.clear);
@@ -131,54 +117,24 @@ export class InputHub {
     surface.addEventListener('pointerdown', this.pointerdown);
     surface.addEventListener('pointerleave', this.pointerleave);
     surface.addEventListener('contextmenu', this.block);
-    document.addEventListener('pointerlockchange', this.lockchange);
   }
 
-  /** Prende o mouse na tela para a mira não ter borda. Onde não for permitido, segue solto. */
+  /** Mirando com o mouse solto, à espera de um clique. */
+  get loose(): boolean {
+    return this.lock.loose;
+  }
+  /** `dropped`: o mouse estava preso e escapou agora. */
+  set onLoose(listener: (loose: boolean, dropped: boolean) => void) {
+    this.lock.onLoose = listener;
+  }
+
+  /** Prende o mouse depois de a pessoa fechar um menu com um clique. */
   grab(): void {
-    if (!this.aiming || this.paused || this.locked || !this.mouse) return;
-    this.askAgainAt = performance.now() + ASK_EVERY;
-    const ask = async (options?: { unadjustedMovement: boolean }) => this.surface.requestPointerLock?.(options);
-    // Sem a aceleração do sistema, a mesma distância na mesa gira sempre o mesmo tanto. Nem todo sistema tem.
-    ask({ unadjustedMovement: true })
-      .catch(() => ask())
-      // O iframe pode não deixar: a borda da tela continua girando a mira.
-      .catch(() => {
-        if (!this.canLock || !this.aiming || this.paused || this.locked) return;
-        // Recusou várias vezes seguidas: os cliques voltam a atirar com o mouse solto mesmo.
-        if (++this.refused > MOST_REFUSED) this.canLock = this.letGo = false;
-        this.setLoose(this.canLock);
-      });
+    this.lock.ask(true);
   }
-
-  private setLoose(loose: boolean, dropped = false): void {
-    if (loose === this.loose) return;
-    this.loose = loose;
-    this.onLoose(loose, dropped);
-  }
-
-  private readonly lockchange = (): void => {
-    const was = this.locked;
-    this.locked = document.pointerLockElement === this.surface;
-    this.skip = true;
-    if (this.locked) {
-      this.canLock = true;
-      this.letGo = false;
-      this.refused = 0;
-      this.setLoose(false);
-      // A vez acabou enquanto o navegador ainda prendia o mouse.
-      if (!this.aiming) this.release();
-    } else if (was && this.aiming && !this.paused) {
-      this.letGo = true;
-      this.setLoose(true, true);
-    }
-  };
   /** Solta o mouse para usar os botões da tela. */
   free(): void {
-    this.release();
-  }
-  private release(): void {
-    if (this.locked) document.exitPointerLock();
+    this.lock.release();
   }
 
   /** Liga ou desliga a mira em primeira pessoa, partindo de onde a arma já aponta. */
@@ -187,14 +143,12 @@ export class InputHub {
     this.aiming = on;
     this.presses = [];
     this.shoves = 0;
-    this.letGo = false;
-    this.refused = 0;
-    this.setLoose(false);
+    this.lock.renew();
     if (on) {
       Object.assign(this.look, { yaw, tilt });
       // Já na chegada da vez, sem esperar o primeiro clique, que seria um tiro com o mouse ainda solto.
-      this.grab();
-    } else this.release();
+      this.lock.ask();
+    } else this.lock.release();
   }
 
   /** Para onde a pessoa aponta agora, ou null sem o fuzil na mão. */
@@ -208,13 +162,19 @@ export class InputHub {
     const { x, z } = this.push();
     const k = this.zoom() * dt;
     this.turn(-x * KEY_LOOK * k, -z * KEY_LOOK * k);
-    if (this.cursor && !this.locked) this.turn(-edgePush(this.cursor.x) * EDGE_LOOK * k, -edgePush(this.cursor.y) * EDGE_LOOK * k);
+    if (this.cursor && !this.lock.locked) this.turn(-edgePush(this.cursor.x) * EDGE_LOOK * k, -edgePush(this.cursor.y) * EDGE_LOOK * k);
   }
 
   /** Arrastar o dedo na tela, em pixels e milissegundos. */
   drag(dx: number, dy: number, ms: number): void {
     if (this.paused) return;
     const k = this.anglePerPixel() * dragGain(Math.hypot(dx, dy) / Math.max(1, ms)) * this.speed;
+    this.turn(-dx * k, -dy * k);
+  }
+
+  /** O mouse andou estes pixels. Vale na hora, e o quadro seguinte já desenha com eles. */
+  private sweep(dx: number, dy: number): void {
+    const k = MOUSE_LOOK * this.speed * this.zoom();
     this.turn(-dx * k, -dy * k);
   }
 
@@ -255,7 +215,7 @@ export class InputHub {
     if (!e.repeat && PUSH_KEYS.has(e.code)) this.shove();
     this.keys.add(e.code);
     this.onKeyboard();
-    if (!e.repeat && !this.letGo) this.grab();
+    if (!e.repeat) this.lock.ask();
   };
 
   private readonly keyup = (e: KeyboardEvent): void => {
@@ -268,31 +228,14 @@ export class InputHub {
     const rect = this.surface.getBoundingClientRect();
     const before = this.cursor;
     this.cursor = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height, px: e.clientX, py: e.clientY };
-    if (!this.aiming || this.paused) return;
-    // O navegador só prende o mouse pouco depois de um clique ou tecla, e às vezes recusa a primeira vez.
-    if (!this.locked && !this.letGo && navigator.userActivation?.isActive && performance.now() > this.askAgainAt) this.grab();
+    if (!this.aiming || this.paused || this.lock.locked) return;
+    this.lock.askAgain();
     if (this.skip) {
       this.skip = false;
       return;
     }
     // Sempre o quanto o mouse andou, nunca onde ele está: a mira responde igual em qualquer canto.
-    let dx = 0;
-    let dy = 0;
-    if (this.locked) {
-      // Um quadro lento junta muitos movimentos em um evento. Olhar um por um separa o giro rápido de
-      // verdade, que é feito de passos curtos, do salto falso que alguns navegadores soltam.
-      const steps = e.getCoalescedEvents?.() ?? [];
-      for (const step of steps.length > 0 ? steps : [e]) {
-        if (Math.abs(step.movementX) > FALSE_JUMP || Math.abs(step.movementY) > FALSE_JUMP) continue;
-        dx += step.movementX;
-        dy += step.movementY;
-      }
-    } else if (before) {
-      dx = e.clientX - before.px;
-      dy = e.clientY - before.py;
-    }
-    const k = MOUSE_LOOK * this.speed * this.zoom();
-    this.turn(-dx * k, -dy * k);
+    if (before) this.sweep(e.clientX - before.px, e.clientY - before.py);
   };
 
   private readonly pointerleave = (): void => {
@@ -308,16 +251,16 @@ export class InputHub {
     }
     // No toque a mira é arrastada, não segue um cursor antigo.
     this.cursor = null;
-    this.setLoose(false);
+    this.lock.setLoose(false);
     this.onTouch();
   };
 
   private readonly pointerdown = (e: PointerEvent): void => {
     if (e.pointerType !== 'mouse') return;
     // O clique que prende o mouse de novo não é um tiro.
-    if (e.button === 0 && !this.loose) this.press(this.aiming ? null : this.aimAt(e.clientX, e.clientY));
+    if (e.button === 0 && !(this.aiming && this.lock.takesClick)) this.press(this.aiming ? null : this.aimAt(e.clientX, e.clientY));
     if (e.button === 2 && this.pushes) this.shove();
-    this.grab();
+    this.lock.ask(true);
   };
 
   /** Direção pedida agora, somando toque, teclado e alavanca. */
@@ -373,8 +316,7 @@ export class InputHub {
   }
 
   dispose(): void {
-    this.release();
-    document.removeEventListener('pointerlockchange', this.lockchange);
+    this.lock.dispose();
     window.removeEventListener('keydown', this.keydown);
     window.removeEventListener('keyup', this.keyup);
     window.removeEventListener('blur', this.clear);

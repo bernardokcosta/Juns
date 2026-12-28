@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bodyHeight, crosses, LINHA, rifleAim, shooterOf, SIM_HZ, trace, type AnyEvent, type LinhaEvent, type LinhaState } from '@juns/engine';
+import { crosses, LINHA, shooterOf, type AnyEvent, type LinhaEvent, type LinhaState } from '@juns/engine';
 import type { PlaySession } from '../game/session';
 import { Arena, ease, SPARK, type Shared } from './arena';
 import type { Person, PersonPose } from './person';
@@ -221,8 +221,8 @@ export class YardArena extends Arena {
           this.people[e.player]?.person.playLunge();
           break;
         case 'shove': {
-          const { x, z } = this.placeOf(session, e.target);
-          const from = this.placeOf(session, e.player);
+          const { x, z } = state.players[e.target]!;
+          const from = state.players[e.player]!;
           const far = Math.hypot(x - from.x, z - from.z) || 1;
           this.puff(x, z, 8, 1.8);
           this.people[e.target]?.person.playHit((x - from.x) / far, (z - from.z) / far, 1.3);
@@ -230,9 +230,9 @@ export class YardArena extends Arena {
           break;
         }
         case 'wound': {
-          const { x, z } = this.placeOf(session, e.player);
+          const { x, z } = state.players[e.player]!;
           const away = new THREE.Vector3(x - EYE.x, 0, z - EYE.z).normalize();
-          this.spray(new THREE.Vector3(x, Math.min(1.1, bodyHeight(state.players[e.player]!) * 0.7), z), 26, [away.x * 3, 1.6, away.z * 3], 1);
+          this.spray(new THREE.Vector3(x, Math.min(1.1, session.height(e.player) * 0.7), z), 26, [away.x * 3, 1.6, away.z * 3], 1);
           this.stainFloor(x + away.x * 0.4, z + away.z * 0.4, 0.8);
           this.people[e.player]?.person.playHit(away.x, away.z, 1.8);
           if (isYou(e.player)) {
@@ -259,8 +259,8 @@ export class YardArena extends Arena {
           break;
         }
         case 'hit': {
-          const { x, z } = this.placeOf(session, e.player);
-          const chest = new THREE.Vector3(x, Math.min(1.35, bodyHeight(state.players[e.player]!) * 0.8), z);
+          const { x, z } = state.players[e.player]!;
+          const chest = new THREE.Vector3(x, Math.min(1.35, session.height(e.player) * 0.8), z);
           const away = new THREE.Vector3(x - EYE.x, 0, z - EYE.z).normalize();
           this.spray(chest, 60, [away.x * 4.5, 2.2, away.z * 4.5], 1.5);
           this.stainFloor(x + away.x * 0.5, z + away.z * 0.5, 1.5);
@@ -275,7 +275,7 @@ export class YardArena extends Arena {
           break;
         }
         case 'boom': {
-          const { x, z } = this.placeOf(session, e.player);
+          const { x, z } = state.players[e.player]!;
           const neck = new THREE.Vector3(x, 1.55, z);
           this.burst(neck, 40, FIRE, 5);
           this.spray(neck, 80, [0, 4.5, 0], 2.2);
@@ -356,7 +356,7 @@ export class YardArena extends Arena {
         v.missing += dt;
         if (v.missing > 0.6) this.die(i, state);
       }
-      const { x, z } = this.placeOf(session, i);
+      const { x, z } = p;
       root.visible = true;
       if (v.mode === 'dead') {
         v.person.update(dt, pose({}));
@@ -376,9 +376,7 @@ export class YardArena extends Arena {
       const down = p.dive > 0 || p.down > 0.08;
       const lowered = down ? 1.4 : p.low * 0.75;
       this.heights[i] = (this.heights[i] ?? 0) + (lowered - (this.heights[i] ?? 0)) * Math.min(1, dt * 12);
-      // O desenho corre entre um passo e outro da simulação.
-      const lag = session.alpha / SIM_HZ;
-      const dive = p.dive > 0 ? 1 - (p.dive - lag) / LINHA.DIVE_SECONDS : p.down > 0 ? 2 - (p.down - lag) / LINHA.DOWN_SECONDS : undefined;
+      const dive = p.dive > 0 ? 1 - p.dive / LINHA.DIVE_SECONDS : p.down > 0 ? 2 - p.down / LINHA.DOWN_SECONDS : undefined;
       v.person.update(dt, pose({ speed: down ? 0 : Math.hypot(p.walkX, p.walkZ), low: p.low, stunned: p.stun > 0 && !down, hurt: p.hurt, fear: 0.7, dive: dive === undefined ? undefined : Math.max(0, Math.min(2, dive)) }));
       if (p.hurt) this.bleed(i, x, z);
       if (p.dive <= 0 && p.down > 0 && this.slid[i] !== true) {
@@ -441,7 +439,7 @@ export class YardArena extends Arena {
       this.puff(0, HATCH_Z, 10, 1.4, NEST_Y + 0.1);
     }
     if (t < REACH) {
-      const { x, z } = this.placeOf(session, index);
+      const { x, z } = session.state.players[index]!;
       const k = t / REACH;
       const goal = DOOR_Z + 0.95;
       root.visible = true;
@@ -599,7 +597,7 @@ export class YardArena extends Arena {
       }
       this.following = follow;
       const body = mourning && follow === you ? this.people[you]?.person.doll?.point('hipL') : null;
-      const at = body ?? (follow >= 0 && follow !== shooter ? this.placeOf(session, follow) : { x: 0, z: 0 });
+      const at = body ?? (follow >= 0 && follow !== shooter ? state.players[follow]! : { x: 0, z: 0 });
       const back = this.narrow ? 7 : 6.3;
       // Em pé a tela é estreita: a câmera acompanha de lado, senão quem corre pela beirada sai do quadro.
       eye.set(at.x * (this.narrow ? 0.96 : 0.86), this.narrow ? 4.6 : 3.7, at.z + back);
@@ -661,7 +659,7 @@ export class YardArena extends Arena {
     const rest = this.ended < 0 ? 1 : 1 - Math.exp(-dt * 9);
     this.rifle.position.y += ((dropped ? PARAPET + 0.13 : EYE.y) - this.rifle.position.y) * rest;
     this.rifle.position.z += ((dropped ? EYE.z + 0.3 : EYE.z) - this.rifle.position.z) * rest;
-    const to = dropped ? { yaw: 0.35, pitch: -0.02 } : this.ended >= 0 && this.arrived >= 0 ? { yaw: this.aim.yaw, pitch: Math.max(-0.4, this.aim.pitch + dt) } : rifleAim(state);
+    const to = dropped ? { yaw: 0.35, pitch: -0.02 } : this.ended >= 0 && this.arrived >= 0 ? { yaw: this.aim.yaw, pitch: Math.max(-0.4, this.aim.pitch + dt) } : { yaw: state.aimYaw, pitch: state.aimPitch };
     const own = live && !this.menu && session.roster[shooter]?.you ? this.sight : null;
     if (own) {
       // Só o balanço da respiração vem da simulação: o resto é a mão, no mesmo quadro.
@@ -683,8 +681,8 @@ export class YardArena extends Arena {
 
     // O laser só acende com a arma carregada: apagado, dá para correr.
     const armed = state.phase === 'run' && state.reload <= 0;
-    const hit = trace(state, this.aim.yaw, this.aim.pitch);
-    const end = new THREE.Vector3(hit.x, hit.y, hit.z);
+    const end = new THREE.Vector3();
+    session.trace(this.aim.yaw, this.aim.pitch, end);
     this.lit += ((armed ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 26));
     this.laser.visible = this.lit > 0.02 && !this.scoped;
     if (this.laser.visible) {
@@ -736,7 +734,7 @@ export class YardArena extends Arena {
     const me = state.players[you];
     let scared = 0;
     if (!this.menu && me?.alive && you !== shooter && state.phase === 'run') {
-      const near = armed ? Math.max(0, 1 - Math.hypot(me.x - hit.x, me.z - hit.z) / 3.4) : 0;
+      const near = armed ? Math.max(0, 1 - Math.hypot(me.x - end.x, me.z - end.z) / 3.4) : 0;
       scared = Math.max(near, left < 8 ? 0.35 + 0.35 * Math.sin(this.time * 9) : 0);
     }
     const fade = me && !me.alive && this.danger > scared ? 1.1 : 9;

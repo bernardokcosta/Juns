@@ -96,6 +96,7 @@
   "noRoom": "Tidak ada ruang dengan kode itu. Periksa hurufnya dan coba lagi.",
   "unsupported": "Browser ini tidak mengizinkan koneksi langsung antarpemain. Coba Chrome, Edge, atau Firefox.",
   "offline": "Tidak bisa terhubung. Periksa internetmu; jaringan kantor atau sekolah bisa memblokir koneksi.",
+  "oldVeyvox": "Veyvox ini terlalu lama untuk JUNS: pertandingan kini dihitung oleh server. Minta pengelola server memperbarui Veyvox.",
   "player": "Pemain",
   "botNames": "Jagal,Tengkorak,Karat,Silet,Paku,Landasan,Jelaga,Godam",
   "floor": "JANGAN|SENTUH",

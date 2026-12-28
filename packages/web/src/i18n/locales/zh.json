@@ -96,6 +96,7 @@
   "noRoom": "没有使用此代码的房间。请检查字母后再试。",
   "unsupported": "此浏览器不允许玩家之间直接连接。请试试 Chrome、Edge 或 Firefox。",
   "offline": "无法连接。请检查网络；公司或学校的网络可能会阻止连接。",
+  "oldVeyvox": "这个 Veyvox 版本太旧，无法运行 JUNS：现在比赛由服务器计算。请让服务器管理员更新 Veyvox。",
   "player": "玩家",
   "botNames": "屠夫,骷髅,铁锈,剃刀,铁钉,铁砧,煤灰,大锤",
   "floor": "禁止|触碰",

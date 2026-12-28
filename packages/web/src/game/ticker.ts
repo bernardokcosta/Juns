@@ -1,10 +1,9 @@
-/** Um passo da partida: mais devagar, os comandos dos outros esperariam para valer. */
-const EVERY_MS = 16;
+/** Meio passo da partida. É também o mínimo que os navegadores dão a um timer. */
+const EVERY_MS = 4;
 
 /**
- * Bate cerca de 60 vezes por segundo mesmo com a aba escondida, quando o navegador para o
- * requestAnimationFrame e segura os timers da página. Sem isso, o anfitrião trocar de aba
- * congelaria a partida de todos.
+ * Bate cerca de 250 vezes por segundo mesmo com a aba escondida, quando o navegador para o
+ * requestAnimationFrame e segura os timers da página. Assim cada passo sai na hora, sem esperar o quadro.
  */
 export function startTicker(tick: () => void): () => void {
   try {

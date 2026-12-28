@@ -146,7 +146,6 @@ function linhaOrder(s: HudState, you: HudPlayer | undefined): Order {
     return { word: shooter.you ? t('oGoodAim') : '', detail: t('nobody'), tone: 'calm' };
   }
   if (shooter.you) {
-    if (s.loose) return { word: t('oClick'), detail: t('looseMouse'), tone: 'danger' };
     if (s.phase === 'ready') return { word: t('oShoot'), detail: t('shootHint'), tone: 'danger' };
     const detail = s.news ?? '';
     return s.armed ? { word: t('oShoot'), detail, tone: 'danger', quick: true } : { word: t('oReload'), detail, tone: 'calm', quick: true };
@@ -184,6 +183,22 @@ function triOrder(s: HudState, you: HudPlayer | undefined): Order {
 
 const ORDERS = { eletroima: imaOrder, linha: linhaOrder, triagem: triOrder } as const;
 
+/** O mouse está solto no meio da mira. O clique passa por aqui e chega ao jogo, que o prende de novo. */
+function ClickToAim() {
+  return (
+    <div className="click-to-aim" role="alert">
+      <div className="plate">
+        <svg viewBox="0 0 24 34" aria-hidden="true">
+          <path d="M12 1.5a9.5 9.5 0 0 0-9.5 9.5v12a9.5 9.5 0 0 0 19 0V11A9.5 9.5 0 0 0 12 1.5Z" />
+          <path className="button" d="M12 1.5A9.5 9.5 0 0 0 2.5 11v3H12Z" />
+        </svg>
+        <strong>{t('oClick')}</strong>
+        <p>{t('looseMouse')}</p>
+      </div>
+    </div>
+  );
+}
+
 function orderOf(s: HudState): Order {
   if (s.room?.reconnecting) return { ...QUIET, detail: t('reconnecting') };
   if (s.unstable) return { ...QUIET, detail: t('unstable') };
@@ -216,6 +231,7 @@ export function Hud({ game }: { game: Game }) {
   const poster = useHud((s) => s.poster);
   const scoped = useHud((s) => s.scoped);
   const armed = useHud((s) => s.armed);
+  const loose = useHud((s) => s.loose && !s.paused);
   const clock = useHud((s) => s.clock);
   const turn = useHud((s) => s.turn);
   const turns = useHud((s) => s.turns);
@@ -235,6 +251,7 @@ export function Hud({ game }: { game: Game }) {
   return (
     <div className={`hud${screen === 'play' ? '' : ' resting'}`}>
       {playing && scoped && <div className={`scope${armed ? ' armed' : ''}`} aria-hidden="true" />}
+      {playing && scoped && loose && <ClickToAim />}
       {playing && !scoped && <Tags game={game} players={players} holderId={holderId} />}
       <ul className="roster" hidden={!playing}>
         <li className="roster-title">{minigame === 'linha' || rounds > 1 ? t('points') : 'XP'}</li>

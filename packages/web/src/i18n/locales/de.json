@@ -96,6 +96,7 @@
   "noRoom": "Es gibt keinen Raum mit diesem Code. Prüfe die Buchstaben und versuche es noch einmal.",
   "unsupported": "Dieser Browser erlaubt keine direkten Verbindungen zwischen Spielern. Versuche Chrome, Edge oder Firefox.",
   "offline": "Verbindung nicht möglich. Prüfe dein Internet; Firmen- oder Schulnetze können die Verbindung blockieren.",
+  "oldVeyvox": "Dieses Veyvox ist zu alt für JUNS: Die Partie läuft jetzt auf dem Server. Bitte die Person, die den Server betreibt, Veyvox zu aktualisieren.",
   "player": "Spieler",
   "botNames": "Metzger,Schädel,Rost,Klinge,Nagel,Amboss,Ruß,Hammer",
   "floor": "NICHT|BERÜHREN",

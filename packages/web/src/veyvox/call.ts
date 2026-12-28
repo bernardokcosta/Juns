@@ -2,13 +2,6 @@ import { GAME_KEYS } from '../game/input';
 import { KEYS, keepIn, type Key } from '../game/storage';
 import { followLocale } from '../i18n';
 import { Bridge } from './bridge';
-import { CallNetwork } from './callNetwork';
-
-/** O que o jogo usa quando roda dentro de uma chamada do Veyvox. */
-export interface Call {
-  bridge: Bridge;
-  network: CallNetwork;
-}
 
 /** Com o jogo em foco, o Veyvox só ouve o "aperte para falar" se o jogo repassar as teclas. */
 function relayKeys(bridge: Bridge): void {
@@ -21,7 +14,7 @@ function relayKeys(bridge: Bridge): void {
 }
 
 /** Traz do Veyvox tudo que o jogo lê ao abrir. Precisa terminar antes de o jogo ser carregado. */
-export async function openCall(): Promise<Call> {
+export async function openCall(): Promise<Bridge> {
   const bridge = await Bridge.open();
   const saved = new Map<Key, string | null>();
   await Promise.all(KEYS.map(async (key) => saved.set(key, await bridge.recall(key))));
@@ -39,5 +32,5 @@ export async function openCall(): Promise<Call> {
   bridge.on('presentation_changed', ({ immersive }) => document.documentElement.classList.toggle('immersive', immersive));
   bridge.post('set_presentation', { immersive: true, orientation: 'any', keepAwake: true });
   relayKeys(bridge);
-  return { bridge, network: new CallNetwork(bridge) };
+  return bridge;
 }

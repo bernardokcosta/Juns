@@ -1,6 +1,6 @@
-import type { MinigameId } from '@juns/engine';
+import { IDLE_INPUT, suggestedPlan, type MinigameId } from '@juns/engine';
 import { buildRoster } from '../src/game/roster';
-import { Session } from '../src/game/session';
+import { LocalSession } from '../src/game/session';
 import { LADDER } from '../src/three/quality';
 import { GameView } from '../src/three/view';
 
@@ -8,7 +8,7 @@ import { GameView } from '../src/three/view';
  * Mede o custo de cada cenário, sem depender do relógio da tela.
  * Com o servidor de desenvolvimento aberto, no console: `(await import('/tools/bench.ts')).bench('linha')`.
  */
-const idle = () => ({ moveX: 0, moveZ: 0, aim: null, tilt: 0, action: false, push: false });
+const idle = () => IDLE_INPUT;
 const at = (list: number[], k: number) => +([...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * k)] ?? 0).toFixed(2);
 
 export async function bench(minigame: MinigameId, graphics: 'low' | 'medium' | 'high' = 'high', width = 1280, height = 720, frames = 900) {
@@ -22,7 +22,7 @@ export async function bench(minigame: MinigameId, graphics: 'low' | 'medium' | '
   const pixel = new Uint8Array(4);
   /** Espera a placa de vídeo terminar tudo. */
   const settle = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-  const session = new Session(buildRoster('Eu', 6), [{ id: minigame, rounds: 3 }], 11);
+  const session = new LocalSession(buildRoster('Eu', 6), { pool: [minigame], rounds: { ...suggestedPlan().rounds, [minigame]: 4 } }, { seed: '11' });
   const time = (run: () => void) => {
     const t = performance.now();
     run();
@@ -68,6 +68,7 @@ export async function bench(minigame: MinigameId, graphics: 'low' | 'medium' | '
     if (i % 60 === 59) await new Promise((r) => setTimeout(r));
   }
   for (let i = 0; i < 3; i++) {
+    while (!session.settled) session.advance(0.1, idle);
     session.startRound();
     resets.push(time(() => view.reset(session, false)));
     resets.push(time(() => {

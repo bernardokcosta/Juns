@@ -1,19 +1,11 @@
 import {
-  dread,
-  itemAt,
-  closedGame,
-  gameStandings,
   IDLE_INPUT,
-  isMatchOver,
+  itemAt,
   MINIGAME_IDS,
-  pointsForPlace,
-  rifleAim,
+  REEL_SECONDS,
   shooterOf,
-  spotOf,
-  standings,
+  suggestedPlan,
   surgeAt,
-  totalRounds,
-  trace,
   TRIAGEM,
   type AnyEvent,
   type EletroimaEvent,
@@ -21,34 +13,35 @@ import {
   type LinhaEvent,
   type LinhaState,
   type MinigameId,
+  type PlayerInput,
   type TriagemEvent,
   type TriagemState,
 } from '@juns/engine';
 import { floorFont, t, useLanguage, type TextKey } from '../i18n';
 import { useHud, type HudPlayer, type HudState } from '../store';
-import { GuestRoom, type GuestEnd } from '../net/guest';
-import type { GuestSession } from '../net/guestSession';
-import { HostRoom, type RoomListener } from '../net/host';
-import { NetError } from '../net/link';
-import { peerNetwork } from '../net/peer';
+import { RoomClient, type RoomEnd } from '../net/client';
+import { guestDoor, TableDoor } from '../net/doors';
+import { NetError, type Door } from '../net/link';
+import { cleanName } from '../net/protocol';
 import type { Graphics } from '../three/quality';
-import type { Call } from '../veyvox/call';
+import type { Bridge } from '../veyvox/bridge';
 import { CallSfx } from '../veyvox/callSfx';
-import { CallSeat } from '../veyvox/seat';
+import { CallDoor } from '../veyvox/door';
+import { leaveCall } from '../veyvox/leave';
 import { GameView } from '../three/view';
 import { Sfx } from './audio';
 import { InputHub } from './input';
 import type { Look } from './look';
 import { FramePace } from './pace';
-import { drawGames, type MatchPlan } from './plan';
+import type { MatchPlan } from './plan';
 import { buildRoster, COLORS } from './roster';
 import { keepAwake } from './screen';
-import { REEL_SECONDS, Session, type PlaySession } from './session';
+import { LocalSession, NetSession, type PlaySession } from './session';
 import { remember, tabToken } from './storage';
 import { aimFactor, savedCount, savedLook, savedPlan, saveLook } from './settings';
 import { startTicker } from './ticker';
 
-const END_NOTICES: Record<GuestEnd, TextKey> = {
+const END_NOTICES: Record<RoomEnd, TextKey> = {
   full: 'full',
   version: 'version',
   'host-left': 'hostLeft',
@@ -57,15 +50,16 @@ const END_NOTICES: Record<GuestEnd, TextKey> = {
 
 function netNotice(error: unknown): TextKey {
   const reason = error instanceof NetError ? error.reason : 'offline';
-  return reason === 'no-room' ? 'noRoom' : reason === 'unsupported' ? 'unsupported' : 'offline';
+  return reason === 'no-room' ? 'noRoom' : reason === 'unsupported' ? 'unsupported' : reason === 'old-host' ? 'oldVeyvox' : 'offline';
 }
 
-const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 /** A que distância do laser o corredor é avisado, e a que distância o aviso some. */
 const AIMED_NEAR = 2.8;
 const AIMED_FAR = 4.4;
-/** Sem quadro por este tempo, a partida da sala anda pelo relógio do worker. */
-const STALLED_MS = 30;
+/** Sem quadro por este tempo, o que se ouve e o placar da sala andam pelo relógio do worker. */
+const STALLED_MS = 60;
+/** O quadro mostra este tanto de segundos à frente do início dele: é o que já passou até ele ficar pronto. */
+const FRAME_LEAD = 0.004;
 const NEWS_SECONDS = 2.2;
 /** Quanto o cartaz ainda fica depois de a cena aparecer atrás dele. */
 const CURTAIN = 0.5;
@@ -79,7 +73,7 @@ export class Game {
   readonly view: GameView;
   readonly sfx: Sfx;
   session: PlaySession;
-  private room: HostRoom | GuestRoom | null = null;
+  private room: RoomClient | null = null;
   private stopTicker: (() => void) | null = null;
   /** Chamados a cada quadro, para o que muda rápido demais para o React. */
   readonly onFrame = new Set<(game: Game) => void>();
@@ -100,20 +94,18 @@ export class Game {
   private wrong: { kind: 'tool' | 'art'; left: number } | null = null;
   private surging = false;
   private aimedAt = false;
+  private readonly dot = { x: 0, y: 0, z: 0 };
   private lastBeep = 0;
-  /** Só na chamada do Veyvox. */
-  private readonly seat: CallSeat | null = null;
   private retry: ReturnType<typeof setTimeout> | undefined;
-  /** O anfitrião saiu e outro assumiu: a sala avisa quem é. */
-  private inherited = false;
   /** Minimizado na chamada, o jogo segue sem desenhar. */
   private shown = true;
 
   constructor(
     host: HTMLElement,
-    readonly call: Call | null = null,
+    /** Só na chamada do Veyvox. */
+    readonly call: Bridge | null = null,
   ) {
-    this.sfx = call ? new CallSfx(call.bridge) : new Sfx();
+    this.sfx = call ? new CallSfx(call) : new Sfx();
     const { graphics, volume, muted } = useHud.getState();
     this.view = new GameView(host, graphics, 'eletroima');
     this.sfx.setVolume(muted ? 0 : volume);
@@ -152,29 +144,18 @@ export class Game {
     this.raf = requestAnimationFrame(this.frame);
     if (!call) return;
     useHud.setState({ call: true, joining: true });
-    this.shown = call.bridge.init.visible;
+    this.shown = call.init.visible;
     // Perder o teclado a própria janela do jogo quase sempre percebe. O Veyvox avisa também ao ensurdecer e ao
     // reconectar, com o teclado ainda aqui: soltar as teclas pararia quem está correndo. Antes da 1.18.6 ele não
     // diz o motivo, e fica só com o que a janela percebe.
-    call.bridge.on('focus_changed', ({ focused, reason }) => {
+    call.on('focus_changed', ({ focused, reason }) => {
       if (!focused && (reason === 'hidden' || reason === 'window' || reason === 'covered')) this.input.clear();
     });
-    call.bridge.on('visibility_changed', ({ visible }) => {
+    call.on('visibility_changed', ({ visible }) => {
       this.shown = visible;
       if (!visible) this.input.clear();
     });
-    this.seat = new CallSeat(
-      call.bridge,
-      call.network,
-      (_, first) => {
-        this.inherited = !first;
-        this.sitDown();
-      },
-      () => {
-        this.clear(true);
-        useHud.setState({ notice: 'lost' });
-      },
-    );
+    this.sitDown();
   }
 
   get youIndex(): number {
@@ -196,12 +177,12 @@ export class Game {
   private readonly wakeSound = (): void => this.sfx.wake();
 
   /** Fundo do menu: bots jogando sozinhos. */
-  private demo(): Session {
+  private demo(): LocalSession {
     // Computador fraco: o fundo fica em um cenário só.
     if (this.view.quality !== 'low' || this.demoOf !== 'eletroima') {
       this.demoOf = MINIGAME_IDS[(MINIGAME_IDS.indexOf(this.demoOf) + 1) % MINIGAME_IDS.length]!;
     }
-    const session = new Session(buildRoster(null, 5), [{ id: this.demoOf, rounds: 1 }], newSeed());
+    const session = new LocalSession(buildRoster(null, 5), { pool: [this.demoOf], rounds: { ...suggestedPlan().rounds, [this.demoOf]: 1 } });
     this.view.reset(session, true);
     this.input.setAiming(false);
     this.view.canvas.style.cursor = '';
@@ -213,8 +194,7 @@ export class Game {
     this.sfx.unlock();
     this.sfx.click();
     this.plan = plan;
-    const seed = newSeed();
-    this.session = new Session(buildRoster(name, count, savedLook()), drawGames(plan, seed), seed, { poster: true });
+    this.session = new LocalSession(buildRoster(name, count, savedLook()), plan, { poster: true });
     useHud.setState({ notice: null });
     this.beginRound();
   }
@@ -255,19 +235,19 @@ export class Game {
 
   /** Quem joga sozinho não precisa esperar o cartaz. */
   skipPoster(): void {
-    if (this.room || !(this.session instanceof Session)) return;
+    if (this.room || !(this.session instanceof LocalSession)) return;
     // Com a cena ainda por montar, um resto de cartaz espera por ela.
-    this.session.hold = this.view.ready ? 0 : 0.01;
+    this.session.setHold(this.view.ready ? 0 : 0.01);
     this.input.clear();
   }
 
   nextRound(): void {
     this.sfx.click();
     if (this.room) {
-      if (this.room.role === 'host') this.room.nextRound();
+      this.room.nextRound();
       return;
     }
-    if (!(this.session instanceof Session)) return;
+    if (!(this.session instanceof LocalSession)) return;
     this.session.startRound();
     this.beginRound();
   }
@@ -283,51 +263,41 @@ export class Game {
 
   // Chamada do Veyvox
 
-  /** Abre a sala ou entra nela, conforme quem o servidor diz ser o anfitrião. */
+  /** A sala já existe no servidor: é só entrar. */
   private sitDown(): void {
-    const { network } = this.call!;
+    const call = this.call!;
     clearTimeout(this.retry);
-    this.clear(true);
-    const listener = this.listener(() => this.room === room);
-    const room: HostRoom | GuestRoom =
-      network.hostId === network.me.id
-        ? new HostRoom(network, network.me.name, savedLook(), savedCount(), savedPlan(), listener)
-        : new GuestRoom(network, '', network.me.name, savedLook(), tabToken(), listener);
-    void this.enter(room);
+    void this.enter(new CallDoor(call), cleanName(call.init.user.displayName, '?'), savedCount(), savedPlan());
   }
 
   /** Na chamada ninguém tem um botão de entrar: o jogo continua tentando. */
   private sitDownSoon(): void {
-    if (!this.seat) return;
-    void this.seat.read();
     clearTimeout(this.retry);
-    this.retry = setTimeout(() => this.sitDown(), RETRY_MS);
+    if (this.call) this.retry = setTimeout(() => this.sitDown(), RETRY_MS);
   }
 
   // Sala
 
-  private listener(isCurrent: () => boolean): RoomListener {
-    return {
-      changed: () => {
-        if (isCurrent()) this.syncRoom();
+  private async enter(door: Door, name: string, count: number, plan: MatchPlan): Promise<void> {
+    const room: RoomClient = new RoomClient(
+      door,
+      { name, count, plan, token: tabToken(), look: savedLook() },
+      {
+        changed: () => {
+          if (this.room === room) this.syncRoom();
+        },
+        round: (session) => {
+          if (this.room !== room) return;
+          this.session = session;
+          this.beginRound();
+        },
       },
-      round: (session) => {
-        if (!isCurrent()) return;
-        this.session = session;
-        this.beginRound();
-      },
-      closed: (result) => {
-        if (isCurrent()) void this.seat?.tellResult(result);
-      },
-    };
-  }
-
-  private async enter(room: HostRoom | GuestRoom): Promise<void> {
+    );
     this.sfx.unlock();
     if (!this.call) this.sfx.click();
     this.leaveRoom();
     this.room = room;
-    this.stopTicker = startTicker(this.backgroundTick);
+    this.stopTicker = startTicker(this.tick);
     // Na chamada o aviso fica até a sala abrir: as tentativas se repetem sozinhas.
     useHud.setState(this.call ? { joining: true } : { joining: true, notice: null });
     try {
@@ -335,37 +305,41 @@ export class Game {
     } catch (error) {
       if (this.room !== room) return;
       this.leaveRoom();
-      useHud.setState({ notice: netNotice(error) });
-      this.sitDownSoon();
+      const notice = netNotice(error);
+      if (!this.call) useHud.setState({ notice });
+      else if (error instanceof NetError && error.reason === 'no-room') useHud.setState({ notice: 'lost' });
+      else {
+        useHud.setState({ notice });
+        // Um Veyvox antigo não muda sozinho.
+        if (notice !== 'oldVeyvox') this.sitDownSoon();
+      }
     }
   }
 
   createRoom(name: string, count: number, plan: MatchPlan): Promise<void> {
-    const room: HostRoom = new HostRoom(peerNetwork, name, savedLook(), count, plan, this.listener(() => this.room === room));
-    return this.enter(room);
+    return this.enter(new TableDoor(), name, count, plan);
   }
 
   joinRoom(name: string, code: string): Promise<void> {
-    const room: GuestRoom = new GuestRoom(peerNetwork, code, name, savedLook(), tabToken(), this.listener(() => this.room === room));
-    return this.enter(room);
+    return this.enter(guestDoor(code), name, savedCount(), savedPlan());
   }
 
   startRoom(): void {
     this.sfx.click();
-    if (this.room?.role === 'host') this.room.start();
+    this.room?.start();
   }
 
   setRoomCount(count: number): void {
-    if (this.room?.role === 'host') this.room.setCount(count);
+    this.room?.setCount(count);
   }
 
   setRoomPlan(plan: MatchPlan): void {
-    if (this.room?.role === 'host') this.room.setPlan(plan);
+    this.room?.setPlan(plan);
   }
 
   backToLobby(): void {
     this.sfx.click();
-    if (this.room?.role === 'host') this.room.toLobby();
+    this.room?.toLobby();
   }
 
   private leaveRoom(): void {
@@ -381,35 +355,29 @@ export class Game {
   private syncRoom(): void {
     const { room } = this;
     if (!room) return;
-    if (room.role === 'guest' && room.status === 'closed') {
-      // Na chamada a sala não fecha com o anfitrião: outra pessoa assume.
-      const notice = room.end && !(this.call && room.end === 'host-left') ? END_NOTICES[room.end] : null;
+    if (room.status === 'closed') {
+      const notice = room.end && END_NOTICES[room.end];
       this.clear(true);
       useHud.setState({ notice });
-      this.sitDownSoon();
+      // Alguém pode sair e abrir o lugar.
+      if (room.end === 'full') this.sitDownSoon();
       return;
     }
     const { info } = room;
-    if (!info?.code || (room.role === 'guest' && room.status === 'connecting')) return;
-    if (room.role === 'host') this.seat?.tellPhase(info.phase);
+    if (!info || room.status === 'connecting') return;
+    const { room: before, screen } = useHud.getState();
     useHud.setState({
       joining: false,
       notice: null,
-      room: {
-        ...info,
-        youId: room.youId,
-        host: room.role === 'host',
-        reconnecting: room.role === 'guest' && room.status === 'reconnecting',
-      },
+      room: { ...info, code: room.code, youId: room.youId, host: room.leads, reconnecting: room.status === 'reconnecting' },
     });
-    const { screen } = useHud.getState();
+    // Quem mandava na sala saiu: ela diz quem é agora.
+    if (before && before.hostId !== info.hostId) useHud.setState({ heir: info.members.find((m) => m.id === info.hostId)?.name ?? null });
     if (info.phase === 'lobby') {
       if (screen === 'lobby') return;
       this.sfx.quiet();
       if (!this.view.menu) this.session = this.demo();
-      const heir = this.inherited ? (info.members.find((m) => m.id === info.hostId)?.name ?? null) : null;
-      this.inherited = false;
-      useHud.setState({ screen: 'lobby', paused: false, heir });
+      useHud.setState({ screen: 'lobby', paused: false });
     }
   }
 
@@ -423,10 +391,8 @@ export class Game {
     this.wasArmed = false;
     this.wrong = null;
     this.surging = false;
-    const { games, finished } = session.match;
-    // Quem chega depois da última rodada ainda recebe a partida inteira.
-    const at = spotOf(session.match, Math.min(finished, totalRounds(session.match) - 1));
-    const drawn = games.slice(at.game).map((g) => g.id);
+    const { games, next } = session.match;
+    const drawn = games.slice(next.game).map((g) => g.id);
     if (session.hold > 0) {
       const spins = drawn.length > 1;
       if (spins) this.sfx.reel(REEL_SECONDS);
@@ -453,7 +419,7 @@ export class Game {
     this.sfx.click();
     clearTimeout(this.retry);
     this.clear();
-    this.seat?.leave();
+    if (this.call) void leaveCall(this.call);
   }
 
   /** `dressing` mantém o vestiário aberto quando só a sala por trás dele mudou. */
@@ -521,9 +487,13 @@ export class Game {
     (document.activeElement as HTMLElement | null)?.blur();
   }
 
-  /** Com a aba escondida ou coberta os quadros param; a partida da sala, não. */
-  private readonly backgroundTick = (): void => {
+  private readonly read = (): Readonly<PlayerInput> => (useHud.getState().paused ? IDLE_INPUT : this.input.read());
+
+  /** Os passos da sala não esperam o desenho: vão na hora, a 30 ou a 240 quadros, e com a aba escondida. */
+  private readonly tick = (): void => {
     const now = performance.now();
+    this.room?.update(now / 1000);
+    if (this.session instanceof NetSession) this.session.pump(this.read);
     if (now - this.last > STALLED_MS || document.hidden) this.advance(now, false);
   };
 
@@ -546,12 +516,13 @@ export class Game {
     // Atrás do vestiário ninguém vê a partida de demonstração: ela espera.
     const waiting = this.view.menu && useHud.getState().dressing;
     // O cartaz espera a cena de quem roda a partida: num computador lento ela começaria sem nada na tela.
-    if (this.session instanceof Session && this.session.hold > 0 && !this.view.ready) this.session.hold = Math.max(this.session.hold, CURTAIN + dt);
-    const events = waiting ? [] : this.session.advance(dt, () => (paused ? IDLE_INPUT : this.input.read()));
+    if (this.session instanceof LocalSession && this.session.hold > 0 && !this.view.ready) this.session.setHold(Math.max(this.session.hold, CURTAIN + dt));
+    this.room?.update(now / 1000);
+    if (this.view.ready) this.room?.tellReady();
+    const events = waiting ? [] : this.session.advance(dt, this.read, now / 1000 + FRAME_LEAD);
     this.gatherNews(events, dt);
     this.view.handle(events, this.session);
     if (!this.view.menu) this.playSounds(events, dt);
-    this.room?.update(dt);
     // O relógio do worker anda com a partida entre dois desenhos: sem somar, o corpo ficaria em câmera lenta
     // e um computador lento pareceria rápido para quem escolhe os gráficos.
     this.undrawn = Math.min(0.25, this.undrawn + dt);
@@ -577,7 +548,7 @@ export class Game {
     }
     if (screen === 'play' && this.session.settled) {
       this.publish();
-      useHud.setState({ screen: isMatchOver(this.session.match) ? 'final' : 'round', paused: false });
+      useHud.setState({ screen: this.session.match.over ? 'final' : 'round', paused: false });
     }
   }
 
@@ -695,7 +666,7 @@ export class Game {
     }
     const chasing = state.phase === 'chase';
     s.ambience(dt, {
-      dread: dread(state),
+      dread: state.dread,
       chain: this.view.chainNoise,
       // O coração só dispara para quem está com o peso.
       heart: chasing && state.holder === you ? 1 : chasing && state.players[you]?.alive ? 0.35 : 0,
@@ -735,8 +706,8 @@ export class Game {
     const me = state.players[you];
     let near = Infinity;
     if (armed && me?.alive && you !== shooter) {
-      const { yaw, pitch } = rifleAim(state);
-      const dot = trace(state, yaw, pitch);
+      const { dot } = this;
+      session.trace(state.aimYaw, state.aimPitch, dot);
       near = Math.hypot(dot.x - me.x, dot.z - me.z);
     }
     this.aimedAt = near < (this.aimedAt ? AIMED_FAR : AIMED_NEAR);
@@ -755,13 +726,12 @@ export class Game {
   private publish(): void {
     const { session } = this;
     const { state, match } = session;
-    const closed = session.settled && closedGame(match);
-    const inGame = gameStandings(match);
-    const table = closed ? standings(match) : inGame;
-    const at = spotOf(match, Math.min(session.settled ? Math.max(0, match.finished - 1) : match.finished, totalRounds(match) - 1));
+    const closed = session.settled && match.closed;
+    const table = closed ? match.table : match.inGame;
+    const at = session.settled ? match.last : match.next;
     const players: HudPlayer[] = session.roster.map((c, i) => {
       const p = state.players[i]!;
-      const m = match.players.find((q) => q.id === c.id)!;
+      const m = match.players[i]!;
       const roundPlace = session.settled ? m.lastPlace : 0;
       return {
         id: c.id,
@@ -774,10 +744,10 @@ export class Game {
         gained: closed ? m.gained : 0,
         // Os pontos do minijogo anterior ficam guardados até a próxima rodada terminar.
         points: at.round === 0 && !session.settled ? 0 : m.points,
-        roundPoints: roundPlace > 0 ? pointsForPlace(roundPlace, state.players.length) : 0,
-        place: table.indexOf(m) + 1,
+        roundPoints: roundPlace > 0 ? m.lastPoints : 0,
+        place: table.indexOf(i) + 1,
         roundPlace,
-        gamePlace: closed ? inGame.indexOf(m) + 1 : 0,
+        gamePlace: closed ? match.inGame.indexOf(i) + 1 : 0,
         score: 'points' in p ? p.points : null,
       };
     });
@@ -787,13 +757,13 @@ export class Game {
       game: at.game + 1,
       games: match.games.length,
       round: at.round + 1,
-      rounds: at.rounds,
+      rounds: match.games[at.game]!.rounds,
       phase: state.phase,
       ...this.extras(),
       poster: session.hold > 0 ? (useHud.getState().poster ?? session.hold) : null,
       news: this.news?.text ?? null,
       winnerId: session.roster[state.winner]?.id ?? null,
-      unstable: this.room?.role === 'guest' && !session.settled && (session as GuestSession).quiet > 0.7,
+      unstable: !session.settled && session.quiet > 0.5,
     });
   }
 

@@ -96,6 +96,7 @@
   "noRoom": "Non esiste una stanza con questo codice. Controlla le lettere e riprova.",
   "unsupported": "Questo browser non permette connessioni dirette tra giocatori. Prova Chrome, Edge o Firefox.",
   "offline": "Impossibile connettersi. Controlla internet; le reti aziendali o scolastiche possono bloccare la connessione.",
+  "oldVeyvox": "Questo Veyvox è troppo vecchio per JUNS: ora la partita è calcolata dal server. Chiedi a chi gestisce il server di aggiornare Veyvox.",
   "player": "Giocatore",
   "botNames": "Macellaio,Teschio,Ruggine,Rasoio,Chiodo,Incudine,Fuliggine,Mazza",
   "floor": "NON|TOCCARE",
