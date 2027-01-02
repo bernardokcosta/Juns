@@ -10,7 +10,7 @@ import { backPrint } from './textures';
 
 const GLOVES: readonly Glove[] = ['bare', 'work', 'long', 'cut'];
 /** Tanque nas costas: o único acessório rígido. */
-export const TANK = 6;
+const TANK = 6;
 
 const HEAD = /* glsl */ `
 varying vec3 vRest;
@@ -39,7 +39,7 @@ float reliefAt(vec3 rest, float ahead) {
 `;
 
 /** Roupa e pele: o molde plano é projetado de frente e de costas na pose em que o corpo foi feito. */
-export function patternMaterial(kit: Kit, pattern: Pattern, window: { width: number; height: number; bottom: number }, relief: number, coarse: boolean, roughness: number) {
+function patternMaterial(kit: Kit, pattern: Pattern, window: { width: number; height: number; bottom: number }, relief: number, coarse: boolean, roughness: number) {
   const uniforms = {
     uPaint: { value: pattern.paint },
     uTone: { value: pattern.map },

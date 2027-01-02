@@ -19,6 +19,18 @@ export function App({ call }: { call: Veyvox | null }) {
   const error = useHud((s) => s.error);
   const settings = useHud((s) => s.settings);
   const dressing = useHud((s) => s.dressing);
+  // A cena aparece aos poucos, e só quando há o que ver.
+  const [lit, setLit] = useState(false);
+  useEffect(() => {
+    if (!game) return;
+    const look = () => {
+      if (!game.view.ready) return;
+      game.onFrame.delete(look);
+      setLit(true);
+    };
+    game.onFrame.add(look);
+    return () => void game.onFrame.delete(look);
+  }, [game]);
 
   useEffect(() => {
     if (!stage.current) return;
@@ -53,11 +65,14 @@ export function App({ call }: { call: Veyvox | null }) {
 
   return (
     <main className="app">
-      <div className="stage" ref={stage} />
+      <div className={`stage${lit ? ' lit' : ''}`} ref={stage} />
       {!game && !error && (
         <div className="splash" role="status">
           <p className="logo">JUNS</p>
           <p>{say('loading')}</p>
+          <i className="gauge busy" aria-hidden="true">
+            <b />
+          </i>
         </div>
       )}
       {error && <p className="plate notice">{t(error)}</p>}

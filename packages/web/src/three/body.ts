@@ -433,22 +433,68 @@ export function onHead(geometry: THREE.BufferGeometry, scale: number): THREE.Buf
   return g;
 }
 
-/** Uma malha só com a silhueta de todas as peças, para a sombra sair em uma chamada em vez de dez. */
-export function silhouette(key: string, parts: () => readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
-  return once(`silhouette:${key}`, () => {
-    const outlines = parts().map((part) => {
-      const g = new THREE.BufferGeometry();
-      for (const name of ['position', 'skinIndex', 'skinWeight'] as const) g.setAttribute(name, part.attributes[name]!);
-      g.setIndex(part.index ?? Array.from({ length: part.attributes.position!.count }, (_, i) => i));
-      return g;
+/** Lado dos cubos em que a sombra junta os pontos do corpo. De longe, e borrada, ela sai igual. */
+const COARSE = 0.018;
+
+/** Junta os pontos vizinhos presos ao mesmo osso e joga fora os triângulos que somem com isso. */
+function simplify(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const at = geometry.attributes.position!.array;
+  const bone = geometry.attributes.skinIndex!.array;
+  const weight = geometry.attributes.skinWeight!.array;
+  const count = at.length / 3;
+  const cell = (v: number) => Math.round(v / COARSE) + 128;
+  const cells = new Map<number, number>();
+  const kept: number[] = [];
+  const to = new Uint32Array(count);
+  for (let i = 0; i < count; i++) {
+    let main = i * 4;
+    for (let k = main + 1; k < i * 4 + 4; k++) if (weight[k]! > weight[main]!) main = k;
+    const key = ((cell(at[i * 3]!) * 256 + cell(at[i * 3 + 1]!)) * 256 + cell(at[i * 3 + 2]!)) * 32 + bone[main]!;
+    let one = cells.get(key);
+    if (one === undefined) cells.set(key, (one = kept.push(i) - 1));
+    to[i] = one;
+  }
+  const index: number[] = [];
+  const seen = new Set<number>();
+  const order = geometry.index?.array;
+  const corner = (i: number) => to[order ? order[i]! : i]!;
+  for (let i = 0, end = order?.length ?? count; i < end; i += 3) {
+    const a = corner(i);
+    const b = corner(i + 1);
+    const c = corner(i + 2);
+    if (a === b || b === c || c === a) continue;
+    const low = Math.min(a, b, c);
+    const high = Math.max(a, b, c);
+    const key = (low * count + (a + b + c - low - high)) * count + high;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    index.push(a, b, c);
+  }
+  const pick = <T extends Float32Array | Uint16Array>(from: ArrayLike<number>, size: number, out: T): T => {
+    kept.forEach((i, n) => {
+      for (let k = 0; k < size; k++) out[n * size + k] = from[i * size + k]!;
     });
-    return mergeGeometries(outlines)!;
-  });
+    return out;
+  };
+  const light = new THREE.BufferGeometry();
+  light.setAttribute('position', new THREE.BufferAttribute(pick(at, 3, new Float32Array(kept.length * 3)), 3));
+  light.setAttribute('skinIndex', new THREE.BufferAttribute(pick(bone, 4, new Uint16Array(kept.length * 4)), 4));
+  light.setAttribute('skinWeight', new THREE.BufferAttribute(pick(weight, 4, new Float32Array(kept.length * 4)), 4));
+  light.setIndex(index);
+  return light;
+}
+
+/**
+ * Uma malha só com a silhueta de todas as peças, para a sombra sair em uma chamada em vez de dez. Ela é desenhada de
+ * novo em cada luz, e por isso leva só uma fração dos triângulos do corpo.
+ */
+export function silhouette(key: string, parts: () => readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  return once(`silhouette:${key}`, () => mergeGeometries(parts().map(simplify))!);
 }
 
 /** Porte: magro, comum ou forte. Engorda a malha pronta, sem refazer a conta. */
 export type Build = 0 | 1 | 2;
-export const BUILDS: readonly { core: number; limb: number }[] = [
+const BUILDS: readonly { core: number; limb: number }[] = [
   { core: -0.012, limb: -0.008 },
   { core: 0, limb: 0 },
   { core: 0.026, limb: 0.011 },

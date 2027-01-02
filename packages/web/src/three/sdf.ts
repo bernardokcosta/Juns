@@ -11,7 +11,7 @@ export const step = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 /** `Math.hypot` cuida de números gigantes que aqui não existem, e custa várias vezes mais. */
-export const length3 = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
+const length3 = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
 /** União com solda de largura `k`. */
 export const smin = (a: number, b: number, k: number) => {
   const h = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1);
@@ -51,16 +51,32 @@ function hash3(x: number, y: number, z: number): number {
   const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return s - Math.floor(s);
 }
+
+/**
+ * Os oito cantos de cada cubo do ruído, guardados para os pontos vizinhos: o seno deles era a maior parte do tempo de
+ * montar uma roupa. Cada linha tem o cubo e os cantos, e um cubo novo toma o lugar de outro.
+ */
+const CUBES = 4096;
+const corners = new Float64Array(CUBES * 11).fill(NaN);
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
 export function noise3(x: number, y: number, z: number): number {
   const i = Math.floor(x);
   const j = Math.floor(y);
   const k = Math.floor(z);
+  const c = (((i * 73_856_093) ^ (j * 19_349_663) ^ (k * 83_492_791)) & (CUBES - 1)) * 11;
+  if (corners[c] !== i || corners[c + 1] !== j || corners[c + 2] !== k) {
+    corners[c] = i;
+    corners[c + 1] = j;
+    corners[c + 2] = k;
+    for (let n = 0; n < 8; n++) corners[c + 3 + n] = hash3(i + (n & 1), j + ((n >> 1) & 1), k + (n >> 2));
+  }
   const u = step(0, 1, x - i);
   const v = step(0, 1, y - j);
-  const w = step(0, 1, z - k);
-  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-  const row = (dj: number, dk: number) => mix(hash3(i, j + dj, k + dk), hash3(i + 1, j + dj, k + dk), u);
-  return mix(mix(row(0, 0), row(1, 0), v), mix(row(0, 1), row(1, 1), v), w);
+  const near = mix(mix(corners[c + 3]!, corners[c + 4]!, u), mix(corners[c + 5]!, corners[c + 6]!, u), v);
+  const far = mix(mix(corners[c + 7]!, corners[c + 8]!, u), mix(corners[c + 9]!, corners[c + 10]!, u), v);
+  return mix(near, far, step(0, 1, z - k));
 }
 
 /** Blocos longe da superfície são pulados, primeiro os grandes e depois os pequenos: é o que deixa a malha fina sair barata. */
@@ -109,15 +125,15 @@ export function polygonize(field: Field, min: V, max: V, size: number): Surface 
   const points: number[] = [];
   const index: number[] = [];
   const v = new Float32Array(8);
+  /** Onde está cada canto da célula, a partir do primeiro. */
+  const corner = [0, 1, nx, nx + 1, nx * ny, nx * ny + 1, nx * ny + nx, nx * ny + nx + 1];
   const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]] as const;
   for (let k = 0; k < nz - 1; k++) {
     for (let j = 0; j < ny - 1; j++) {
       for (let i = 0; i < nx - 1; i++) {
         let inside = 0;
-        for (let c = 0; c < 8; c++) {
-          v[c] = values[at(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))]!;
-          if (v[c]! < 0) inside++;
-        }
+        const first = at(i, j, k);
+        for (let c = 0; c < 8; c++) if ((v[c] = values[first + corner[c]!]!) < 0) inside++;
         if (inside === 0 || inside === 8) continue;
         let sx = 0;
         let sy = 0;
@@ -133,7 +149,7 @@ export function polygonize(field: Field, min: V, max: V, size: number): Surface 
           sz += ((a >> 2) & 1) + (((b >> 2) & 1) - ((a >> 2) & 1)) * t;
           hits++;
         }
-        cell[at(i, j, k)] = points.length / 3;
+        cell[first] = points.length / 3;
         points.push(min[0] + (i + sx / hits) * size, min[1] + (j + sy / hits) * size, min[2] + (k + sz / hits) * size);
       }
     }

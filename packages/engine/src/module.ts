@@ -34,7 +34,13 @@ export interface Exports {
   page_crosses(ax: number, az: number, bx: number, bz: number, x: number, z: number, halfX: number, halfZ: number, margin: number): number;
 }
 
-const module = await WebAssembly.compile(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+/** O módulo vem comprimido dentro do script: ver `scripts/build.mjs`. */
+async function unpacked(): Promise<ArrayBuffer> {
+  const packed = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))]);
+  return new Response(packed.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+}
+
+const module = await WebAssembly.compile(await unpacked());
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

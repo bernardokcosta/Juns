@@ -11,7 +11,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '../../../..');
-export const RULES = path.join(root, 'packages/engine/dist/rules.wasm');
+const RULES = path.join(root, 'packages/engine/dist/rules.wasm');
 const PLUGIN = path.join(root, 'packages/server-plugin/dist/server.mjs');
 export const NAMES = ['Ana', 'Bia', 'Caio', 'Duda', 'Edu', 'Fabi'];
 export const accountOf = (person) => String(100 + person);

@@ -1,3 +1,13 @@
+const waiting: (() => void)[] = [];
+const { port1, port2 } = new MessageChannel();
+port1.onmessage = () => waiting.shift()?.();
+
+/** Logo depois do que já espera na página. Um `setTimeout` seguido de outro fica parado 4 ms por vez, e um segundo com a aba escondida. */
+export function soon(work: () => void): void {
+  waiting.push(work);
+  port2.postMessage(0);
+}
+
 /** Lançado quando a fatia acaba antes de montar mais uma peça. */
 const LATER = Symbol('fatia');
 let until = Infinity;

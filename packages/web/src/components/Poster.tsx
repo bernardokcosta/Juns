@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { MinigameId } from '@juns/engine';
+import { REEL_SECONDS, type MinigameId } from '@juns/engine';
 import type { Game } from '../game/game';
 import { INFO } from '../game/minigames';
-import { REEL_SECONDS } from '@juns/engine';
 import { useT } from '../i18n';
 import { useHud } from '../store';
 import { Controls } from './Controls';
@@ -35,8 +34,8 @@ function Reel({ drawn, last }: { drawn: readonly MinigameId[]; last: MinigameId 
   );
 }
 
-/** Antes de cada minijogo: o que vai ser jogado, a regra em uma frase e os controles. */
-export function Poster({ game, seconds }: { game: Game; seconds: number }) {
+/** Antes de cada minijogo: o que vai ser jogado, a regra em uma frase e os controles. Com `leaving`, ele só termina de subir. */
+export function Poster({ game, seconds, leaving }: { game: Game; seconds: number; leaving: boolean }) {
   const t = useT();
   const minigame = useHud((s) => s.minigame);
   const drawn = useHud((s) => s.drawn);
@@ -53,16 +52,16 @@ export function Poster({ game, seconds }: { game: Game; seconds: number }) {
     return () => clearTimeout(timer);
   }, [landed]);
   useEffect(() => {
-    if (!alone) return;
+    if (!alone || leaving) return;
     const skip = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Enter') game.skipPoster();
     };
     window.addEventListener('keydown', skip);
     return () => window.removeEventListener('keydown', skip);
-  }, [alone, game]);
+  }, [alone, leaving, game]);
   const info = INFO[minigame];
   return (
-    <section className={`poster${landed ? ' landed' : ''}`} aria-live="polite">
+    <section className={`poster${landed ? ' landed' : ''}${leaving ? ' leaving' : ''}`} aria-live="polite">
       {spins ? <Reel drawn={drawn} last={minigame} /> : <img className="poster-image" src={info.image} alt="" />}
       <div className="poster-text">
         {games > 1 && <p className="poster-round">{t('gameOf', { n: spot, total: games })}</p>}
@@ -75,7 +74,7 @@ export function Poster({ game, seconds }: { game: Game; seconds: number }) {
             </p>
             <Controls minigame={minigame} touch={touch} />
             {alone && (
-              <button className="plain" onClick={() => game.skipPoster()}>
+              <button className="plain" disabled={leaving} onClick={() => game.skipPoster()}>
                 {t('skip')}
               </button>
             )}
@@ -84,6 +83,9 @@ export function Poster({ game, seconds }: { game: Game; seconds: number }) {
           <h2 style={fit(t('drawing'))}>{t('drawing')}</h2>
         )}
       </div>
+      <i className="gauge poster-time" aria-hidden="true">
+        <b style={{ animationDuration: `${seconds}s` }} />
+      </i>
     </section>
   );
 }

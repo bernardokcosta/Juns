@@ -8,6 +8,8 @@ Comandos e estrutura: `README.md`.
   rodam iguais, a 128 passos por segundo. Regra repetida em TypeScript é erro: peça ao módulo por `src/questions.ts`.
 - **O módulo é puro e determinístico.** Sem relógio, acaso ou dependência que não esteja no `Cargo.toml` por um bom motivo.
   O sorteio usa `Rng`, o tempo é `DT` e passos inteiros, e seno, raiz e parentes vêm de `math.rs`, que leva a `libm`.
+- **Campo que se calcula** (o lugar de cada pessoa na Triagem, por exemplo) vai por `derived`: a página o lê, e a rede não o leva.
+  Faltou um, a página recebe `undefined` e o boneco some sem erro nenhum. `session.test.ts` confere o lugar de todos.
 - **Minijogo novo** ganha uma pasta em `rules/` e uma variante em `Id`, `Game` e `Bot` (`world.rs`). O estado diz os campos uma
   vez, em `Fields` (`fields.rs`), e daí saem a rede e o que a página lê. No web, precisa de uma `Arena` (`three/arena.ts`), de nome, regra, imagem e controles em
   `game/minigames.ts` e das ordens da tela em `components/Hud.tsx`. A imagem é uma foto do próprio jogo.
@@ -27,6 +29,11 @@ Comandos e estrutura: `README.md`.
   tamanho do canvas no meio da rodada: com a placa cheia isso trava por até um segundo.
 - **Quadros:** `FramePace` (`game/pace.ts`) limita acima de 170 Hz, menos com a mira na mão. O `dt` do desenho é o tempo
   desde o último desenho, e não desde o último passo: em sala o relógio do worker anda entre os dois.
+- **Atrás de menu, cartaz ou pausa** (`Game.behind`) a cena sai a 75 quadros por segundo: ninguém vê mais do que isso ali.
+- **Menus pelo controle:** `game/padMenu.ts` anda por qualquer botão visível da tela e manda Escape no B. Tela nova fecha com Escape.
+- **Abertura:** o pacote entra em partes (`vite.config.ts`), pedidas já no `index.html`, e as regras vão comprimidas dentro do
+  JavaScript: assim o base64 delas fica menor do que só com o gzip do servidor.
+  Espera entre fatias usa `soon`, e não `setTimeout`, que para 4 ms por vez.
 - **A sombra das pessoas é uma malha só**, leve e invisível (`silhouette`, `shadowOnly`). Bonecos passam de uma rodada
   para a outra: o que a cena muda neles tem de voltar em `Person.stand`.
 - **Mouse preso:** o navegador o solta ao trocar de tela cheia, e só um clique prende de novo. `InputHub.onLoose` avisa, a tela

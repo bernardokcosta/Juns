@@ -381,7 +381,7 @@ const COLLARED = collar('open', 0.007, false);
 
 const box2 = (x: number, y: number, cx: number, cy: number, hx: number, hy: number) => Math.max(Math.abs(x - cx) - hx, Math.abs(y - cy) - hy);
 
-export const SHELLS = {
+const SHELLS = {
   vest: {
     key: 'vest',
     ink: 'trim',

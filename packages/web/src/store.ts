@@ -57,6 +57,9 @@ export interface HudState {
   turn: number;
   turns: number;
   clock: number;
+  /** Quanto sobra do tempo da vez e quanto já carregou da arma, de 0 a 1. */
+  timeLeft: number;
+  loaded: number;
   armed: boolean;
   aimedAt: boolean;
   arrivedId: string | null;
@@ -77,6 +80,8 @@ export interface HudState {
   /** A última rodada fechou o minijogo e pagou XP. */
   closed: boolean;
   touch: boolean;
+  /** A última coisa usada foi um controle. */
+  pad: boolean;
   muted: boolean;
   volume: number;
   graphics: Graphics;
@@ -113,6 +118,8 @@ export const useHud = create<HudState>(() => ({
   turn: 1,
   turns: 1,
   clock: 0,
+  timeLeft: 0,
+  loaded: 1,
   armed: false,
   aimedAt: false,
   arrivedId: null,
@@ -127,6 +134,7 @@ export const useHud = create<HudState>(() => ({
   rounds: 1,
   closed: false,
   touch: false,
+  pad: false,
   muted: savedMuted(),
   volume: savedVolume(),
   graphics: savedGraphics(),

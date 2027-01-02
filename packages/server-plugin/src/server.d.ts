@@ -130,6 +130,7 @@ export interface GameHost {
   /** By id. Whoever does not exist is left out. */
   getProfiles(spaceId: string, userIds: readonly string[]): Record<string, Profile>;
   readonly progression: {
+    /** Throws an error with the name `GameProgressionError` if something in it is not right. */
     settleRound(round: Round): SettledRound;
     readRanking(spaceId: string, userId: string, page: { limit: number; offset: number }): Ranking;
   };

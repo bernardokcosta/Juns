@@ -19,7 +19,8 @@ export function open(): Promise<Veyvox | null>;
 /** Something that Veyvox, or the server of the game, did not do. */
 export class VeyvoxError extends Error {
   /**
-   * Why: a code of the server, or `unreachable` if it did not answer, and `not_permitted`, `closed`,
+   * Why: a code of the server such as `game_room_not_found`, `game_voice_required`, `game_crashed` or
+   * `game_disabled`, `unreachable` if it did not answer, and `not_permitted`, `closed`,
    * `invalid`, `too_large`, `too_many` or `replaced`.
    */
   readonly code: string;

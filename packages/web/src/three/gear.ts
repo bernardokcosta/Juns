@@ -36,7 +36,6 @@ const smooth: Field = (x, y, z) => {
 };
 const cyl = (r: number, h: number, s = 22, r2 = r) => new THREE.CylinderGeometry(r2, r, h, s);
 const ring = (r: number, t: number, s = 26, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, 8, s, arc);
-const lathe = (points: [number, number][], s = 34) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), s);
 
 /** Dá cor branca a formas comuns, para dividirem o material com as esculpidas. */
 function plain(geometry: THREE.BufferGeometry, tone = 1): THREE.BufferGeometry {

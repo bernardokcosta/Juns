@@ -12,7 +12,13 @@
     <title>JUNS</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- O mesmo que o jogo mostra enquanto monta a cena, para a tela não abrir vazia. -->
+    <div id="root">
+      <div class="splash">
+        <p class="logo">JUNS</p>
+        <i class="gauge busy"><b></b></i>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

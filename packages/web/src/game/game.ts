@@ -30,9 +30,10 @@ import { leaveCall } from '../veyvox/leave';
 import type { Veyvox } from '../veyvox/veyvox';
 import { GameView } from '../three/view';
 import { Sfx } from './audio';
-import { InputHub } from './input';
+import { findPad, InputHub } from './input';
 import type { Look } from './look';
 import { FramePace } from './pace';
+import { PadMenu } from './padMenu';
 import type { MatchPlan } from './plan';
 import { buildRoster, COLORS } from './roster';
 import { keepAwake } from './screen';
@@ -82,6 +83,7 @@ export class Game {
   private raf = 0;
   private last = 0;
   private readonly pace = new FramePace();
+  private readonly padMenu = new PadMenu();
   /** Tempo que a partida andou desde o último desenho. */
   private undrawn = 0;
   private hudIn = 0;
@@ -90,6 +92,8 @@ export class Game {
   private plan: MatchPlan | null = null;
   private news: { text: string; left: number } | null = null;
   private wasArmed = false;
+  /** Linha de Tiro: a recarga em curso inteira. Ela encurta a cada tiro, e só as regras sabem quanto. */
+  private fullReload = 0;
   /** Último erro seu na Triagem, enquanto está na tela. */
   private wrong: { kind: 'tool' | 'art'; left: number } | null = null;
   private surging = false;
@@ -121,11 +125,10 @@ export class Game {
     this.input.anglePerPixel = () => this.view.anglePerPixel;
     this.input.zoom = () => this.view.zoom;
     this.input.onTouch = () => {
-      if (!useHud.getState().touch) useHud.setState({ touch: true });
+      this.holds(true, false);
     };
-    this.input.onKeyboard = () => {
-      if (useHud.getState().touch) useHud.setState({ touch: false });
-    };
+    this.input.onKeyboard = () => this.holds(false, false);
+    this.input.onPad = () => this.holds(false, true);
     this.input.onPause = () => this.togglePause();
     // A tela pede um clique. Sozinho, perder o mouse também pausa; em sala a partida continua.
     this.input.onLoose = (loose, dropped) => {
@@ -156,6 +159,13 @@ export class Game {
       if (!visible) this.input.clear();
     });
     this.sitDown();
+  }
+
+  /** O que a pessoa tem na mão: decide quais botões as telas ensinam. */
+  private holds(touch: boolean, pad: boolean): void {
+    const was = useHud.getState();
+    if (was.touch !== touch || was.pad !== pad) useHud.setState({ touch, pad });
+    document.documentElement.classList.toggle('with-pad', pad);
   }
 
   get youIndex(): number {
@@ -499,8 +509,23 @@ export class Game {
   private readonly frame = (now: number): void => {
     this.raf = requestAnimationFrame(this.frame);
     if (!this.view.ready) this.pace.forget();
-    if (this.pace.due(now, this.view.menu, this.input.sight !== null)) this.advance(now, this.shown);
+    this.steerMenu(now);
+    if (this.pace.due(now, this.behind, this.input.sight !== null)) this.advance(now, this.shown);
   };
+
+  /** A cena está atrás de um menu, da pausa de quem joga sozinho ou do cartaz: não precisa de todos os quadros. */
+  private get behind(): boolean {
+    return this.view.menu || this.session.hold > 0 || (!this.room && useHud.getState().paused);
+  }
+
+  private steerMenu(now: number): void {
+    const pad = findPad();
+    if (!pad) return;
+    const { screen, paused, settings, poster } = useHud.getState();
+    if (screen === 'play' && !paused && !settings && poster === null) return this.padMenu.rest(pad);
+    if (this.padMenu.update(pad, now)) this.input.onPad();
+    this.input.holdPad(pad);
+  }
 
   private advance(now: number, draw: boolean): void {
     const dt = Math.max(0, Math.min(0.25, (now - this.last) / 1000));
@@ -527,7 +552,7 @@ export class Game {
     this.undrawn = Math.min(0.25, this.undrawn + dt);
     if (draw) {
       this.view.sight(this.input.sight);
-      this.view.wanted = 1 / (this.pace.period * this.pace.every(this.view.menu, this.input.sight !== null));
+      this.view.wanted = 1 / (this.pace.period * this.pace.every(this.behind, this.input.sight !== null));
       this.view.render(this.session, this.undrawn);
       this.undrawn = 0;
       for (const listener of this.onFrame) listener(this);
@@ -702,6 +727,7 @@ export class Game {
     const shooter = shooterOf(state);
     const you = this.youIndex;
     const armed = state.phase === 'run' && state.reload <= 0;
+    this.fullReload = state.reload <= 0 ? 0 : Math.max(this.fullReload, state.reload);
     const me = state.players[you];
     let near = Infinity;
     if (armed && me?.alive && you !== shooter) {
@@ -719,6 +745,8 @@ export class Game {
       turn: state.turn + 1,
       turns: state.order.length,
       clock: state.phase === 'run' ? Math.max(0, Math.ceil(state.duration - state.t)) : 0,
+      timeLeft: Math.max(0, 1 - state.t / state.duration),
+      loaded: this.fullReload > 0 ? 1 - state.reload / this.fullReload : 1,
     };
   }
 
@@ -728,7 +756,8 @@ export class Game {
     const closed = session.settled && match.closed;
     const table = closed ? match.table : match.inGame;
     const at = session.settled ? match.last : match.next;
-    const players: HudPlayer[] = session.roster.map((c, i) => {
+    const { players: before } = useHud.getState();
+    const now: HudPlayer[] = session.roster.map((c, i) => {
       const p = state.players[i]!;
       const m = match.players[i]!;
       const roundPlace = session.settled ? m.lastPlace : 0;
@@ -750,6 +779,9 @@ export class Game {
         score: 'points' in p ? p.points : null,
       };
     });
+    // Nada mudou para ninguém: a mesma lista de antes poupa as telas de se refazerem.
+    const same = before.length === now.length && now.every((p, i) => (Object.keys(p) as (keyof HudPlayer)[]).every((k) => p[k] === before[i]![k]));
+    const players = same ? before : now;
     useHud.setState({
       players,
       closed,

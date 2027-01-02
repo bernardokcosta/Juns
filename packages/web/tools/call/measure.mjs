@@ -82,6 +82,8 @@ async function once(build, game, net) {
     await call.inGame(0, `void setInterval(() => game.room.info.phase === 'round' && game.nextRound(), 200)`);
     // Um pouco de partida antes de contar: o cartaz e a montagem da cena são outra medida.
     await call.until(seat, `game.session.minigame === '${game}' && !game.view.menu && game.session.hold <= 0 && game.session.state.t > 1 && game.view.prepared.get(game.view.scenePass.scene) === true && measure.shown`, 60);
+    // Num computador ocupado, a página de alguém pode abrir só agora.
+    for (let i = 0; i < people; i++) await call.until(i, 'window.measure && window.game?.session.state.t > 0', 60);
     await call.inPage('stats.forEach((s) => Object.keys(s).forEach((k) => (s[k] = 0))), 0');
     process.stderr.write(`${game} ${build} ${net}: pronto em ${((performance.now() - t0) / 1000).toFixed(0)} s\n`);
     for (let i = 0; i < people; i++) await call.inGame(i, 'measure.start()');

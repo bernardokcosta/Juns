@@ -14,6 +14,7 @@ import { capShine, castUnseen, Kit, separate } from './kit';
 import { guessQuality, LADDER, Pacer, pixelRatio, rungOf, type Graphics, type Quality } from './quality';
 import { FurnaceArena } from './furnaceArena';
 import { ShedArena } from './shedArena';
+import { soon } from './slices';
 import { softDot } from './textures';
 import { Wardrobe, type Framing } from './wardrobe';
 import { YardArena } from './yardArena';
@@ -199,7 +200,7 @@ export class GameView {
       if (edition !== this.edition) return;
       const until = performance.now() + SLICE;
       while (textures.length && performance.now() < until) this.renderer.initTexture(textures.pop()!);
-      if (textures.length) return void setTimeout(load);
+      if (textures.length) return soon(load);
       warm(4);
     };
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
@@ -306,7 +307,7 @@ export class GameView {
     const { arena } = this;
     const enter = () => {
       if (this.waiting !== missed) return;
-      if (!arena.sew(session, SLICE)) return void setTimeout(enter);
+      if (!arena.sew(session, SLICE)) return soon(enter);
       this.waiting = null;
       arena.reset(session);
       separate(arena.scene);

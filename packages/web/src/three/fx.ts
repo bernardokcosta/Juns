@@ -116,7 +116,7 @@ export class Arcs {
   private readonly bolts: { from: THREE.Vector3; to: THREE.Vector3; life: number }[] = [];
   private static readonly SEGMENTS = 9;
 
-  constructor(private readonly count: number) {
+  constructor(count: number) {
     const n = Arcs.SEGMENTS;
     const geometry = new THREE.BufferGeometry();
     this.position = new THREE.BufferAttribute(new Float32Array(count * (n + 1) * 6), 3).setUsage(THREE.DynamicDrawUsage);

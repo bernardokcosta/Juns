@@ -22,6 +22,8 @@ pub trait Fields {
     fn left(&mut self, name: &'static str, ticks: &mut u32);
     /// Quantos passos algo dura, no máximo `longest` segundos.
     fn span(&mut self, name: &'static str, ticks: &mut u32, longest: u32);
+    /// Número que sai dos outros campos: a página o lê, e a rede não o leva.
+    fn derived(&mut self, _name: &'static str, _value: f64) {}
     /// Este percurso escreve no estado em vez de só ler?
     fn writes(&self) -> bool {
         false
@@ -139,6 +141,9 @@ pub struct Show<'a> {
 }
 
 impl Fields for Show<'_> {
+    fn derived(&mut self, _: &'static str, value: f64) {
+        self.out.push(value);
+    }
     fn real(&mut self, _: &'static str, value: &mut f64, _: f64) {
         self.out.push(*value);
     }
@@ -164,6 +169,9 @@ impl Fields for Show<'_> {
 pub struct Names(pub Vec<String>);
 
 impl Fields for Names {
+    fn derived(&mut self, name: &'static str, _: f64) {
+        self.0.push(name.into());
+    }
     fn real(&mut self, name: &'static str, _: &mut f64, _: f64) {
         self.0.push(name.into());
     }

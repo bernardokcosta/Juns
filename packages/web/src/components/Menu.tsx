@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Game } from '../game/game';
 import { NAME_LENGTH } from '../game/roster';
 import { saveCount, savedCount, savedName, savedPlan, savePlan } from '../game/settings';
@@ -13,6 +13,27 @@ import { WardrobeButton } from './Wardrobe';
 /** Código que veio no convite. Fica depois do #, que o navegador não manda para o servidor. */
 function invitedCode(): string {
   return cleanCode(new URLSearchParams(location.hash.slice(1)).get('sala') ?? '');
+}
+
+function Title() {
+  const t = useT();
+  return (
+    <header className="title">
+      <h1 className="logo">JUNS</h1>
+      <p className="pitch">{t('pitch')}</p>
+    </header>
+  );
+}
+
+/** O aviso de conteúdo e a versão, que ajuda quando alguém conta um problema. */
+function Foot() {
+  const t = useT();
+  return (
+    <p className="small foot">
+      <span>{t('blood')}</span>
+      <span dir="ltr">v{__VERSION__}</span>
+    </p>
+  );
 }
 
 export function Menu({ game }: { game: Game }) {
@@ -33,9 +54,8 @@ export function Menu({ game }: { game: Game }) {
 
   return (
     <section className="menu">
-      <h1 className="logo">JUNS</h1>
-      <p className="pitch">{t('pitch')}</p>
-      <div className="plate menu-plate">
+      <Title />
+      <div className="gates">
         <div className="identity">
           <label className="field">
             <span>{t('yourName')}</span>
@@ -54,44 +74,37 @@ export function Menu({ game }: { game: Game }) {
             {t(notice)}
           </p>
         )}
-        <div className="ways">
-          <form className="way" onSubmit={join}>
-            <h2>{t('withFriends')}</h2>
-            <button
-              className="push"
-              type="button"
-              disabled={joining}
-              onClick={() => void game.createRoom(savedName(t('player')), savedCount(), savedPlan())}
-            >
-              {t(joining ? 'connecting' : 'createRoom')}
-            </button>
-            <div className="join">
-              <label className="field">
-                <span>{t('roomCode')}</span>
-                <input
-                  className="code-input"
-                  dir="ltr"
-                  value={code}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  onChange={(e) => setCode(cleanCode(e.target.value))}
-                />
-              </label>
-              <button className="push steel small-push" type="submit" disabled={joining || code.length !== CODE_LENGTH}>
-                {t('join')}
-              </button>
-            </div>
-          </form>
-          <div className="way">
-            <h2>{t('alone')}</h2>
-            <p>{t('aloneHint')}</p>
-            <button className="push steel" type="button" disabled={joining} onClick={() => game.openSetup(true)}>
-              {t('buildMatch')}
-            </button>
-          </div>
-        </div>
-        <p className="small">{t('blood')}</p>
+        <button
+          className="gate main-gate"
+          type="button"
+          disabled={joining}
+          onClick={() => void game.createRoom(savedName(t('player')), savedCount(), savedPlan())}
+        >
+          <strong>{t(joining ? 'connecting' : 'createRoom')}</strong>
+          <span>{t('withFriends')}</span>
+        </button>
+        <form className="join" onSubmit={join}>
+          <label className="field">
+            <span>{t('roomCode')}</span>
+            <input
+              className="code-input"
+              dir="ltr"
+              value={code}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              onChange={(e) => setCode(cleanCode(e.target.value))}
+            />
+          </label>
+          <button className="push steel small-push" type="submit" disabled={joining || code.length !== CODE_LENGTH}>
+            {t('join')}
+          </button>
+        </form>
+        <button className="gate" type="button" disabled={joining} onClick={() => game.openSetup(true)}>
+          <strong>{t('buildMatch')}</strong>
+          <span>{t('aloneHint')}</span>
+        </button>
+        <Foot />
       </div>
     </section>
   );
@@ -103,9 +116,8 @@ export function CallWait({ game }: { game: Game }) {
   const notice = useHud((s) => s.notice);
   return (
     <section className="menu">
-      <h1 className="logo">JUNS</h1>
-      <p className="pitch">{t('pitch')}</p>
-      <div className="plate menu-plate">
+      <Title />
+      <div className="gates">
         {notice ? (
           <p className="warning" role="alert">
             {t(notice)}
@@ -121,7 +133,7 @@ export function CallWait({ game }: { game: Game }) {
             {t('leaveRoom')}
           </button>
         </div>
-        <p className="small">{t('blood')}</p>
+        <Foot />
       </div>
     </section>
   );
@@ -136,6 +148,13 @@ export function Setup({ game }: { game: Game }) {
     setPlan(next);
     savePlan(next);
   };
+  useEffect(() => {
+    const leave = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') game.openSetup(false);
+    };
+    window.addEventListener('keydown', leave);
+    return () => window.removeEventListener('keydown', leave);
+  }, [game]);
   return (
     <div className="board">
       <section className="plate board-plate" aria-labelledby="setup-title">

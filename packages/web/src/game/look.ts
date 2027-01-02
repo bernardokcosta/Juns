@@ -26,7 +26,7 @@ export const PARTS = {
 } as const;
 export type LookPart = keyof typeof PARTS;
 export type Look = Record<LookPart, number>;
-export const LOOK_PARTS = Object.keys(PARTS) as LookPart[];
+const LOOK_PARTS = Object.keys(PARTS) as LookPart[];
 
 export const packLook = (look: Look): number[] => LOOK_PARTS.map((part) => look[part]);
 

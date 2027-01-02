@@ -5,8 +5,8 @@ Jogo de festa 3D com minijogos curtos, para os canais de voz do
 
 **Jogar agora:** https://bernardokcosta.github.io/Juns/
 
-**Estado:** protótipo. Dá para jogar três minijogos contra bots ou com até 6 pessoas, no navegador por código de
-sala ou dentro de uma chamada do Veyvox.
+**Estado:** em desenvolvimento, com três dos dez minijogos planejados. Dá para jogar contra bots ou com até 6 pessoas, no
+navegador por código de sala ou dentro de uma chamada do Veyvox.
 
 Contém violência e sangue.
 
@@ -131,6 +131,9 @@ passarem. No terceiro erro, quem queima é você.** O último vivo vence.
 | Mirar o fuzil | Mouse | Alavanca | Arrastar o dedo, até em cima do botão de tiro |
 | Atirar | Clique ou Espaço | A ou X | Botão vermelho |
 
+O controle também anda pelos menus: alavanca ou direcional escolhe, A confirma, e B ou Start volta. A tela mostra os
+botões do que você tem na mão.
+
 O jogo se ajusta a telas do celular ao monitor de 24 polegadas, em pé ou deitado. No celular e no tablet dá para
 fazer tudo só com toque: o direcional nasce onde o dedo encosta e acompanha o dedo. Onde o navegador deixa, há um
 botão de tela cheia no menu, e a tela não apaga durante a partida.
@@ -146,6 +149,7 @@ Uma pessoa cria a sala e passa o código ou o convite; os lugares vazios viram b
 - **Quem chega no meio** assiste e entra na partida seguinte.
 - **A conexão é direta entre os navegadores** (WebRTC). O servidor público do PeerJS só apresenta os dois
   lados, então ele precisa estar no ar para alguém entrar. Redes de empresa ou escola podem bloquear.
+- **O navegador** precisa ser de 2023 para cá: Chrome ou Edge 103, Firefox 113 ou Safari 16.4.
 - **Internet fraca:** quem está atrasado recebe só o retrato mais novo da partida, em vez de uma fila de velhos.
 - Conexão direta quer dizer que os participantes da sala podem descobrir o IP uns dos outros.
 
@@ -153,7 +157,7 @@ Para publicar: envie o repositório para o GitHub e, em Settings > Pages, escolh
 O fluxo está em `.github/workflows/pages.yml`.
 
 Para lançar uma versão do plugin: mude `version` no `package.json` da raiz, faça o commit e envie a etiqueta de mesmo
-número, como `v0.1.0`. O fluxo `.github/workflows/release.yml` testa, monta o pacote e cria a release.
+número, como `v0.3.0`. O fluxo `.github/workflows/release.yml` testa, monta o pacote e cria a release.
 
 ## Estrutura
 
@@ -171,7 +175,7 @@ packages/engine/  as regras, em Rust, como um módulo WebAssembly só, e a ponte
   tools/            relatório de equilíbrio
 packages/server-plugin/  lado do servidor no Veyvox: cartão da sala, nomes e XP (@juns/server-plugin)
 packages/web/     React 19, Vite, Zustand e Three.js (@juns/web)
-  src/game/         sessão, plano da partida, ajustes, controles e sons
+  src/game/         sessão, plano da partida, ajustes, controles, menus pelo controle e sons
   src/i18n/         idiomas: um JSON por língua, carregado só quando usado
   src/net/          a sala vista daqui, a sala rodando na página e o transporte WebRTC
   src/veyvox/       ponte com o Veyvox, porta para a sala no servidor e sons

@@ -63,6 +63,9 @@ impl Player {
         if f.writes() {
             self.stand();
         }
+        f.derived("x", self.at.x);
+        f.derived("z", self.at.z);
+        f.derived("face", self.face);
         f.flag("alive", &mut self.alive);
         f.int("next", &mut self.next, 0, 100_000);
         f.int("burnt", &mut self.burnt, 0, 255);

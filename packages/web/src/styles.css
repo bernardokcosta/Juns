@@ -16,6 +16,10 @@
   --sar: env(safe-area-inset-right, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
+  /* Para onde o texto corre: degradês e deslocamentos acompanham o árabe. */
+  --onward: to right;
+  --way: 1;
+  --glass: rgb(17 16 14 / 0.78);
   /* Monitor grande: tudo que está em rem cresce junto. Até uns 1650 × 860, fica no tamanho normal. */
   font-size: clamp(100%, min(0.95vw, 1.85vh), 160%);
   text-size-adjust: 100%;
@@ -34,6 +38,10 @@
 :root:is(:lang(ru), :lang(uk), :lang(ar), :lang(hi), :lang(th), :lang(zh), :lang(ja), :lang(ko)) {
   --heavy: 800;
   --text: 'Barlow Semi Condensed', system-ui, sans-serif;
+}
+:root[dir='rtl'] {
+  --onward: to left;
+  --way: -1;
 }
 /* Separar as letras quebraria a escrita ligada. */
 :root:lang(ar) * {
@@ -87,7 +95,8 @@ select {
 button {
   cursor: pointer;
 }
-:focus-visible {
+:focus-visible,
+.with-pad :focus {
   outline: 3px solid var(--amber);
   outline-offset: 3px;
 }
@@ -100,6 +109,59 @@ button {
 .stage canvas {
   display: block;
   touch-action: none;
+  opacity: 0;
+}
+.stage.lit canvas {
+  opacity: 1;
+  transition: opacity 0.7s ease-out;
+}
+
+/* As telas entram em vez de surgir. Só transparência e posição: a placa de vídeo faz sozinha. */
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.1rem);
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--way) * -1.6rem));
+  }
+}
+.board,
+.veil,
+.wear-panel {
+  animation: appear 0.22s ease-out;
+}
+.board-plate,
+.result,
+.settings,
+.click-to-aim .plate {
+  animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+
+/* Barra fina: tempo, recarga e espera. */
+.gauge {
+  display: block;
+  height: 0.3125rem;
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.6);
+}
+.gauge b {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left;
+  transition: transform 0.1s linear;
+}
+[dir='rtl'] .gauge b {
+  transform-origin: right;
 }
 
 /* Painel de chapa: uma fita zebrada gasta em cima, o resto liso. */
@@ -135,10 +197,6 @@ button {
   letter-spacing: 0.02em;
   box-shadow: inset 0 -4px 0 var(--alarm-deep);
   transition: background 120ms;
-}
-.way > .push {
-  padding-inline: 0.75rem;
-  white-space: nowrap;
 }
 .push:active {
   background: #a92a15;
@@ -184,14 +242,6 @@ button {
   text-underline-offset: 4px;
 }
 
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 /* Enquanto o jogo é montado. */
 .splash {
   position: absolute;
@@ -201,6 +251,26 @@ button {
   justify-items: center;
   color: var(--ash);
   font-weight: 700;
+}
+.splash .logo {
+  margin-bottom: 1rem;
+}
+.busy {
+  width: 11rem;
+  margin-top: 0.75rem;
+  color: var(--alarm);
+}
+.busy b {
+  width: 40%;
+  animation: busy 1.1s ease-in-out infinite alternate;
+}
+@keyframes busy {
+  from {
+    transform: translateX(-20%);
+  }
+  to {
+    transform: translateX(170%);
+  }
 }
 
 /* Menu. Margens automáticas centralizam sem cortar o topo quando a tela é baixa. */
@@ -215,23 +285,114 @@ button {
   inset: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  width: min(41.25rem, 100%);
+  gap: clamp(1rem, 3.4vh, 2.25rem);
+  isolation: isolate;
   padding-block: 1.25rem max(1.25rem, var(--sab));
-  padding-inline: max(clamp(1rem, 5vw, 4.5rem), var(--sal)) 0;
+  padding-inline: max(clamp(1rem, 6vw, 6.5rem), var(--sal)) 1rem;
   overflow-y: auto;
   scrollbar-width: none;
+}
+/* O lado do texto escurece, e o resto da tela é da cena. */
+.menu::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(var(--onward), rgb(9 8 7 / 0.94), rgb(9 8 7 / 0.8) min(30rem, 42%), transparent min(56rem, 78%));
+  animation: appear 0.5s ease-out;
+}
+.title {
+  animation: slide-in 0.4s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
 }
 .logo {
   font: 400 clamp(4.6rem, 13vh, 8.4rem) / 0.86 var(--display);
   color: var(--bone);
   text-shadow: 0 6px 34px rgb(0 0 0 / 0.9);
-  margin-bottom: 0.875rem;
+  margin: 0 0 0.75rem;
 }
-.menu-plate {
-  padding: 2rem 1.75rem 1.375rem;
+.gates {
   display: grid;
+  gap: 0.75rem;
+  width: min(27rem, 100%);
+}
+.gates > * {
+  animation: slide-in 0.4s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+}
+.gates > :nth-child(2) {
+  animation-delay: 50ms;
+}
+.gates > :nth-child(3) {
+  animation-delay: 100ms;
+}
+.gates > :nth-child(4) {
+  animation-delay: 150ms;
+}
+.gates > :nth-child(n + 5) {
+  animation-delay: 200ms;
+}
+/* Cada caminho do menu é uma chapa larga, que avança quando é a escolhida. */
+.gate {
+  --edge: #6b6456;
+  position: relative;
+  display: grid;
+  gap: 0.25rem;
+  min-height: 4.25rem;
+  padding: 0.75rem 1.25rem 0.8125rem 1.5rem;
+  padding-inline: 1.5rem 1.25rem;
+  align-content: center;
+  text-align: start;
+  border: 0;
+  border-inline-start: 0.4375rem solid var(--edge);
+  border-radius: 0;
+  background: linear-gradient(var(--onward), rgb(58 55 48 / 0.96), rgb(34 32 28 / 0.9));
+  transition:
+    translate 140ms ease-out,
+    filter 140ms;
+}
+.gate strong {
+  font: var(--heavy) 1.6rem / 1.05 var(--display);
+  letter-spacing: 0.015em;
+}
+.gate span {
+  font-size: 1.04rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #c4bda9;
+}
+.main-gate {
+  --edge: #ff6a4d;
+  background: linear-gradient(var(--onward), var(--alarm), #8e2413);
+}
+.main-gate strong {
+  font-size: 2rem;
+  color: #fff6e8;
+}
+.main-gate span {
+  color: #f3cdbf;
+}
+.gate:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.gate:focus-visible:not(:disabled),
+.with-pad .gate:focus {
+  translate: calc(var(--way) * 0.5rem) 0;
+  filter: brightness(1.18);
+}
+@media (hover: hover) {
+  .gate:hover:not(:disabled) {
+    translate: calc(var(--way) * 0.5rem) 0;
+    filter: brightness(1.18);
+  }
+}
+.gate:active:not(:disabled) {
+  filter: brightness(0.9);
+}
+.foot {
+  display: flex;
+  justify-content: space-between;
   gap: 1rem;
+  text-shadow: 0 1px 4px #000;
 }
 .board-plate h2,
 .result h2 {
@@ -239,33 +400,15 @@ button {
   color: var(--bone);
 }
 .pitch {
+  max-width: 27rem;
   font-size: 1.3rem;
   font-weight: 600;
-  margin-bottom: 0.875rem;
+  line-height: 1.3;
   text-shadow: 0 2px 10px rgb(0 0 0 / 0.95);
 }
-.ways {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.625rem;
-}
-.way {
-  display: grid;
-  gap: 0.75rem;
-  align-content: space-between;
-}
-.way + .way {
-  padding-inline-start: 1.625rem;
-  border-inline-start: 1px solid var(--line);
-}
-.way h2,
 .board-side h3 {
   margin: 0;
   font: var(--heavy) 1.3rem / 1.1 var(--display);
-}
-.way p {
-  line-height: 1.35;
-  color: var(--ash);
 }
 .join {
   display: grid;
@@ -425,6 +568,12 @@ kbd {
   border: 1px solid #857d6c;
   border-bottom-width: 3px;
   border-radius: 3px;
+}
+/* Botões e alavanca do controle são redondos. */
+.round-key {
+  min-width: 1.75em;
+  border-radius: 1em;
+  background: #3b372f;
 }
 
 /* Vestiário: a pessoa de um lado, as peças do outro. */
@@ -1028,6 +1177,38 @@ kbd {
   overflow-y: auto;
   border-inline-start: 9px solid var(--alarm);
 }
+/* Terminado o tempo, sobe como o portão do galpão. */
+.poster.leaving {
+  pointer-events: none;
+  animation: lift 0.42s cubic-bezier(0.6, 0, 0.8, 0.4) forwards;
+}
+@keyframes lift {
+  to {
+    transform: translateY(-101%);
+  }
+}
+.poster-time {
+  position: absolute;
+  inset: auto 0 0;
+  color: var(--alarm);
+}
+.poster-time b {
+  animation: drain linear forwards;
+}
+@keyframes drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+.poster.landed .poster-text > * {
+  animation: rise 0.3s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+}
+.poster.landed .poster-text > :nth-child(n + 3) {
+  animation-delay: 80ms;
+}
+.poster.landed .poster-text > :nth-child(n + 5) {
+  animation-delay: 160ms;
+}
 .poster-round {
   font-size: 1.2rem;
   font-weight: 700;
@@ -1077,9 +1258,10 @@ kbd {
   align-items: center;
   gap: 0.5625rem;
   height: 2rem;
-  min-width: 9.375rem;
-  padding-inline-end: 0.6875rem;
-  background: rgb(17 16 14 / 0.78);
+  min-width: 10.5rem;
+  padding-inline-end: 0.875rem;
+  background: linear-gradient(var(--onward), rgb(17 16 14 / 0.88) 55%, rgb(17 16 14 / 0.5));
+  transition: opacity 0.3s;
 }
 .roster-title {
   font-weight: 700;
@@ -1105,7 +1287,8 @@ kbd {
   white-space: nowrap;
 }
 .entry.out {
-  color: #8a8375;
+  color: #9a9384;
+  opacity: 0.72;
 }
 .entry.out .entry-name {
   text-decoration: line-through;
@@ -1116,7 +1299,7 @@ kbd {
   filter: saturate(0.2) brightness(0.55);
 }
 .entry.holder:not(.out) {
-  background: var(--alarm);
+  background: linear-gradient(var(--onward), var(--alarm) 55%, rgb(197 52 28 / 0.66));
 }
 /* Ferido: um pingo de sangue ao lado do nome. */
 .entry.hurt:not(.out) .entry-name::after,
@@ -1131,7 +1314,7 @@ kbd {
   background: var(--alarm);
 }
 .entry.you {
-  outline: 2px solid var(--bone);
+  box-shadow: inset 0 0 0 2px var(--bone);
 }
 
 /* A ordem do momento, enorme. Nasce no meio da tela e sobe para o lugar. */
@@ -1169,15 +1352,47 @@ kbd {
   }
 }
 .clock {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 7.5rem;
+  padding: 0.25rem 0.75rem 0.4375rem;
+  background: var(--glass);
   font: var(--heavy) 2rem / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
 }
 .clock.late {
-  color: #ff4a2c;
+  color: #ff5a3c;
   font-size: 2.7rem;
+}
+.reload {
+  width: 15rem;
+  max-width: 60vw;
+  height: 0.5rem;
+  color: var(--amber);
+}
+/* Um X apagado para cada erro que ainda cabe. */
+.strikes {
+  display: flex;
+  gap: 0.375rem;
+}
+.strikes svg {
+  width: 2rem;
+  height: 2rem;
+  padding: 0.3125rem;
+  background: var(--glass);
+  fill: none;
+  stroke: #6b6456;
+  stroke-width: 4.5;
+}
+.strikes .on {
+  background: #43170d;
+  stroke: #ff5a3c;
+  animation: order-swap 0.2s ease-out;
 }
 .order-detail {
   padding: 2px 0.75rem 3px;
-  background: rgb(17 16 14 / 0.78);
+  background: var(--glass);
   font-size: 1.16rem;
   font-weight: 700;
   text-shadow: none;
@@ -1225,8 +1440,9 @@ kbd {
   padding: 0.5rem;
   border: 0;
   border-radius: 2px;
-  background: rgb(17 16 14 / 0.78);
+  background: var(--glass);
   color: var(--bone);
+  transition: background 120ms;
 }
 @media (hover: hover) {
   .icon:hover {
@@ -1358,7 +1574,7 @@ kbd {
   left: 50%;
   transform: translateX(-50%);
   padding: 0.5rem 1.125rem 0.5625rem 0.625rem;
-  background: rgb(17 16 14 / 0.78);
+  background: var(--glass);
   font-size: 1.15rem;
   font-weight: 700;
 }
@@ -1490,7 +1706,7 @@ kbd {
 }
 .veil.side {
   background: none;
-  justify-items: end;
+  justify-items: right;
   padding-right: max(clamp(4.75rem, 7vw, 6.875rem), var(--sar));
 }
 /* O que rola por trás dos botões fixos some até a beirada da chapa. */
@@ -1553,6 +1769,22 @@ kbd {
   padding: 0.4375rem 0.5rem 0.5625rem;
   font-size: 1.16rem;
   border-bottom: 1px solid var(--line);
+  animation: slide-in 0.3s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+}
+.table li:nth-child(2) {
+  animation-delay: 50ms;
+}
+.table li:nth-child(3) {
+  animation-delay: 100ms;
+}
+.table li:nth-child(4) {
+  animation-delay: 150ms;
+}
+.table li:nth-child(5) {
+  animation-delay: 200ms;
+}
+.table li:nth-child(n + 6) {
+  animation-delay: 250ms;
 }
 .table li.you {
   background: #35312a;
@@ -1629,6 +1861,13 @@ kbd {
   font-weight: 700;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
   box-shadow: inset 0 5px 0 rgb(255 255 255 / 0.22);
+  transform-origin: bottom;
+  animation: grow 0.5s 0.15s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+}
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
 }
 .step-1 .step-block {
   height: 8.75rem;
@@ -1809,33 +2048,38 @@ kbd {
 
 /* Celular em pé. */
 @media (max-width: 559px), (max-width: 720px) and (min-height: 521px) {
-  .ways {
-    grid-template-columns: 1fr;
-    gap: 1rem;
-  }
-  .way + .way {
-    padding: 0.875rem 0 0;
-    border-inline-start: 0;
-    border-top: 1px solid var(--line);
-  }
   .menu {
-    width: 100%;
+    gap: clamp(0.625rem, 2.6vh, 1.75rem);
     padding: max(0.75rem, var(--sat)) 1rem max(0.75rem, var(--sab));
   }
-  .menu-plate {
-    padding: 1.625rem 1.125rem 0.875rem;
-    gap: 0.75rem;
+  /* Em pé, a cena aparece por cima, e o texto fica embaixo, perto do polegar. */
+  .menu::before {
+    background: linear-gradient(transparent, rgb(9 8 7 / 0.72) 30%, rgb(9 8 7 / 0.94) 62%);
   }
-  .way {
+  .menu > :last-child {
+    margin-bottom: 0;
+  }
+  .gates {
     gap: 0.625rem;
+    width: 100%;
+  }
+  .gate {
+    min-height: 3.75rem;
+    padding-block: 0.5rem 0.5625rem;
+    padding-inline: 1rem;
+  }
+  .gate strong {
+    font-size: 1.4rem;
+  }
+  .main-gate strong {
+    font-size: 1.7rem;
   }
   .logo {
     font-size: clamp(3.2rem, 11vh, 5.4rem);
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.375rem;
   }
   .pitch {
     font-size: 1.15rem;
-    margin-bottom: 0.625rem;
   }
   .app > .corner {
     top: max(0.625rem, var(--sat));
@@ -1948,47 +2192,50 @@ kbd {
 /* Celular deitado: pouca altura, então as coisas ficam lado a lado. */
 @media (max-height: 520px) and (min-width: 560px) {
   .menu {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-content: safe center;
-    align-items: center;
-    column-gap: 1.25rem;
-    width: min(46rem, 100%);
+    gap: 0.5rem;
     padding-block: 0.5rem max(0.5rem, var(--sab));
-    padding-inline-end: 1rem;
+    padding-inline-start: max(1rem, var(--sal));
   }
-  .menu > :is(:first-child, :last-child) {
-    margin-block: 0;
+  .menu::before {
+    background: rgb(9 8 7 / 0.72);
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    padding-inline-end: 10rem;
   }
   .logo {
+    margin: 0;
     font-size: 2.6rem;
   }
   .pitch {
-    margin: 0;
-    padding-inline-end: 10rem;
+    max-width: none;
     font-size: 1.05rem;
     line-height: 1.2;
   }
-  .menu-plate {
+  /* Nome e código de um lado, os dois caminhos do outro. */
+  .gates {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.625rem 1rem;
+    width: 100%;
+  }
+  .gates > :is(.warning, .foot, .waiting, .actions) {
     grid-column: 1 / -1;
-    padding: 1.125rem 1.125rem 0.5rem;
-    gap: 0.625rem;
   }
-  .identity .field {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 0.75rem;
+  .gate {
+    min-height: 3.5rem;
+    padding-block: 0.375rem 0.4375rem;
+    padding-inline: 1rem;
   }
-  .way {
-    gap: 0.5rem;
+  .gate strong,
+  .main-gate strong {
+    font-size: 1.35rem;
   }
-  .way h2 {
-    font-size: 1.15rem;
+  .gate span {
+    font-size: 0.95rem;
   }
-  .way .push:not(.small-push) {
-    padding-block: 0.625rem;
-  }
-  .menu-plate > .small {
+  .foot {
     font-size: 0.9rem;
   }
   .app > .corner {
@@ -2231,11 +2478,16 @@ kbd {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .order-word,
-  .order.quick .order-word,
-  .bar b,
-  .feature img {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .poster-time {
+    display: none;
   }
 }
 

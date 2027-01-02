@@ -12,6 +12,9 @@ it('uma partida local mostra um estado com nomes em cada minijogo', () => {
     expect(hold).toBe(0);
     expect(state.players).toHaveLength(4);
     expect(state.players[0]!.alive).toBe(true);
+    // Sem um destes a pessoa some da tela.
+    for (const p of state.players) expect([p.x, p.z, p.face].every(Number.isFinite), id).toBe(true);
+    expect(new Set(state.players.map((p) => `${p.x},${p.z}`)).size).toBe(4);
     expect(state.phase).toBe(id === 'eletroima' ? 'intro' : 'ready');
     // Em segundos, e não em passos.
     expect(state.duration).toBeGreaterThan(1);

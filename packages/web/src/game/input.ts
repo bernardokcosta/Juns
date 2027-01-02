@@ -23,7 +23,7 @@ const MOUSE_LOOK = 0.0009;
 const EDGE = 0.035;
 const EDGE_LOOK = 0.85;
 
-const findPad = () => navigator.getGamepads?.().find((g) => g?.connected);
+export const findPad = () => navigator.getGamepads?.().find((g) => g?.connected);
 
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 
@@ -71,6 +71,7 @@ export class InputHub {
   readonly stick = { x: 0, z: 0 };
   onTouch: () => void = () => {};
   onKeyboard: () => void = () => {};
+  onPad: () => void = () => {};
   onPause: () => void = () => {};
   /** Converte o cursor em direção no chão a partir do jogador. */
   aimAt: (clientX: number, clientY: number) => number | null = () => null;
@@ -281,18 +282,23 @@ export class InputHub {
     return { x, z };
   }
 
+  /** Anota os botões do controle que já estão apertados: o A que fechou um menu não vale também na partida. */
+  holdPad(pad: Gamepad): void {
+    this.padAction = Boolean(pad.buttons[0]?.pressed || pad.buttons[2]?.pressed);
+    this.padPush = Boolean(pad.buttons[1]?.pressed || pad.buttons[5]?.pressed);
+    this.padPause = Boolean(pad.buttons[9]?.pressed);
+  }
+
   read(): PlayerInput {
     const pad = findPad();
     if (pad) {
-      const down = Boolean(pad.buttons[0]?.pressed || pad.buttons[2]?.pressed);
-      if (down && !this.padAction) this.press();
-      this.padAction = down;
-      const shove = Boolean(pad.buttons[1]?.pressed || pad.buttons[5]?.pressed);
-      if (shove && !this.padPush && this.pushes) this.shove();
-      this.padPush = shove;
-      const pause = Boolean(pad.buttons[9]?.pressed);
-      if (pause && !this.padPause) this.onPause();
-      this.padPause = pause;
+      const { padAction, padPush, padPause } = this;
+      this.holdPad(pad);
+      if (this.padAction && !padAction) this.press();
+      if (this.padPush && !padPush && this.pushes) this.shove();
+      if (this.padPause && !padPause) this.onPause();
+      const [ax = 0, ay = 0] = pad.axes;
+      if (this.padAction || this.padPush || Math.hypot(ax, ay) > 0.5) this.onPad();
     }
     // A simulação conta a borda de subida: solta por um passo entre dois toques.
     let action = false;

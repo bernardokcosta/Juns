@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TRIAGEM } from '@juns/engine';
 import type { Game } from '../game/game';
 import { INFO } from '../game/minigames';
@@ -52,30 +52,52 @@ function arrange(tags: Placed[], order: DOMRect | undefined, sides: DOMRect[], w
   }
 }
 
+/** De quanto em quanto tempo os tamanhos são conferidos mesmo sem nada ter mudado, em milissegundos. */
+const MEASURE_EVERY = 400;
+
 function Tags({ game, players, holderId }: { game: Game; players: HudPlayer[]; holderId: string | null }) {
   const refs = useRef<(HTMLDivElement | null)[]>([]);
+  // Perguntar tamanhos ao navegador a cada quadro o faz refazer a página: só depois de ela mudar.
+  const measured = useRef(0);
+  useLayoutEffect(() => {
+    measured.current = 0;
+  });
   useEffect(() => {
     const at = { x: 0, y: 0, visible: false };
-    const update = (g: Game) => {
-      const shown: Placed[] = [];
-      const width = g.view.canvas.clientWidth;
+    const placed: Placed[] = [];
+    let width = 0;
+    let order: DOMRect | undefined;
+    let sides: DOMRect[] = [];
+    const measure = (g: Game) => {
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      width = g.view.canvas.clientWidth;
+      order = box('.order');
+      sides = [box('.hud .roster'), box('.hud .corner'), box('.hud .round')].filter((r) => r !== undefined);
       refs.current.forEach((el, i) => {
-        if (!el) return;
+        if (el) placed[i] = { el, x: 0, y: 0, w: el.offsetWidth, h: el.offsetHeight };
+        else delete placed[i];
+      });
+    };
+    const update = (g: Game) => {
+      const now = performance.now();
+      if (now - measured.current > MEASURE_EVERY) {
+        measured.current = now;
+        measure(g);
+      }
+      const shown: Placed[] = [];
+      placed.forEach((tag, i) => {
         g.view.labelAt(i, at);
         // Na Triagem ninguém sai do lugar: nome de quem está fora do quadro só ocupa a tela.
         if (g.session.minigame === 'triagem' && (at.x < 0 || at.x > width)) at.visible = false;
-        el.style.opacity = at.visible ? '1' : '0';
+        tag.el.style.opacity = at.visible ? '1' : '0';
         if (!at.visible) return;
-        const w = el.offsetWidth;
         // Na tela em pé a arena não cabe inteira: quem saiu do quadro fica marcado na borda.
-        const x = Math.max(w / 2 + 6, Math.min(width - w / 2 - 6, at.x));
-        const tag = { el, x, y: at.y, w, h: el.offsetHeight };
+        tag.x = Math.max(tag.w / 2 + 6, Math.min(width - tag.w / 2 - 6, at.x));
+        tag.y = at.y;
         if (g.session.roster[i]?.you) shown.unshift(tag);
         else shown.push(tag);
       });
-      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-      const sides = [box('.hud .roster'), box('.hud .corner'), box('.hud .round')].filter((r) => r !== undefined);
-      arrange(shown, box('.order'), sides, width);
+      arrange(shown, order, sides, width);
       for (const t of shown) {
         t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`;
       }
@@ -181,6 +203,59 @@ function triOrder(s: HudState, you: HudPlayer | undefined): Order {
   }
 }
 
+/** O relógio da Linha de Tiro, com uma barra que esvazia. */
+function Clock() {
+  const clock = useHud((s) => s.clock);
+  const left = useHud((s) => s.timeLeft);
+  if (clock <= 0) return null;
+  return (
+    <span className={`clock${clock <= 10 ? ' late' : ''}`}>
+      {clock}
+      <i className="gauge" aria-hidden="true">
+        <b style={{ transform: `scaleX(${left.toFixed(3)})` }} />
+      </i>
+    </span>
+  );
+}
+
+/** Quanto falta para o fuzil atirar de novo. */
+function Reload() {
+  const loaded = useHud((s) => s.loaded);
+  return (
+    <i className="gauge reload" aria-hidden="true">
+      <b style={{ transform: `scaleX(${loaded.toFixed(3)})` }} />
+    </i>
+  );
+}
+
+/** Triagem: uma marca para cada erro que ainda cabe. */
+function Strikes() {
+  const errors = useHud((s) => s.errors);
+  return (
+    <span className="strikes" aria-hidden="true">
+      {Array.from({ length: TRIAGEM.MAX_ERRORS }, (_, i) => (
+        <svg key={i} viewBox="0 0 24 24" className={i < errors ? 'on' : ''}>
+          <path d="M5 5l14 14M19 5L5 19" />
+        </svg>
+      ))}
+    </span>
+  );
+}
+
+/** Tempo do cartaz subindo, igual ao do CSS. */
+const LIFT = 420;
+
+/** O cartaz ainda fica na tela enquanto sobe. */
+function useCurtain(poster: number | null): number | null {
+  const [last, setLast] = useState(poster);
+  useEffect(() => {
+    if (poster !== null) return setLast(poster);
+    const timer = setTimeout(() => setLast(null), LIFT);
+    return () => clearTimeout(timer);
+  }, [poster]);
+  return poster ?? last;
+}
+
 const ORDERS = { eletroima: imaOrder, linha: linhaOrder, triagem: triOrder } as const;
 
 /** O mouse está solto no meio da mira. O clique passa por aqui e chega ao jogo, que o prende de novo. */
@@ -232,7 +307,10 @@ export function Hud({ game }: { game: Game }) {
   const scoped = useHud((s) => s.scoped);
   const armed = useHud((s) => s.armed);
   const loose = useHud((s) => s.loose && !s.paused);
-  const clock = useHud((s) => s.clock);
+  const pad = useHud((s) => s.pad);
+  const curtain = useCurtain(poster);
+  const running = useHud((s) => s.phase === 'run');
+  const alive = useHud((s) => s.players.some((p) => p.you && p.alive));
   const turn = useHud((s) => s.turn);
   const turns = useHud((s) => s.turns);
   const minigame = useHud((s) => s.minigame);
@@ -273,11 +351,13 @@ export function Hud({ game }: { game: Game }) {
               {word}
             </strong>
           )}
-          {clock > 0 && <span className={`clock${clock <= 10 ? ' late' : ''}`}>{clock}</span>}
+          {scoped && running && !armed && <Reload />}
+          {minigame === 'triagem' && alive && <Strikes />}
+          {minigame === 'linha' && <Clock />}
           {detail && <span className="order-detail">{detail}</span>}
         </div>
       )}
-      {screen === 'play' && poster !== null && <Poster key={minigame} game={game} seconds={poster} />}
+      {screen === 'play' && curtain !== null && <Poster key={minigame} game={game} seconds={curtain} leaving={poster === null} />}
       {/* Antes dos botões do canto: a área de toque cobre a tela inteira e não pode tapar a pausa. */}
       {touch && playing && verb && <TouchControls key={mode} game={game} label={verb} push={push} live={live} mode={mode} />}
       <div className="corner">
@@ -296,11 +376,11 @@ export function Hud({ game }: { game: Game }) {
       {!touch && playing && verb && live && (
         <p className="prompt">
           <span>
-            <kbd>{t(scoped ? 'click' : 'space')}</kbd> {verb}
+            {pad ? <kbd className="round-key">A</kbd> : <kbd>{t(scoped ? 'click' : 'space')}</kbd>} {verb}
           </span>
           {push && (
             <span>
-              <kbd>E</kbd> {push}
+              {pad ? <kbd className="round-key">B</kbd> : <kbd>E</kbd>} {push}
             </span>
           )}
         </p>
