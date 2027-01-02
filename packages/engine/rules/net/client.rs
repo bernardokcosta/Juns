@@ -19,8 +19,8 @@ use crate::{
 /// Retratos e entradas guardados.
 const FRAMES: usize = 128;
 const INPUTS: usize = 256;
-/// Quanto a pessoa começa à frente do servidor, antes de haver uma medida da rede.
-const FIRST_LEAD: f64 = 10.0;
+/// Quanto a pessoa começa à frente do servidor, em passos, se ninguém mediu a rede antes.
+pub const FIRST_LEAD: f64 = 10.0;
 /// O mais longe do servidor que ela pode andar: meio segundo.
 const MOST_LEAD: f64 = 64.0;
 /// Se a melhor ida e volta das últimas leva este tanto de passos a mais do que a melhor de todas, as
@@ -171,6 +171,8 @@ pub struct Client {
     inputs: Vec<(u32, Input, f64)>,
     /// `passo + phase` é a hora em que o passo é dado.
     phase: f64,
+    /// Passos à frente do servidor em que ela começa, e recomeça se ele a alcançar.
+    first_lead: f64,
     trips: Spread,
     /// A entrada mais nova que o servidor diz ter. As de antes foram no mesmo pacote.
     known: u32,
@@ -205,7 +207,8 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new(round: u32, id: Id, players: usize, you: Option<usize>, hold: u32) -> Self {
+    /// `lead`: quantos passos à frente do servidor começar. As medidas da própria rodada o corrigem logo.
+    pub fn new(round: u32, id: Id, players: usize, you: Option<usize>, hold: u32, lead: f64) -> Self {
         // A semente é segredo do servidor: tudo que sai dela chega no primeiro retrato.
         let mut world = World::new(id, players, "", hold);
         let mut all = Vec::new();
@@ -222,6 +225,7 @@ impl Client {
             adopted: 0,
             inputs: vec![(0, IDLE, 0.0); INPUTS],
             phase: 0.0,
+            first_lead: lead.clamp(1.0, MOST_LEAD),
             trips: Spread::new(),
             known: 0,
             fastest: f64::INFINITY,
@@ -327,7 +331,7 @@ impl Client {
         // Um passo que o servidor já deu não pode mais ser o próximo daqui, e um longe demais nunca seria dado.
         let lead = now - self.phase - f64::from(tick);
         if is_first || lead < 0.0 {
-            self.phase = now - f64::from(tick) - FIRST_LEAD;
+            self.phase = now - f64::from(tick) - self.first_lead;
         } else if lead > MOST_LEAD && !is_busy {
             self.phase = now - f64::from(tick) - MOST_LEAD;
         }

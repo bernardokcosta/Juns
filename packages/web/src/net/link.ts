@@ -11,20 +11,32 @@ export interface Link {
   close(): void;
 }
 
+/** O relógio da sala. */
+export interface RoomClock {
+  /** A hora dela em segundos. Só anda para a frente. */
+  now(): number;
+  /** Segundos à frente da sala em que a pessoa deve começar uma rodada, ou null se a rede ainda não foi medida. */
+  lead(): number | null;
+}
+
+/** A hora desta página, para as salas que não têm outra. */
+export const pageNow = (): number => performance.now() / 1000;
+export const pageClock: RoomClock = { now: pageNow, lead: () => null };
+
 /** De onde vem a conexão com uma sala. */
-export interface Door {
+export interface Door extends RoomClock {
   /** Código para convidar alguém, vazio se não houver. */
   readonly code: string;
   /** Segundos tentando voltar depois de uma queda. */
   readonly patience: number;
   /** Entra, ou entra de novo depois de uma queda. */
   open(): Promise<Link>;
-  /** Chamado várias vezes por passo, com a hora em segundos. */
+  /** Chamado várias vezes por passo, com a hora desta página em segundos. */
   update(now: number): void;
   close(): void;
 }
 
-export type NetErrorReason = 'code-taken' | 'no-room' | 'offline' | 'unsupported' | 'old-host';
+export type NetErrorReason = 'code-taken' | 'no-room' | 'offline' | 'unsupported';
 
 export class NetError extends Error {
   constructor(readonly reason: NetErrorReason) {

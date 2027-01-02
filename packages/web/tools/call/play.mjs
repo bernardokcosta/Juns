@@ -29,7 +29,7 @@ function buildProxy() {
 /** @param net atraso em cada sentido (ms), perda (%) e pacotes por rajada */
 export async function openPlay({ net: [delay, loss, burst] = [0, 0, 1], seed } = {}) {
   if (!process.env.VEYVOX_PLAY) throw new Error('Diga em VEYVOX_PLAY onde está o veyvox-play');
-  const play = spawn(process.env.VEYVOX_PLAY, { env: { ...process.env, GAME_PORT: '0', GAME_STUN_PORT: '0', GAME_LISTEN: '127.0.0.1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const play = spawn(process.env.VEYVOX_PLAY, { env: { ...process.env, GAME_PORT: '0', GAME_LISTEN: '127.0.0.1' }, stdio: ['pipe', 'pipe', 'inherit'] });
   const settled = [];
   const failures = [];
   const said = [];
@@ -80,7 +80,7 @@ export async function openPlay({ net: [delay, loss, burst] = [0, 0, 1], seed } =
 
   const { roomId, simulation } = plugin.createRoom('canal', accountOf(0), {}, {});
   room = roomId;
-  tell({ type: 'open', arena: 1, simulation: { module: RULES, setup: seed ? { ...simulation, seed } : simulation } });
+  tell({ type: 'open', arena: 1, simulation: { module: RULES, ticksPerSecond: 128, setup: seed ? { ...simulation, seed } : simulation } });
   const clock = setInterval(() => plugin.tick(), 1000);
   let tickets = 0;
 

@@ -24,10 +24,10 @@ import { guestDoor, TableDoor } from '../net/doors';
 import { NetError, type Door } from '../net/link';
 import { cleanName } from '../net/protocol';
 import type { Graphics } from '../three/quality';
-import type { Bridge } from '../veyvox/bridge';
 import { CallSfx } from '../veyvox/callSfx';
 import { CallDoor } from '../veyvox/door';
 import { leaveCall } from '../veyvox/leave';
+import type { Veyvox } from '../veyvox/veyvox';
 import { GameView } from '../three/view';
 import { Sfx } from './audio';
 import { InputHub } from './input';
@@ -50,7 +50,7 @@ const END_NOTICES: Record<RoomEnd, TextKey> = {
 
 function netNotice(error: unknown): TextKey {
   const reason = error instanceof NetError ? error.reason : 'offline';
-  return reason === 'no-room' ? 'noRoom' : reason === 'unsupported' ? 'unsupported' : reason === 'old-host' ? 'oldVeyvox' : 'offline';
+  return reason === 'no-room' ? 'noRoom' : reason === 'unsupported' ? 'unsupported' : 'offline';
 }
 
 /** A que distância do laser o corredor é avisado, e a que distância o aviso some. */
@@ -103,7 +103,7 @@ export class Game {
   constructor(
     host: HTMLElement,
     /** Só na chamada do Veyvox. */
-    readonly call: Bridge | null = null,
+    readonly call: Veyvox | null = null,
   ) {
     this.sfx = call ? new CallSfx(call) : new Sfx();
     const { graphics, volume, muted } = useHud.getState();
@@ -144,14 +144,14 @@ export class Game {
     this.raf = requestAnimationFrame(this.frame);
     if (!call) return;
     useHud.setState({ call: true, joining: true });
-    this.shown = call.init.visible;
+    this.shown = call.isVisible;
     // Perder o teclado a própria janela do jogo quase sempre percebe. O Veyvox avisa também ao ensurdecer e ao
-    // reconectar, com o teclado ainda aqui: soltar as teclas pararia quem está correndo. Antes da 1.18.6 ele não
-    // diz o motivo, e fica só com o que a janela percebe.
-    call.on('focus_changed', ({ focused, reason }) => {
-      if (!focused && (reason === 'hidden' || reason === 'window' || reason === 'covered')) this.input.clear();
+    // reconectar, com o teclado ainda aqui: soltar as teclas pararia quem está correndo.
+    call.on('focus', () => {
+      const { focusLostTo } = call;
+      if (focusLostTo === 'hidden' || focusLostTo === 'window' || focusLostTo === 'covered') this.input.clear();
     });
-    call.on('visibility_changed', ({ visible }) => {
+    call.on('visibility', (visible) => {
       this.shown = visible;
       if (!visible) this.input.clear();
     });
@@ -267,7 +267,7 @@ export class Game {
   private sitDown(): void {
     const call = this.call!;
     clearTimeout(this.retry);
-    void this.enter(new CallDoor(call), cleanName(call.init.user.displayName, '?'), savedCount(), savedPlan());
+    void this.enter(new CallDoor(call), cleanName(call.user.displayName, '?'), savedCount(), savedPlan());
   }
 
   /** Na chamada ninguém tem um botão de entrar: o jogo continua tentando. */
@@ -310,8 +310,7 @@ export class Game {
       else if (error instanceof NetError && error.reason === 'no-room') useHud.setState({ notice: 'lost' });
       else {
         useHud.setState({ notice });
-        // Um Veyvox antigo não muda sozinho.
-        if (notice !== 'oldVeyvox') this.sitDownSoon();
+        this.sitDownSoon();
       }
     }
   }

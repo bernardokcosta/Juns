@@ -43,6 +43,8 @@ export interface NetSetup {
   you: number | null;
   /** Segundos de cartaz. */
   hold: number;
+  /** Segundos à frente da sala em que a pessoa começa, ou null sem uma medida da rede. */
+  lead: number | null;
 }
 
 /** Números antes do estado: cartaz, fim, silêncio e dois próprios do minijogo. */
@@ -84,9 +86,9 @@ export class RulesSession {
     }, setup.players);
   }
 
-  static net({ round, minigame, players, you, hold }: NetSetup): RulesSession {
+  static net({ round, minigame, players, you, hold, lead }: NetSetup): RulesSession {
     return new RulesSession((rules) => {
-      rules.go.page_net(round, MINIGAME_IDS.indexOf(minigame), players, you ?? -1, hold);
+      rules.go.page_net(round, MINIGAME_IDS.indexOf(minigame), players, you ?? -1, hold, lead ?? NaN);
       return minigame;
     }, players);
   }

@@ -96,7 +96,6 @@
   "noRoom": "Nie ma pokoju z takim kodem. Sprawdź litery i spróbuj ponownie.",
   "unsupported": "Ta przeglądarka nie pozwala na bezpośrednie połączenia między graczami. Spróbuj w Chrome, Edge lub Firefox.",
   "offline": "Nie udało się połączyć. Sprawdź internet; sieci firmowe i szkolne mogą blokować połączenie.",
-  "oldVeyvox": "Ten Veyvox jest za stary dla JUNS: mecz oblicza teraz serwer. Poproś osobę prowadzącą serwer o aktualizację Veyvox.",
   "player": "Gracz",
   "botNames": "Rzeźnik,Czaszka,Rdza,Brzytwa,Gwóźdź,Kowadło,Sadza,Młot",
   "floor": "NIE|DOTYKAĆ",

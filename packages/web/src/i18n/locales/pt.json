@@ -96,7 +96,6 @@
   "noRoom": "Não existe sala com esse código. Confira as letras e tente de novo.",
   "unsupported": "Este navegador não permite conexão direta entre jogadores. Tente no Chrome, Edge ou Firefox.",
   "offline": "Não foi possível conectar. Confira a internet; redes de empresa ou escola podem bloquear a conexão.",
-  "oldVeyvox": "Este Veyvox é antigo demais para o JUNS: agora é o servidor que calcula a partida. Peça a quem cuida do servidor para atualizar o Veyvox.",
   "player": "Jogador",
   "botNames": "Açougue,Caveira,Ferrugem,Navalha,Prego,Bigorna,Fuligem,Marreta",
   "floor": "NÃO|ENCOSTE",

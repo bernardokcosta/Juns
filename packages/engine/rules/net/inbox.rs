@@ -1,7 +1,11 @@
 //! O que o servidor sabe de uma pessoa: as entradas dela, cada uma com o passo para o qual foi feita.
 
 use super::packets::InputPacket;
-use crate::input::{IDLE, Input};
+use crate::{
+    HZ,
+    input::{IDLE, Input},
+    math::ticks,
+};
 
 /// Entradas guardadas: um segundo.
 const SIZE: usize = 128;
@@ -9,6 +13,9 @@ const SIZE: usize = 128;
 const AHEAD: u32 = 100;
 /// Sem notícia por este tanto de passos, a pessoa para de andar: 0,2 s.
 const PATIENCE: u32 = 26;
+/// O que a pessoa vê pode estar mais atrasado do que a ida e volta este tanto: o tremor da rede, a espera pelo quadro e
+/// a folga com que as entradas saem. Mais que isso a rede não explica.
+const SLACK: u32 = ticks(0.08);
 
 pub struct Inbox {
     ring: [(u32, Input); SIZE],
@@ -22,12 +29,35 @@ pub struct Inbox {
     done: u32,
     /// Um aperto de botão que chegou depois da hora: vale no próximo passo, em vez de sumir.
     late: Option<Input>,
+    /// Ida e volta de um pacote, em passos, se o servidor já mediu.
+    round_trip: Option<f64>,
 }
 
 impl Inbox {
     /// `heard`: o que aconteceu até aqui não é novidade para quem entra agora.
     pub fn new(heard: u32) -> Self {
-        Self { ring: [(0, IDLE); SIZE], newest: 0, have: 0, heard, last: IDLE, missing: 0, done: 0, late: None }
+        Self {
+            ring: [(0, IDLE); SIZE],
+            newest: 0,
+            have: 0,
+            heard,
+            last: IDLE,
+            missing: 0,
+            done: 0,
+            late: None,
+            round_trip: None,
+        }
+    }
+
+    /// O servidor mediu a ida e volta de um pacote.
+    pub fn measure(&mut self, microseconds: u32) {
+        self.round_trip = Some(f64::from(microseconds) * f64::from(HZ) / 1e6);
+    }
+
+    /// Até quantos passos do passado valem para esta pessoa, dos `memory` que a regra dá. O atraso vem da página, e quem
+    /// o aumentasse atiraria em quem já se escondeu: a medida é do servidor.
+    pub fn rewind(&self, memory: u32) -> u32 {
+        self.round_trip.map_or(memory, |trip| memory.min(trip.ceil() as u32 + SLACK))
     }
 
     pub fn receive(&mut self, packet: &InputPacket) {

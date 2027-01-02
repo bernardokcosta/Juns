@@ -96,7 +96,6 @@
   "noRoom": "Bu kodla bir oda yok. Harfleri kontrol edip tekrar dene.",
   "unsupported": "Bu tarayıcı oyuncular arasında doğrudan bağlantıya izin vermiyor. Chrome, Edge veya Firefox dene.",
   "offline": "Bağlanılamadı. İnternetini kontrol et; şirket veya okul ağları bağlantıyı engelleyebilir.",
-  "oldVeyvox": "Bu Veyvox JUNS için fazla eski: maçı artık sunucu hesaplıyor. Sunucuyu yöneten kişiden Veyvox’u güncellemesini iste.",
   "player": "Oyuncu",
   "botNames": "Kasap,Kurukafa,Pas,Ustura,Çivi,Örs,Kurum,Balyoz",
   "floor": "SAKIN|DOKUNMA",

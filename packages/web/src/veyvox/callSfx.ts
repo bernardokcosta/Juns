@@ -1,6 +1,6 @@
 import { Sfx } from '../game/audio';
 import { REEL_SECONDS } from '@juns/engine';
-import type { Bridge } from './bridge';
+import type { Veyvox } from './veyvox';
 
 const RATE = 32_000;
 /** Mais longo que qualquer som com o eco. O silêncio do fim é cortado. */
@@ -82,19 +82,17 @@ export class CallSfx extends Sfx {
   private pieceIn = 0;
   private reelTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly bridge: Bridge) {
+  constructor(private readonly veyvox: Veyvox) {
     super();
-    bridge.on('audio_sfx_registered', ({ id, ok, code }) => {
-      if (ok) this.ready.add(id);
-      else console.warn(`o Veyvox recusou o som ${id}: ${code}`);
-    });
     void this.prepare();
   }
 
   private async prepare(): Promise<void> {
     const send = (id: string, samples: Float32Array) => {
-      const wavBytes = wav(samples, RATE);
-      this.bridge.post('audio_register_sfx', { id, wavBytes }, [wavBytes]);
+      this.veyvox.sounds.make(id, wav(samples, RATE)).then(
+        () => this.ready.add(id),
+        (error: unknown) => console.warn(`o Veyvox recusou o som ${id}: ${String(error)}`),
+      );
     };
     for (const [id, play] of Object.entries(TAKES)) send(id, trim(await record(play, LONGEST)));
     const settle = 2;
@@ -103,7 +101,7 @@ export class CallSfx extends Sfx {
 
   private play(id: string, volume = 1): void {
     const level = Math.min(1, volume * this.volume);
-    if (level > 0.004 && this.ready.has(id)) this.bridge.post('audio_play_sfx', { sfxId: id, volume: level });
+    if (level > 0.004 && this.ready.has(id)) this.veyvox.sounds.playMade(id, { volume: level });
   }
 
   /** Nada aqui toca direto no navegador, então não há o que liberar. */

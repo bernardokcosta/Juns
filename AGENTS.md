@@ -46,16 +46,22 @@ Comandos e estrutura: `README.md`.
   ler instruções: uma regra por minijogo, poucas ações e a ordem do momento em letras enormes.
 - **Rede:** a sala (`rules/room.rs`) decide tudo. No Veyvox ela roda no servidor, dentro do `veyvox-play`; no Pages, na página de
   quem a criou (`net/table.ts`). A página fala com as duas do mesmo jeito, por uma `Door` e um `Link` (`net/link.ts`).
+  - **A hora é a da sala:** os passos de uma rodada seguem `Door.now()`, que no Veyvox é o `time` da conexão. Silêncio, espera e
+    nova tentativa (`net/client.ts`) seguem a da página, que não depende de ninguém.
   - **Cada pessoa anda à frente do servidor** só o bastante para as entradas chegarem a tempo, e vê os outros no retrato mais
-    novo que a rede deixa. Os dois relógios se acertam sozinhos (`net/client.rs`). Tempo que a própria página ficou travada não
+    novo que a rede deixa. O começo vem da ida e volta que o Veyvox mediu (`Door.lead()`), e a rodada se acerta pelos retratos
+    (`net/client.rs`). Tempo que a própria página ficou travada não
     é medida da rede: já deixou gente 50 passos adiantada sem motivo.
   - **Retratos** saem a cada passo, só com o que mudou desde o último que a pessoa diz ter. Entradas repetem as que o servidor
     ainda não confirmou, e acontecimentos repetem até serem ouvidos: perder um pacote não custa nada.
-  - **Tiro:** o servidor volta os alvos até onde o atirador os via, no máximo 200 ms. Vale o que estava na tela dele.
+  - **Tiro:** o servidor volta os alvos até onde o atirador os via, no máximo 200 ms e nunca mais do que a
+    rede dele explica: o atraso vem da página, e o servidor o confere com a própria medida (`latency`, `net/inbox.rs`). Vale o que
+    estava na tela dele.
   - Regra que muda o que a pessoa vê de si mesma precisa rodar igual na previsão. O que é segredo (a hora do ímã, o que vem na
     esteira) nunca vai no retrato. `unpack` e os leitores validam tudo.
-  - Um retrato passa longe dos 1100 bytes: hoje, perto de 100. Um passo custa uns 10 µs; o Veyvox para o módulo se uma chamada
-    levar 50 ms. Conta cara entra em `prepare`, que roda ao abrir a sala.
+  - Um retrato passa longe dos 1100 bytes: hoje, perto de 100. Um passo custa uns 10 µs, e todos os jogos do servidor
+    dividem o processador; o Veyvox só para o módulo que passa de 1 s em uma chamada. Conta cara entra em `prepare`, que roda
+    ao abrir a sala.
   - Mudou mensagem, estado ou regra? Suba `PROTOCOL` em `room.rs`.
   - Mudou a rede? `rules/net/tests.rs` joga com atraso, tremor e perda, e `cargo test net:: -- --nocapture` mostra os números.
     Depois jogue com o servidor de verdade: `tools/call/check.mjs` e `tools/call/measure.mjs` (README).
@@ -72,17 +78,21 @@ Comandos e estrutura: `README.md`.
 - **Mexeu em boneco, roupa ou cena? Fotografe** com `tools/lab.ts`, de frente e de costas, nos três portes.
 - **Nada surge nem some de repente.** Porta abre, peça sai pela cortina, corpo cai com `ragdoll.ts`. Confira de
   perto se algo atravessa parede, roupa ou cenário.
-- **Nada de `fetch` em `packages/web`.** O iframe de jogos do Veyvox usa `connect-src 'none'`: carregar GLB,
-  som ou JSON por rede falha lá. Texturas são desenhadas em canvas e modelos são montados em código.
+- **Nada de `fetch` em `packages/web`.** Texturas são desenhadas em canvas, modelos são montados em código e sons são
+  sintetizados. O Veyvox só deixa buscar arquivos do próprio pacote; qualquer outro endereço falha lá.
 - **URLs de assets relativas** (`base: './'`), para servir no Pages e no Veyvox.
-- **Sons:** sintetizados com WebAudio em `game/audio.ts`. No Veyvox, `veyvox/callSfx.ts` grava cada um ao abrir e toca
-  pela ponte, no aparelho e no volume da chamada. Som novo entra também em `TAKES`: até 64 sons, 10 s cada e 120 s
+- **Sons:** sintetizados com WebAudio em `game/audio.ts`. No Veyvox, `veyvox/callSfx.ts` grava cada um ao abrir
+  (`sounds.make`) e toca por ele (`sounds.playMade`), no aparelho e no volume da chamada. Som novo entra também em `TAKES`: até 64 sons, 10 s cada e 120 s
   no total.
-- **Veyvox** (contrato em `docs/systems/games-platform.md` de lá; precisa de `realtimePort` e `realtimeSimulation`):
-  - O pacote leva `server/rules.wasm`. O Veyvox o abre com o que `createRoom` devolve em `simulation`.
+- **Veyvox** (API de jogos 1; contrato em `docs/systems/games-platform.md` de lá):
+  - A página fala com ele só pelo `veyvox.js`, que o servidor põe ao lado do `index.html` e por isso não está no pacote.
+    `veyvox/bridge.ts` o importa na hora, pelo endereço da página, para o Vite não procurar o arquivo. `veyvox/veyvox.d.ts` é
+    cópia dos tipos de lá: não edite aqui. Mensagem direta para a página de fora não faz parte do contrato.
+  - O pacote leva `server/rules.wasm`, e o manifesto diz em `simulation` onde ele está e quantos passos dá por segundo: mudou `HZ`
+    em `lib.rs`, mude em `scripts/pack-plugin.mjs`. O Veyvox o abre com o que `createRoom` devolve em `simulation`.
   - `packages/server-plugin` cuida do cartão da sala, dos nomes e do XP, pelo que o módulo diz (`people`, `result`). Ele roda em um
-    interpretador simples do Veyvox: nada de conta pesada. `src/hostTypes.ts` é cópia da API de lá.
-  - Em um Veyvox antigo o jogo avisa (`oldVeyvox`) e não tenta outra rede.
+    interpretador simples do Veyvox: nada de conta pesada. `src/server.d.ts` é
+    cópia dos tipos de lá (`game_pages/server.d.ts`): não edite aqui.
   - `main.tsx` carrega o jogo só depois de `openCall()`: o que estava salvo já precisa estar em mãos. Chave nova de
     armazenamento entra em `KEYS` (`game/storage.ts`).
   - No celular há três botões do Veyvox no alto e no meio da tela. O que ficar ali desce com `.immersive`.

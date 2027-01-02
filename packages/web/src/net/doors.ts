@@ -1,5 +1,5 @@
 import type { Door, Link } from './link';
-import { NetError } from './link';
+import { NetError, pageClock } from './link';
 import { hostPeers, joinPeer } from './peer';
 import { newCode } from './protocol';
 import { Table } from './table';
@@ -9,13 +9,15 @@ const CODE_TRIES = 5;
 
 /** Entrar com um código na sala que está no navegador de outra pessoa. */
 export function guestDoor(code: string): Door {
-  return { code, patience: 25, open: () => joinPeer(code), update: () => {}, close: () => {} };
+  return { ...pageClock, code, patience: 25, open: () => joinPeer(code), update: () => {}, close: () => {} };
 }
 
 /** Uma sala nova neste navegador, com um código para convidar os outros. */
 export class TableDoor implements Door {
   code = '';
   readonly patience = 0;
+  readonly now = pageClock.now;
+  readonly lead = pageClock.lead;
   private readonly table = new Table(crypto.randomUUID());
   private peers: { close(): void } | null = null;
   private closed = false;

@@ -275,6 +275,13 @@ impl Room {
         }
     }
 
+    /// Quanto um pacote leva até esta pessoa e de volta.
+    pub fn latency(&mut self, seat: u8, microseconds: u32) {
+        if let Some(member) = self.at(seat) {
+            member.inbox.measure(microseconds);
+        }
+    }
+
     fn welcome(
         &mut self,
         seat: u8,
@@ -592,7 +599,8 @@ impl Match {
                 if let Some(member) = members.iter_mut().find(|m| m.id == player.id && m.seat.is_some()) {
                     player.bot = None;
                     let input = member.inbox.take(tick);
-                    seen.set(i, self.sender.seen(tick, &input, self.world.game.memory(i)));
+                    let memory = member.inbox.rewind(self.world.game.memory(i));
+                    seen.set(i, self.sender.seen(tick, &input, memory));
                     return input;
                 }
                 // Sem ninguém no lugar, um bot assume.

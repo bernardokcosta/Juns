@@ -12,7 +12,7 @@ use crate::{
     math::{seconds, ticks},
     net::{
         bytes::Writer,
-        client::{Client, Stats},
+        client::{Client, FIRST_LEAD, Stats},
     },
     party::{MAX_GAME_ROUNDS, MIN_PLAYERS, Plan, REEL_SECONDS},
     room::PROTOCOL,
@@ -65,9 +65,11 @@ impl Session {
         Self { kind, drawn, packet: Writer::default() }
     }
 
-    pub fn net(round: u32, id: Id, players: usize, you: Option<usize>, hold: f64) -> Self {
+    /// `lead`: segundos à frente do servidor em que a pessoa começa, se a rede já foi medida.
+    pub fn net(round: u32, id: Id, players: usize, you: Option<usize>, hold: f64, lead: Option<f64>) -> Self {
         let players = players.clamp(MIN_PLAYERS, MAX_PLAYERS);
-        let client = Client::new(round, id, players, you, ticks(hold));
+        let lead = lead.map_or(FIRST_LEAD, |seconds| seconds * f64::from(HZ));
+        let client = Client::new(round, id, players, you, ticks(hold), lead);
         let drawn = client.world().clone();
         Self { kind: Kind::Net(Box::new(client)), drawn, packet: Writer::default() }
     }
@@ -261,7 +263,7 @@ mod tests {
     #[test]
     fn os_nomes_batem_com_os_numeros() {
         for id in IDS {
-            let mut session = Session::net(1, id, 4, Some(0), 0.0);
+            let mut session = Session::net(1, id, 4, Some(0), 0.0, None);
             let all = session.names();
             let names = |key: &str| all[key].as_array().unwrap().len();
             let mut out = Vec::new();

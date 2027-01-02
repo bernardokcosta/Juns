@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGamePlugin, type GameHostContext, type GameRoundSettlementInput } from './index';
+import { createGamePlugin, type GameHost, type Round } from './index';
 
 const CHANNEL = 'canal';
 let time = 0;
-const settle = vi.fn((input: GameRoundSettlementInput) => ({ roundId: input.roundId, status: 'credited' as const, participants: [] }));
+const settle = vi.fn((input: Round) => ({ roundId: input.roundId, status: 'credited' as const, participants: [] }));
 const notify = vi.fn();
 const tellSimulation = vi.fn();
 
-const host: GameHostContext = {
+const host: GameHost = {
   gameId: 'juns',
   version: '1.0.0',
   getChannelSpaceId: () => 'espaco',

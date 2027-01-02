@@ -96,7 +96,6 @@
   "noRoom": "Der er intet rum med den kode. Tjek bogstaverne, og prøv igen.",
   "unsupported": "Denne browser tillader ikke direkte forbindelser mellem spillere. Prøv Chrome, Edge eller Firefox.",
   "offline": "Kunne ikke forbinde. Tjek dit internet; firma- og skolenetværk kan blokere forbindelsen.",
-  "oldVeyvox": "Denne Veyvox er for gammel til JUNS: nu er det serveren, der beregner kampen. Bed den, der driver serveren, om at opdatere Veyvox.",
   "player": "Spiller",
   "botNames": "Slagteren,Kraniet,Rust,Kniven,Sømmet,Ambolten,Sod,Hammeren",
   "floor": "RØR|IKKE",

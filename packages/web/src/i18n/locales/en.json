@@ -96,7 +96,6 @@
   "noRoom": "There is no room with that code. Check the letters and try again.",
   "unsupported": "This browser does not allow direct connections between players. Try Chrome, Edge or Firefox.",
   "offline": "Could not connect. Check your internet; company or school networks may block the connection.",
-  "oldVeyvox": "This Veyvox is too old for JUNS: matches now run on the server. Ask whoever runs the server to update Veyvox.",
   "player": "Player",
   "botNames": "Butcher,Skull,Rust,Razor,Nail,Anvil,Soot,Sledge",
   "floor": "DO NOT|TOUCH",

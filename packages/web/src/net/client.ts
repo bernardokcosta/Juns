@@ -138,7 +138,7 @@ export class RoomClient {
     // Os mesmos bots a partida inteira, e outros na seguinte.
     const names = botNames(seats.map((s) => s.name), round - match.finished);
     const roster = seats.map((s) => contestant(s.id, s.bot ? names.shift()! : s.name, s.seat, s.bot, s.id === this.youId, s.look));
-    this.session = new NetSession(round, minigame, roster, match, hold, (bytes) => this.link?.sendFast(bytes));
+    this.session = new NetSession(round, minigame, roster, match, hold, this.door, (bytes) => this.link?.sendFast(bytes));
     this.listener.round(this.session);
   }
 
@@ -175,7 +175,7 @@ export class RoomClient {
     this.retryAt = 0;
   }
 
-  /** Anda com a sala e com a rodada. Chamado várias vezes por passo, com a hora em segundos. */
+  /** Anda com a sala e com a rodada. Chamado várias vezes por passo, com a hora desta página em segundos. */
   update(now: number): void {
     if (this.status === 'closed') return;
     if (this.now === 0 && this.opened) this.answerBy = now + WELCOME_LIMIT;

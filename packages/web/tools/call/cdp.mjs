@@ -31,12 +31,14 @@ export function serve(builds, port, routes = {}) {
     const { pathname } = new URL(request.url, 'http://x');
     if (routes[pathname]) return void answer(request, response, routes[pathname]);
     const [, build, ...rest] = pathname.split('/');
-    const file = builds[build] ? path.join(builds[build], ...rest) : path.join(import.meta.dirname, 'veyvox.html');
+    // O `veyvox.js` não está no pacote: é o servidor do Veyvox que o põe ao lado da página.
+    const isOwn = builds[build] && rest.join('/') !== 'veyvox.js';
+    const file = isOwn ? path.join(builds[build], ...rest) : path.join(import.meta.dirname, builds[build] ? 'veyvox.js' : 'veyvox.html');
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return response.writeHead(404).end();
     const headers = { 'Content-Type': TYPES[path.extname(file).slice(1)] ?? 'application/octet-stream', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' };
     if (builds[build]) {
       const self = `http://${request.headers.host}`;
-      headers['Content-Security-Policy'] = `default-src 'none'; script-src ${self} 'wasm-unsafe-eval'; style-src ${self} 'unsafe-inline'; img-src ${self} data: blob:; font-src ${self} data:; media-src ${self}; connect-src 'none'; worker-src blob:`;
+      headers['Content-Security-Policy'] = `default-src 'none'; script-src ${self} 'wasm-unsafe-eval'; style-src ${self} 'unsafe-inline'; img-src ${self} data: blob:; font-src ${self} data:; media-src ${self}; connect-src ${self}; worker-src blob:`;
     }
     response.writeHead(200, headers).end(fs.readFileSync(file));
   });

@@ -37,9 +37,8 @@ No canto da tela, com o jogo aberto ou no menu:
 
 ## No Veyvox
 
-Precisa de um Veyvox que calcule partidas no servidor (`veyvox-play`), o que veio com o servidor em Rust. Em um mais
-antigo o jogo diz isso na tela e continua valendo sozinho, no navegador. Um administrador instala com este endereço de manifesto e aprova as
-permissões:
+Precisa de um Veyvox com a API de jogos 1 (`"api": 1` no manifesto) e com o `veyvox-play`, que calcula as partidas no servidor.
+Um administrador instala com este endereço de manifesto e aprova as permissões:
 
 ```text
 https://github.com/bernardokcosta/Juns/releases/latest/download/manifest.json
@@ -79,7 +78,7 @@ Para medir o desenho, com `pnpm dev` aberto, no console do navegador:
 `(await import('/tools/bench.ts')).bench('linha', 'medium')`.
 
 Para conferir e medir como na chamada, com uma pessoa por iframe, o servidor de verdade e uma rede com atraso e perda,
-é preciso o Chrome e o `veyvox-play`, feito no repositório do Veyvox com `cargo build --release -p veyvox-play`. Depois de
+é preciso o Chrome e o `veyvox-play` da mesma API, feito no repositório do Veyvox com `cargo build --release -p veyvox-play`. Depois de
 `pnpm build`, dentro de `packages/web`:
 
 ```bash

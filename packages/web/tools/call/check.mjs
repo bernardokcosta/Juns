@@ -1,6 +1,6 @@
 /**
  * Joga na chamada de mentira, com o `veyvox-play` e a parte do jogo no servidor de verdade, e confere o que a pessoa
- * vive: entrar, jogar, cair, voltar, ganhar XP e sair; mirar com o mouse preso; e o aviso em um Veyvox antigo.
+ * vive: entrar, jogar, cair, voltar, ganhar XP e sair; e mirar com o mouse preso.
  *
  *   pnpm build && node build.mjs <packages/web> <pasta>
  *   VEYVOX_PLAY=<veyvox-play> node check.mjs <pasta> [pasta para as fotos] [parte do nome de uma conferência]
@@ -154,18 +154,6 @@ const checks = {
       },
       // Com esta semente, a primeira vez no fuzil é de quem está jogando.
       { idle: true, seed: 'l' },
-    );
-  },
-
-  async 'um Veyvox antigo'() {
-    await call(
-      1,
-      async (c, photo) => {
-        await c.until(0, 'window.game && document.body.innerText.includes("Este Veyvox é antigo demais")', 20);
-        await sleep(500);
-        await photo('veyvox-antigo');
-      },
-      { idle: true, query: { old: '1' } },
     );
   },
 };

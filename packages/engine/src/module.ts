@@ -13,7 +13,7 @@ export interface Exports {
   page_shown(): number;
   page_about(): number;
   page_local(length: number): number;
-  page_net(round: number, game: number, players: number, you: number, hold: number): void;
+  page_net(round: number, game: number, players: number, you: number, hold: number, lead: number): void;
   page_names(): number;
   page_due(now: number): number;
   page_step(now: number, x: number, z: number, aim: number, tilt: number, buttons: number): void;

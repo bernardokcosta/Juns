@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { presetLook } from '../game/look';
 import type { NetSession } from '../game/session';
 import { RoomClient } from './client';
-import type { Door, Link } from './link';
+import { pageClock, type Door, type Link } from './link';
 import { cleanName, readMatch, readRoom, readRound } from './protocol';
 import { pair, Table } from './table';
 
@@ -17,6 +17,7 @@ class Party {
   async join(name: string, token = `ficha-${name}`): Promise<RoomClient> {
     const links: Link[] = [];
     const door: Door = {
+      ...pageClock,
       code: 'TESTE',
       patience: 25,
       open: async () => {

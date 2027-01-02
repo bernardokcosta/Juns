@@ -128,6 +128,12 @@ pub extern "C" fn message(seat: u32, reliable: u32, _: *const u8, length: usize)
     inbox(length, |bytes| room(|room| room.message(seat as u8, reliable != 0, bytes, &mut Veyvox)));
 }
 
+/// Quanto um pacote leva até a pessoa e de volta. O servidor mede e avisa algumas vezes por segundo.
+#[unsafe(no_mangle)]
+pub extern "C" fn latency(seat: u32, microseconds: u32) {
+    room(|room| room.latency(seat as u8, microseconds));
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn tick() {
     room(|room| room.tick(&mut Veyvox));
@@ -164,12 +170,13 @@ pub extern "C" fn page_local(length: usize) -> u32 {
     1
 }
 
-/// Uma rodada que o servidor calcula. `you` é -1 para quem só assiste.
+/// Uma rodada que o servidor calcula. `you` é -1 para quem só assiste, e `lead` não é um número sem medida da rede.
 #[unsafe(no_mangle)]
-pub extern "C" fn page_net(round: u32, game: u32, players: u32, you: i32, hold: f64) {
+pub extern "C" fn page_net(round: u32, game: u32, players: u32, you: i32, hold: f64, lead: f64) {
     watch_panics();
     let id: Id = IDS[game as usize % IDS.len()];
-    SESSION.set(Some(Session::net(round, id, players as usize, usize::try_from(you).ok(), hold)));
+    let lead = Some(lead).filter(|seconds| seconds.is_finite());
+    SESSION.set(Some(Session::net(round, id, players as usize, usize::try_from(you).ok(), hold, lead)));
 }
 
 /// Os nomes dos números de `page_draw`: os da partida e os de cada pessoa.

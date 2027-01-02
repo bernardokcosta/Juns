@@ -1,33 +1,18 @@
+import type { Rank, Veyvox } from './veyvox';
+
+/** O Veyvox mostra o jogo dentro da página dele. */
+export const insideVeyvox = (): boolean => window.parent !== window;
+
 /**
- * Conversa com a página do Veyvox, que é quem mostra o jogo dentro de um iframe sem rede própria.
- * Contrato: docs/systems/games-platform.md do Veyvox. O jogo abre em qualquer um desde a 1.18.4, mas só joga no que
- * calcula partidas no servidor (`features.realtimeSimulation`).
+ * Abre o caminho até o Veyvox. O `veyvox.js` é do servidor, que o põe ao lado da página, e não dos pedaços de código
+ * deste pacote; fora do Veyvox ele não existe. Por isso o endereço sai da página, e só quando o jogo abre.
  */
-
-export type CallState = 'open' | 'reconnecting' | 'closed';
-
-export interface HostInit {
-  roomId: string;
-  user: { id: string; displayName: string };
-  locale: string;
-  audio: { deafened: boolean; sfxVolume: number };
-  visible: boolean;
-  /** O que este Veyvox sabe fazer além do contrato antigo. */
-  features?: { realtimePort?: number; realtimeSimulation?: number };
-}
-
-/** Por que o jogo está sem foco. Com mais de um motivo, vem o primeiro desta ordem. */
-export type FocusReason = 'hidden' | 'window' | 'covered' | 'reconnecting' | 'deafened';
-
-/** O que o Veyvox avisa, com o nome da mensagem sem o `host:`. */
-interface Signals {
-  ws_invalidated: object;
-  focus_changed: { focused: boolean; reason?: FocusReason };
-  visibility_changed: { visible: boolean };
-  locale_changed: { locale: string };
-  presentation_changed: { immersive: boolean };
-  audio_sfx_registered: { id: string; ok: boolean; code?: string };
-  realtime_opened: { requestId: string; ok: boolean; code?: string };
+export async function openVeyvox(): Promise<Veyvox> {
+  const address = new URL('./veyvox.js', document.baseURI).href;
+  const { open } = (await import(/* @vite-ignore */ address)) as typeof import('./veyvox');
+  const veyvox = await open();
+  if (!veyvox) throw new Error('esta página não está dentro do Veyvox');
+  return veyvox;
 }
 
 export interface RankingEntry {
@@ -37,126 +22,17 @@ export interface RankingEntry {
   xp: number;
 }
 
-const READY_LIMIT = 10_000;
-const ANSWER_LIMIT = 15_000;
-const STORAGE_LIMIT = 4_000;
+const entryOf = ({ rank, totalXp, user }: Rank): RankingEntry => ({
+  rank,
+  name: user.nickname ?? user.displayName,
+  userId: user.userId,
+  xp: totalXp,
+});
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-  ) {
-    super(code);
-  }
-}
-
-/** O Veyvox abre o jogo com a sala em `?r=`. */
-export const insideVeyvox = (): boolean => window.parent !== window && new URLSearchParams(location.search).has('r');
-
-export class Bridge {
-  private readonly listeners = new Map<string, Set<(message: never, ports: readonly MessagePort[]) => void>>();
-  private readonly waiting = new Map<string, { resolve: (message: Record<string, unknown>) => void; timer: number }>();
-  private requests = 0;
-
-  private constructor(readonly init: HostInit) {
-    window.addEventListener('message', this.receive);
-  }
-
-  /** Apresenta o jogo e espera a resposta. Falha se quem está em volta não for o Veyvox. */
-  static open(): Promise<Bridge> {
-    return new Promise((resolve, reject) => {
-      const timer = window.setTimeout(() => {
-        window.removeEventListener('message', first);
-        reject(new Error('o Veyvox não respondeu'));
-      }, READY_LIMIT);
-      const first = (e: MessageEvent) => {
-        if (e.source !== window.parent || (e.data as { type?: string } | null)?.type !== 'host:init') return;
-        window.clearTimeout(timer);
-        window.removeEventListener('message', first);
-        resolve(new Bridge(e.data as HostInit));
-      };
-      window.addEventListener('message', first);
-      window.parent.postMessage({ type: 'game:ready', protocolVersion: 1 }, '*');
-    });
-  }
-
-  /** O endereço da página de fora não é conhecido aqui, e nada do que vai é segredo. */
-  post(type: string, fields: Record<string, unknown> = {}, transfer: Transferable[] = []): void {
-    window.parent.postMessage({ type: `game:${type}`, ...fields }, '*', transfer);
-  }
-
-  on<K extends keyof Signals>(type: K, listener: (message: Signals[K], ports: readonly MessagePort[]) => void): () => void {
-    let set = this.listeners.get(type);
-    if (!set) this.listeners.set(type, (set = new Set()));
-    set.add(listener as never);
-    return () => void set.delete(listener as never);
-  }
-
-  private readonly receive = (e: MessageEvent): void => {
-    if (e.source !== window.parent) return;
-    const message = e.data as ({ type?: unknown; requestId?: unknown } & Record<string, unknown>) | null;
-    if (typeof message !== 'object' || message === null || typeof message.type !== 'string') return;
-    if (message.type === 'host:api_response' || message.type === 'host:storage_response') {
-      const asked = this.waiting.get(String(message.requestId));
-      this.waiting.delete(String(message.requestId));
-      window.clearTimeout(asked?.timer);
-      asked?.resolve(message);
-      return;
-    }
-    if (message.type === 'host:audio_changed') this.init.audio = { deafened: message.deafened === true, sfxVolume: Number(message.sfxVolume) };
-    for (const listener of this.listeners.get(message.type.slice(5)) ?? []) listener(message as never, e.ports);
-  };
-
-  private ask(type: string, fields: Record<string, unknown>, limit: number): Promise<Record<string, unknown>> {
-    const requestId = `r${++this.requests}`;
-    return new Promise((resolve) => {
-      const timer = window.setTimeout(() => {
-        this.waiting.delete(requestId);
-        resolve({ ok: false, status: 0, code: 'timeout', value: null });
-      }, limit);
-      this.waiting.set(requestId, { resolve, timer });
-      this.post(type, { requestId, ...fields });
-    });
-  }
-
-  private async api(fields: Record<string, unknown>): Promise<unknown> {
-    const answer = await this.ask('api_request', fields, ANSWER_LIMIT);
-    if (answer.ok !== true) throw new ApiError(Number(answer.status), String(answer.code ?? answer.error ?? ''));
-    return answer.data;
-  }
-
-  readRoom(): Promise<unknown> {
-    return this.api({ endpoint: 'state', method: 'GET' });
-  }
-  command(body: Record<string, unknown>): Promise<unknown> {
-    return this.api({ endpoint: 'command', method: 'POST', body });
-  }
-
-  /** Os primeiros do servidor e, se não estiver entre eles, a própria pessoa no fim. */
-  async ranking(limit: number): Promise<RankingEntry[]> {
-    interface Raw {
-      rank: number | null;
-      nickname: string | null;
-      totalXp: number;
-      user: { id: string; username: string; displayName: string | null };
-    }
-    const page = (await this.api({ endpoint: 'ranking', method: 'GET', query: { limit: String(limit), offset: '0' } })) as { entries: Raw[]; me: Raw };
-    const read = (e: Raw): RankingEntry => ({
-      rank: e.rank,
-      name: e.nickname ?? e.user.displayName ?? e.user.username,
-      userId: e.user.id,
-      xp: e.totalXp,
-    });
-    const entries = page.entries.map(read);
-    if (page.me.totalXp > 0 && !entries.some((e) => e.userId === page.me.user.id)) entries.push(read(page.me));
-    return entries;
-  }
-
-  async recall(key: string): Promise<string | null> {
-    const { value } = await this.ask('storage_get', { key }, STORAGE_LIMIT);
-    return typeof value === 'string' ? value : null;
-  }
-  remember(key: string, value: string): void {
-    this.post('storage_set', { key, value });
-  }
+/** Os primeiros do servidor e, se não estiver entre eles, a própria pessoa no fim. */
+export async function readRanking(veyvox: Pick<Veyvox, 'ranking'>, limit: number): Promise<RankingEntry[]> {
+  const page = await veyvox.ranking({ limit });
+  const entries = page.entries.map(entryOf);
+  if (page.me.totalXp > 0 && !entries.some((e) => e.userId === page.me.user.userId)) entries.push(entryOf(page.me));
+  return entries;
 }

@@ -51,9 +51,7 @@ const bundle = gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]), { level:
 
 const name = `juns-plugin-${version}.tar.gz`;
 const manifest = {
-  schemaVersion: 1,
-  // 2: traz as regras para o servidor do Veyvox calcular. Um Veyvox antigo recusa a versão nova e fica com a que tem.
-  apiVersion: 2,
+  api: 1,
   // Permissão nova faz a atualização esperar a aprovação de um administrador do Veyvox.
   permissions: ['profiles.read', 'ranking.write', 'realtime.data'],
   id: 'juns',
@@ -66,12 +64,14 @@ const manifest = {
   minPlayers: 1,
   maxPlayers: 6,
   capabilities: { ranking: true, bots: true },
+  // As regras, que o servidor do Veyvox calcula tantas vezes por segundo: o `HZ` de `packages/engine/rules/lib.rs`.
+  simulation: { module: 'server/rules.wasm', ticksPerSecond: 128 },
   bundle: {
     url: `${REPOSITORY}/releases/download/v${version}/${name}`,
     sha256: createHash('sha256').update(bundle).digest('hex'),
     sizeBytes: bundle.length,
   },
-  entry: { server: 'server.mjs', simulation: 'server/rules.wasm', client: 'web/index.html', icon: 'web/icon.webp', cover: 'web/cover.webp' },
+  entry: { server: 'server.mjs', client: 'web/index.html', icon: 'web/icon.webp', cover: 'web/cover.webp' },
 };
 for (const file of [manifest.entry.icon, manifest.entry.cover]) {
   if (!files.some(([packed]) => packed === file)) throw new Error(`Falta ${file} no pacote.`);

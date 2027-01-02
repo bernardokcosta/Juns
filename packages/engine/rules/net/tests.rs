@@ -2,7 +2,11 @@
 
 use serde_json::{Value, json};
 
-use super::{bytes::Writer, client::Client};
+use super::{
+    bytes::Writer,
+    client::{Client, FIRST_LEAD},
+    inbox::Inbox,
+};
 use crate::{
     HZ,
     event::{Event, Kind},
@@ -134,7 +138,7 @@ impl Lab {
         }
         let people = (0..people)
             .map(|you| {
-                let mut client = Client::new(1, id, players, Some(you), ticks(4.2));
+                let mut client = Client::new(1, id, players, Some(you), ticks(4.2), FIRST_LEAD);
                 client.stats = Some(super::client::Stats::default());
                 let mut bot = Bot::new(id, &format!("cabeça{you}"));
                 Person {
@@ -163,6 +167,11 @@ impl Lab {
     fn tick(&mut self, mut on_frame: impl FnMut(usize, &Person)) {
         self.now += 1;
         let now = f64::from(self.now);
+        if self.now.is_multiple_of(HZ / 4) {
+            for (you, p) in self.people.iter().enumerate() {
+                self.room.latency(you as u8, (2e6 * p.up.net.delay) as u32);
+            }
+        }
         for (you, p) in self.people.iter_mut().enumerate() {
             while p.next_frame < now {
                 let at = p.next_frame;
@@ -356,6 +365,35 @@ fn um_aperto_curto_sobrevive_a_perda() {
         was = is;
     }
     assert!((11..=12).contains(&seen), "{seen}");
+}
+
+#[test]
+fn quem_ja_mediu_a_rede_comeca_na_distancia_certa() {
+    for lead in [3, 20] {
+        // O primeiro retrato fica no caminho, para ser lido aqui.
+        let mut lab = Lab::new(Id::Ima, 1, 2, Net { delay: 60.0, ..CLEAN }, 60.0);
+        lab.run(1);
+        let (_, first) = lab.people[0].down.packets.remove(0);
+        let mut client = Client::new(1, Id::Ima, 2, Some(0), 0, f64::from(lead));
+        assert!(client.receive(&first, 100.0));
+        let mut steps = 0;
+        while client.is_due(100.0) {
+            client.step(crate::input::IDLE, 100.0);
+            steps += 1;
+        }
+        assert_eq!(steps, lead);
+    }
+}
+
+#[test]
+fn o_servidor_so_volta_no_tempo_ate_onde_a_rede_explica() {
+    let mut inbox = Inbox::new(0);
+    assert_eq!(inbox.rewind(26), 26, "sem medida vale a regra");
+    inbox.measure(20_000);
+    assert_eq!(inbox.rewind(26), 13);
+    assert_eq!(inbox.rewind(0), 0);
+    inbox.measure(300_000);
+    assert_eq!(inbox.rewind(26), 26);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
 import { useT } from '../i18n';
-import type { RankingEntry } from '../veyvox/bridge';
+import { readRanking, type RankingEntry } from '../veyvox/bridge';
 
 const TOP = 20;
 
@@ -15,7 +15,7 @@ export function SpaceRanking({ game, onClose }: { game: Game; onClose: () => voi
   useEffect(() => {
     close.current?.focus();
     let gone = false;
-    call?.ranking(TOP).then(
+    if (call) readRanking(call, TOP).then(
       (list) => !gone && setEntries(list),
       () => !gone && setEntries('failed'),
     );
@@ -24,7 +24,7 @@ export function SpaceRanking({ game, onClose }: { game: Game; onClose: () => voi
     };
   }, [call]);
 
-  const me = call?.init.user.id;
+  const me = call?.user.id;
   const most = Array.isArray(entries) ? Math.max(1, ...entries.map((e) => e.xp)) : 1;
   return (
     <div className="veil" onKeyDown={(e) => e.code === 'Escape' && onClose()}>

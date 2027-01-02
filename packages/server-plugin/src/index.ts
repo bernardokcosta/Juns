@@ -1,6 +1,6 @@
-import type { GameHostContext, GameRoomPhase, GameRoomSummary, GameRoundSettlementInput, VeyvoxGameServerPlugin } from './hostTypes';
+import type { GameHost, GamePlugin, GameRoom, Round } from './server';
 
-export type * from './hostTypes';
+export type * from './server';
 
 /**
  * O lado do servidor do Veyvox: abre a sala, diz os nomes de quem entra e paga o XP. Quem está na sala, quem manda e
@@ -19,14 +19,14 @@ const MOST_XP = 100;
 /** Se o Veyvox não conseguir guardar o XP, tenta de novo a cada `tick`, até este tanto de vezes. */
 const MOST_TRIES = 30;
 /** As fases do módulo, como o Veyvox as mostra. */
-const PHASES: Readonly<Record<string, GameRoomPhase>> = { lobby: 'lobby', play: 'playing', round: 'playing', final: 'finished' };
+const PHASES: Readonly<Record<string, GameRoom['phase']>> = { lobby: 'lobby', play: 'playing', round: 'playing', final: 'finished' };
 
 interface Room {
   id: string;
   channelId: string;
   hostId: string;
   hostName: string | null;
-  phase: GameRoomPhase;
+  phase: GameRoom['phase'];
   /** Quem está na sala agora. */
   people: string[];
   /** Quem disse que está saindo, enquanto o módulo ainda não percebeu. */
@@ -36,7 +36,7 @@ interface Room {
   paid: Set<string>;
   paidAt: number;
   /** Rodadas que o Veyvox ainda não guardou, e quantas vezes já se tentou com a primeira. */
-  owed: GameRoundSettlementInput[];
+  owed: Round[];
   tries: number;
   /** Quantas vezes o módulo recomeçou: as partidas dele voltam a contar do 1. */
   lives: number;
@@ -46,7 +46,7 @@ interface Room {
 
 export interface RoomState {
   hostId: string;
-  phase: GameRoomPhase;
+  phase: GameRoom['phase'];
 }
 
 /** A mensagem é um código de erro do Veyvox, que chega assim a quem chamou. */
@@ -79,7 +79,7 @@ function readResults(raw: unknown, count: number, known: ReadonlySet<string>): R
   return results;
 }
 
-export function createGamePlugin(host: GameHostContext, now: () => number = Date.now): VeyvoxGameServerPlugin {
+export function createGamePlugin(host: GameHost, now: () => number = Date.now): GamePlugin {
   const rooms = new Map<string, Room>();
 
   function find(roomId: string, channelId: string): Room {
@@ -91,7 +91,7 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
   function namesOf(channelId: string, userIds: string[]): Record<string, string> {
     const spaceId = host.getChannelSpaceId(channelId);
     const profiles = spaceId && userIds.length > 0 ? host.getProfiles(spaceId, userIds) : {};
-    return Object.fromEntries(Object.entries(profiles).map(([id, p]) => [id, p.nickname ?? p.displayName ?? p.username]));
+    return Object.fromEntries(Object.entries(profiles).map(([id, p]) => [id, p.nickname ?? p.displayName]));
   }
 
   const changed = (room: Room) => host.notifyChannel(room.channelId, room.id, true);
@@ -222,7 +222,7 @@ export function createGamePlugin(host: GameHostContext, now: () => number = Date
           maxPlayers: MAX_PLAYERS,
           hostId: room.hostId,
           hostName: room.hostName,
-        } satisfies GameRoomSummary));
+        } satisfies GameRoom));
     },
 
     hasActiveRooms: () => rooms.size > 0,
